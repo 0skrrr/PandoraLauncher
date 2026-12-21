@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
@@ -261,12 +263,12 @@ impl ExportInstanceModalState {
             });
 
         dialog
-            .title(t::instance::export::title())
+            .pixel_title(t::instance::export::title(), cx)
             .child(content)
             .footer(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
                     .child(Button::new("export")
                         .label(t::instance::export::action())
                         .success()
@@ -324,7 +326,7 @@ impl ExportInstanceModalState {
                                     });
                                 }).detach();
                             }
-                        })
+                        }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
                     )
             )
     }

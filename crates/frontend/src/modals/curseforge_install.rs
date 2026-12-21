@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::{cmp::Ordering, sync::Arc};
 
@@ -218,8 +220,8 @@ pub fn open(
 }
 
 fn open_error_dialog(title: SharedString, text: SharedString, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |modal, _, _| {
-        modal.title(title.clone()).child(text.clone())
+    window.open_dialog(cx, move |modal, _, cx| {
+        modal.pixel_title(title.clone(), cx).child(text.clone())
     });
 }
 
@@ -232,7 +234,7 @@ impl InstallDialog {
     }
 
     fn render(&mut self, modal: Dialog, window: &mut Window, cx: &mut Context<Self>) -> Dialog {
-        let modal = modal.title(self.title.clone());
+        let modal = modal.pixel_title(self.title.clone(), cx);
 
         let Some(install_target) = self.target.clone() else {
             return modal.child(self.render_select_target(window, cx));
@@ -426,7 +428,7 @@ impl InstallDialog {
                     window.close_dialog(cx);
                     root::start_install(content_install, &this.data.backend_handle, window, cx);
                 },
-            )));
+            )).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx));
 
         modal.child(content)
     }
@@ -470,7 +472,7 @@ impl InstallDialog {
                                 this.force_target_loader = this.project_type.mod_or_modpack() && instance.configuration.loader != Loader::Vanilla;
                                 this.target_loader = Some(instance.configuration.loader);
                             }),
-                        ))
+                        ).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
                     });
 
                 content.child(button_and_dropdown).child(format!("— {} —", t::common::or_upper()))
@@ -484,7 +486,7 @@ impl InstallDialog {
                     this.force_target_loader = false;
                     this.target_loader = None;
                 },
-            )))
+            )).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
             .into_any_element()
     }
 

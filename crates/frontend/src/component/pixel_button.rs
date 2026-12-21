@@ -160,3 +160,41 @@ impl RenderOnce for PxButton {
 fn h_flex_center() -> Div {
     div().flex().flex_row().items_center().justify_center()
 }
+
+/// Draws a gpui-component [`gpui_component::button::Button`] the way [`PxButton`] looks, for
+/// buttons that need what only that widget has (menus, tooltips, loading). In pixel themes the
+/// button keeps its behaviour but loses its own fill and border, and sits in the frame of
+/// `kind`; other themes get the button unchanged.
+pub trait PixelButton: Sized {
+    fn pixel(self, kind: PxButtonKind, cx: &App) -> AnyElement;
+}
+
+impl PixelButton for gpui_component::button::Button {
+    fn pixel(mut self, kind: PxButtonKind, cx: &App) -> AnyElement {
+        use gpui_component::button::{ButtonCustomVariant, ButtonVariants};
+        if !is_pixel(cx) {
+            return self.into_any_element();
+        }
+        let (frame, text_color) = frames(kind, cx);
+        let mut outer = h_flex_center().group("px-wrapped-button");
+        {
+            let inner = self.style();
+            let wrap = outer.style();
+            wrap.size.width = inner.size.width.take();
+            wrap.min_size.width = inner.min_size.width.take();
+            wrap.max_size.width = inner.max_size.width.take();
+            wrap.flex_grow = inner.flex_grow.take();
+            wrap.flex_shrink = inner.flex_shrink.take();
+            wrap.flex_basis = inner.flex_basis.take();
+            wrap.margin = std::mem::take(&mut inner.margin);
+        }
+        let clear = transparent_black();
+        let variant = ButtonCustomVariant::new(cx).color(clear).foreground(text_color).hover(clear).active(clear).shadow(false);
+        let button = self
+            .custom(variant)
+            .w_full()
+            .font_family(display_font(cx))
+            .font_weight(FontWeight::MEDIUM);
+        frame.decorate("px-wrapped-button", outer, cx).child(button).into_any_element()
+    }
+}

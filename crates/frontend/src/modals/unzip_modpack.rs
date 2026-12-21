@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use bridge::{handle::BackendHandle, instance::{InstanceContentID, InstanceID}, message::MessageToBackend, modal_action::ModalAction};
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -17,7 +19,7 @@ pub fn open_unzip_modpack(
 
     window.open_dialog(cx, move |dialog, _, cx| {
         dialog
-            .title(title.clone())
+            .pixel_title(title.clone(), cx)
             .line_height(rems(1.2))
             .child(v_flex()
                 .w_full()
@@ -32,7 +34,7 @@ pub fn open_unzip_modpack(
                         .label(t::common::cancel())
                         .on_click(|_, window, cx| {
                             window.close_dialog(cx);
-                        }))
+                        }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
                     .child(Button::new("unzip")
                         .flex_1()
                         .label(t::instance::content::unzip::action())
@@ -51,7 +53,7 @@ pub fn open_unzip_modpack(
 
                                 crate::modals::generic::show_modal(window, cx, title.clone(), t::instance::content::unzip::error().into(), modal_action);
                             }
-                        }))
+                        }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
                 ))
     });
 

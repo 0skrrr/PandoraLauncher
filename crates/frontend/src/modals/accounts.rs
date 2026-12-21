@@ -1,3 +1,4 @@
+use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::{Arc, atomic::{AtomicIsize, Ordering}};
 
@@ -314,7 +315,7 @@ impl Render for Accounts {
                             add_button = add_button.success();
                         }
 
-                        dialog.title(t::account::add::offline())
+                        dialog.pixel_title(t::account::add::offline(), cx)
                             .child(v_flex()
                                 .gap_2()
                                 .child(crate::labelled(t::account::name(), Input::new(&name_input).pixel_field(cx)))

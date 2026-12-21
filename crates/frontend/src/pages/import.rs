@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use std::{path::Path, sync::Arc};
 
 use bridge::{handle::BackendHandle, import::{ImportFromOtherLauncherJob, OtherLauncher}, message::MessageToBackend, modal_action::ModalAction};
@@ -116,7 +117,7 @@ impl Render for ImportPage {
                                  page.import_from_path = Some(PathLabel::new(default_path.clone(), true));
                                  page.import_job = None;
                                  page.get_import_job(launcher, default_path, cx);
-                             }))
+                             })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
                      })
                 })
                 .child(Button::new("mrpack")
@@ -149,7 +150,7 @@ impl Render for ImportPage {
                                 crate::modals::generic::show_notification(window, cx, t::instance::content::install::error().into(), modal_action);
                             });
                         })
-                    })))
+                    })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
             );
 
         if let Some(import_from) = self.import_from {
@@ -191,7 +192,7 @@ impl Render for ImportPage {
                     .child(path.button("select-folder").on_click(pick_folder));
             } else {
                 import_box = import_box
-                    .child(Button::new("select-folder").success().label(t::import::select_folder::label()).on_click(pick_folder));
+                    .child(Button::new("select-folder").success().label(t::import::select_folder::label()).on_click(pick_folder).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx));
             }
 
             if let Some(import_job) = &self.import_job {
@@ -287,7 +288,7 @@ impl Render for ImportPage {
 
                         let title = SharedString::new(label.clone());
                         crate::modals::generic::show_modal(window, cx, title, t::import::error_importing().into(), modal_action);
-                    }))
+                    })).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
                 );
             } else if self._get_import_job_task.is_ready() {
                 import_box = import_box.child(h_flex()

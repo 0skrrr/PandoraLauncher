@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use crate::component::pixel_field::PixelField;
 use std::{collections::BTreeSet, ops::Range, sync::{Arc, atomic::AtomicBool}, time::Duration};
 
@@ -870,7 +871,7 @@ impl Render for CurseforgeSearchPage {
                     .when(!is_category_shown, |this| this.outline())
                     .on_click(move |_, _, _| {
                         show_categories.store(!is_category_shown, std::sync::atomic::Ordering::Relaxed);
-                    })
+                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
             )
             .when(is_category_shown, |this| this.child(ButtonGroup::new("category_group")
                 .layout(Axis::Vertical)
@@ -903,7 +904,7 @@ impl Render for CurseforgeSearchPage {
                     .when(!is_sort_shown, |this| this.outline())
                     .on_click(move |_, _, _| {
                         show_sort.store(!is_sort_shown, std::sync::atomic::Ordering::Relaxed);
-                    })
+                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
             )
             .when(is_sort_shown, |this| this.child(ButtonGroup::new("sort_field")
                 .layout(Axis::Vertical)

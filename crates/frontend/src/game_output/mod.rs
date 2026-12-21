@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use std::{cell::RefCell, num::NonZeroUsize, ops::Range, rc::Rc, sync::Arc};
 
 use ftree::FenwickTree;
@@ -1067,12 +1068,12 @@ impl Render for GameOutputRoot {
                 let mut state = root.scroll_handler.state.borrow_mut();
                 state.scrolling = GameOutputScrolling::Top { offset: Pixels::ZERO };
                 cx.notify();
-            })))
+            })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
             .child(Button::new("bottom").label(t::common::nav::bottom()).on_click(cx.listener(|root, _, _, cx| {
                 let mut state = root.scroll_handler.state.borrow_mut();
                 state.scrolling = GameOutputScrolling::Bottom;
                 cx.notify();
-            })));
+            })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx));
 
         v_flex()
             .size_full()

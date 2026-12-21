@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
@@ -795,7 +796,7 @@ impl Render for InstanceSettingsSubpage {
                                         name: new_name.as_str().into(),
                                     });
                                 }
-                            }))
+                            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
                         }
                     })
                 )
@@ -818,7 +819,7 @@ impl Render for InstanceSettingsSubpage {
                                     });
                                 }), window, cx);
                             }
-                        }));
+                        }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx));
                     if let Some(el) = icon_element {
                         row = row.child(el);
                     }
@@ -1169,7 +1170,7 @@ impl Render for InstanceSettingsSubpage {
                         backend_handle.send(MessageToBackend::CreateInstanceShortcut { id, path });
                     }).detach();
                 }
-            }))
+            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
             .child(Button::new("duplicate")
                 .label(t::instance::duplicate::action())
                 .icon(PandoraIcon::Copy)
@@ -1182,7 +1183,7 @@ impl Render for InstanceSettingsSubpage {
                         let instance = instance.read(cx);
                         crate::modals::duplicate_instance::open_duplicate_instance(instance.id, instance.name.clone(), instances.clone(), backend_handle.clone(), window, cx);
                     }
-                })
+                }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
             )
             .child(Button::new("export")
                 .label(t::instance::export::action())
@@ -1195,7 +1196,7 @@ impl Render for InstanceSettingsSubpage {
                         let instance = instance.read(cx);
                         crate::modals::export_instance::open_export_instance(instance.id, instance.name.clone(), backend_handle.clone(), window, cx);
                     }
-                })
+                }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
             )
             .child(Button::new("delete").label(t::instance::delete()).icon(PandoraIcon::Trash2).overflow_x_hidden().danger().on_click({
                 let instance = self.instance.clone();
@@ -1214,7 +1215,7 @@ impl Render for InstanceSettingsSubpage {
                     }
 
                 }
-            }));
+            }).pixel(crate::component::pixel_button::PxButtonKind::Danger, cx));
 
         let sections = HorizontalSections::new()
             .size_full()

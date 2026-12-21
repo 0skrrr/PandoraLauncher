@@ -211,21 +211,21 @@ const DESIGN_TOKENS: &[(&str, &[&str])] = &[
     ("bg", &["background", "list.background", "table.background", "tab.active.background", "tiles.background"]),
     ("bg-elevated", &[
         "popover.background", "group_box.background", "accordion.background", "secondary.background",
-        "button.background", "button.secondary.background", "list.head.background", "table.head.background",
+        "button.background", "button.secondary.background", "button.info.background", "list.head.background", "table.head.background",
         "table.foot.background", "description_list.label.background", "tab_bar.background", "tab_bar.segmented.background",
     ]),
     ("bg-sunken", &["muted.background", "list.even.background", "table.even.background", "skeleton.background", "slider.background", "switch.background", "scrollbar.background"]),
     ("sidebar", &["sidebar.background", "title_bar.background", "status_bar.background"]),
     ("bg-hover", &[
-        "accent.background", "secondary.hover.background", "button.hover.background", "button.secondary.hover.background",
+        "accent.background", "secondary.hover.background", "button.hover.background", "button.secondary.hover.background", "button.info.hover.background",
         "list.hover.background", "table.hover.background", "sidebar.accent.background", "drop_target.background",
     ]),
     ("bg-active", &[
-        "secondary.active.background", "button.active.background", "button.secondary.active.background",
+        "secondary.active.background", "button.active.background", "button.secondary.active.background", "button.info.active.background",
         "list.active.background", "table.active.background",
     ]),
     ("text", &[
-        "foreground", "popover.foreground", "secondary.foreground", "button.foreground", "button.secondary.foreground",
+        "foreground", "popover.foreground", "secondary.foreground", "button.foreground", "button.secondary.foreground", "button.info.foreground",
         "accent.foreground", "sidebar.foreground", "sidebar.accent.foreground", "tab.active.foreground", "table.head.foreground",
         "table.foot.foreground", "group_box.foreground", "group_box.title.foreground", "caret", "slider.thumb.background",
     ]),
@@ -235,12 +235,12 @@ const DESIGN_TOKENS: &[(&str, &[&str])] = &[
     ("border-strong", &["list.active.border", "table.active.border", "drag.border", "scrollbar.thumb.hover.background"]),
     ("accent", &[
         "primary.background", "button.primary.background", "progress.bar.background", "sidebar.primary.background",
-        "switch.thumb.background",
+        "switch.thumb.background", "button.success.background",
     ]),
-    ("accent-hover", &["primary.hover.background", "button.primary.hover.background"]),
-    ("accent-shade", &["primary.active.background", "button.primary.active.background"]),
+    ("accent-hover", &["primary.hover.background", "button.primary.hover.background", "button.success.hover.background"]),
+    ("accent-shade", &["primary.active.background", "button.primary.active.background", "button.success.active.background"]),
     ("accent-text", &[
-        "primary.foreground", "button.primary.foreground", "sidebar.primary.foreground",
+        "primary.foreground", "button.primary.foreground", "sidebar.primary.foreground", "button.success.foreground",
     ]),
     ("success", &["success.background", "base.green", "chart.1", "chart_bullish"]),
     ("success-soft", &["base.green.light"]),
@@ -260,7 +260,9 @@ fn build_theme(name: String, mode: ThemeMode, tokens: BTreeMap<String, String>) 
     let mut colors = serde_json::Map::new();
 
     // Design tokens first, so a widget colour set by its own name wins.
-    // Status buttons (button.success.* and so on) are left out: gpui-component tints them from the status colour.
+    // Pandora's code uses success buttons for the main action and info buttons for secondary
+    // ones, so those follow the accent and the raised surface. Danger and warning buttons keep
+    // their status colour.
     for (token, targets) in DESIGN_TOKENS {
         if let Some(value) = tokens.get(*token).and_then(|v| parse_color(v)) {
             for target in *targets {
@@ -296,7 +298,13 @@ fn build_theme(name: String, mode: ThemeMode, tokens: BTreeMap<String, String>) 
 
     config.radius = px("radius").or(px("radius-sm")).map(|r| r.round().max(0.0) as usize);
     config.radius_lg = px("radius-lg").map(|r| r.round().max(0.0) as usize);
-    config.shadow = tokens.get("shadow").map(|v| !matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "false" | "no"));
+    // Soft blurred shadows don't belong in pixel themes, which draw hard ones themselves.
+    let pixel = px("pixel-step").is_some_and(|step| step > 0.0);
+    config.shadow = if pixel {
+        Some(false)
+    } else {
+        tokens.get("shadow").map(|v| !matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "false" | "no"))
+    };
     config.font_family = font("font-body");
     config.mono_font_family = font("font-mono");
     config.font_size = px("font-size");

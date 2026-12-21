@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
@@ -593,7 +595,7 @@ impl ChangeVersionDialog {
     }
 
     fn render(&mut self, modal: Dialog, window: &mut Window, cx: &mut Context<Self>) -> Dialog {
-        let modal = modal.title(self.title.clone()).width(px(560.0));
+        let modal = modal.pixel_title(self.title.clone(), cx).width(px(560.0));
 
         if self.items.is_none() && self.versions_error.is_none() {
             self.request_versions(cx);
@@ -738,7 +740,7 @@ impl ChangeVersionDialog {
             .gap_2()
             .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| {
                 window.close_dialog(cx);
-            }))
+            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
             .child(action_button);
 
         let changelog_area = self.render_changelog_area(selected.as_ref().map(|selected| &selected.key), cx);

@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use std::sync::Arc;
 
 use bridge::message::EmbeddedOrRaw;
@@ -16,7 +18,7 @@ pub fn open_select_icon(
 ) {
     let select_file_task = Arc::new(RwLock::new(Task::ready(())));
     let selected = Arc::new(RwLock::new(Some(selected)));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let icons = ICONS.iter().enumerate().map(|(index, icon)| {
             let icon = *icon;
             Button::new(index).success().icon(Icon::default().path(icon)).with_size(px(64.0)).on_click({
@@ -27,7 +29,7 @@ pub fn open_select_icon(
                     }
                     window.close_dialog(cx);
                 }
-            })
+            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
         });
 
         let grid = div()
@@ -71,11 +73,11 @@ pub fn open_select_icon(
                         });
                     });
                 }
-            }))
+            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
             .child(grid);
 
         dialog
-            .title(t::instance::select_icon())
+            .pixel_title(t::instance::select_icon(), cx)
             .child(content)
     });
 

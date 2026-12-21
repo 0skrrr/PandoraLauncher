@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 mod view;
 
 use bridge::{
@@ -96,8 +98,8 @@ impl Page for InstancePage {
                         .on_click(move |_, window, cx| {
                             let name = name.clone();
                             let data = data.clone();
-                            window.open_dialog(cx, move |dialog, _, _| {
-                                dialog.title(t::instance::already_running::title())
+                            window.open_dialog(cx, move |dialog, _, cx| {
+                                dialog.pixel_title(t::instance::already_running::title(), cx)
                                     .overlay_closable(false)
                                     .flex()
                                     .line_height(rems(1.2))
@@ -112,7 +114,7 @@ impl Page for InstancePage {
                                                 .label(t::common::cancel())
                                                 .on_click(|_, window, cx| {
                                                     window.close_dialog(cx);
-                                                }).flex_grow(1.0)
+                                                }).flex_grow(1.0).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
                                         )
                                         .child(
                                             Button::new("ok")
@@ -125,7 +127,7 @@ impl Page for InstancePage {
                                                         window.close_dialog(cx);
                                                         root::start_instance(id, name.clone(), None, &data, window, cx);
                                                     }
-                                                })
+                                                }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
                                         ))
                             })
                         })).into_any_element()
@@ -141,7 +143,7 @@ impl Page for InstancePage {
             move |_, window, cx| {
                 crate::open_folder(&dot_minecraft, window, cx);
             }
-        });
+        }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
 
         h_flex().gap_3().child(button).child(open_dot_minecraft_button).into_any_element()
     }

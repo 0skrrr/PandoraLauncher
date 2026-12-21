@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use std::ffi::OsString;
 
 use bridge::{
@@ -288,7 +289,7 @@ impl ListDelegate for WorldsListDelegate {
                                 window,
                                 cx,
                             );
-                        }))
+                        }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
                         .px_2(),
                 )
                 .child(icon.size_16().min_w_16().min_h_16())
@@ -445,7 +446,7 @@ impl ListDelegate for ServersListDelegate {
                     return;
                 }
                 delegate.reorder_servers(row_index, row_index.saturating_sub(1), cx);
-            }));
+            })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
 
         let move_down = Button::new(("server-down", row_index))
             .compact()
@@ -458,7 +459,7 @@ impl ListDelegate for ServersListDelegate {
                     return;
                 }
                 delegate.reorder_servers(row_index, row_index + 1, cx);
-            }));
+            })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
 
         let item = ListItem::new(ix)
             .p_1()
@@ -476,7 +477,7 @@ impl ListDelegate for ServersListDelegate {
                                     window,
                                     cx,
                                 );
-                            }))
+                            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
                             .px_2(),
                     )
                     .child(icon.size_16().min_w_16().min_h_16())

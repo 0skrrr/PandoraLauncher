@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
@@ -73,18 +75,18 @@ impl DuplicateInstanceModalState {
         let name_is_invalid = self.name_invalid;
         dialog
             .overlay_closable(false)
-            .title(t::instance::duplicate::title())
+            .pixel_title(t::instance::duplicate::title(), cx)
             .child(content)
             .when(name_is_invalid, |dialog| {
                 dialog.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").flex_1().opacity(0.5).label(t::common::ok())))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                    .child(Button::new("ok").flex_1().opacity(0.5).label(t::common::ok()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
             })
             .when(!name_is_invalid, |dialog| {
                 dialog.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
                     .child(Button::new("ok").flex_1().label(t::common::ok())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let mut name = this.name_input_state.read(cx).value().clone();
@@ -105,7 +107,7 @@ impl DuplicateInstanceModalState {
                                 name: name.as_str().into(),
                                 modal_action,
                             });
-                        }))))
+                        })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
             })
     }
 }

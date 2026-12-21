@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
@@ -210,12 +212,12 @@ impl CreateInstanceModalState {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.error_loading_versions = None;
                         FrontendMetadata::force_reload(&metadata, bridge::meta::MetadataRequest::MinecraftVersionManifest, cx);
-                    }));
+                    })).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx);
 
             return modal
-                .title(t::instance::create())
+                .pixel_title(t::instance::create(), cx)
                 .child(v_flex().gap_3().child(error_widget).child(reload_button))
-                .footer(Button::new("ok").label(t::common::ok()).on_click(|_, window, cx| window.close_dialog(cx)));
+                .footer(Button::new("ok").label(t::common::ok()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx));
         }
 
         let version_dropdown;
@@ -295,7 +297,7 @@ impl CreateInstanceModalState {
                         });
                     }), window, cx);
                 }
-            })).when_some(self.icon.clone(), |this, icon| {
+            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)).when_some(self.icon.clone(), |this, icon| {
                 let icon = match icon {
                     EmbeddedOrRaw::Embedded(path) => {
                         Icon::default().path(path).size_8().min_w_8().min_h_8().into_any_element()
@@ -313,18 +315,18 @@ impl CreateInstanceModalState {
         let name_is_invalid = self.name_invalid;
         modal
             .overlay_closable(false)
-            .title(t::instance::create())
+            .pixel_title(t::instance::create(), cx)
             .child(content)
             .when(name_is_invalid, |modal| {
                 modal.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").flex_1().opacity(0.5).label(t::common::ok())))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                    .child(Button::new("ok").flex_1().opacity(0.5).label(t::common::ok()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
             })
             .when(!name_is_invalid, |modal| {
                 modal.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
                     .child(Button::new("ok").flex_1().label(t::common::ok())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if name_is_invalid {
@@ -346,7 +348,7 @@ impl CreateInstanceModalState {
                                 icon: this.icon.clone(),
                             });
                             window.close_dialog(cx);
-                        }))))
+                        })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
             })
     }
 }

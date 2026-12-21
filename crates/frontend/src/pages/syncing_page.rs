@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use crate::component::pixel_field::PixelField;
 use std::{collections::HashSet, sync::Arc};
 
@@ -191,7 +192,7 @@ impl Render for SyncingPage {
             .child(t::instance::sync::description())
             .child(Button::new("open").info().icon(PandoraIcon::FolderOpen).label(t::instance::sync::open_folder()).on_click(move |_, window, cx| {
                 crate::open_folder(&sync_folder, window, cx);
-            }))
+            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
             .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::files()))
             .child(self.create_entry(sync_state, "options.txt".into(), true,  t::instance::sync::targets::options().into(), warning, info, cx))
             .child(self.create_sizing_preset_entry(sync_state.sizing_preset, info, cx))
@@ -248,7 +249,7 @@ impl Render for SyncingPage {
 
                         page.custom_input_state.update(cx, |state, cx| state.set_value("", window, cx));
                     }
-                })))
+                })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
                 .child(Button::new("custom_folder").label(t::instance::sync::sync_folder()).on_click(cx.listener(|page, _, window, cx| {
                     let input = page.custom_input_state.read(cx).value();
                     let input = input.as_str().trim_ascii();
@@ -268,7 +269,7 @@ impl Render for SyncingPage {
 
                         page.custom_input_state.update(cx, |state, cx| state.set_value("", window, cx));
                     }
-                }))));
+                })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)));
 
         content
     }

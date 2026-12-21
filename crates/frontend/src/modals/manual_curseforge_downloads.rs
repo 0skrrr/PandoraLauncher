@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 use bridge::{manual_download::{ManualCurseforgeDownload, ManualCurseforgeDownloadRequest}, notify_signal::KeepAliveNotifySignal};
@@ -165,7 +167,7 @@ impl ManualCurseforgeDownloadsDialog {
             let start_watching = cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.start_watching(cx);
             });
-            return modal.title(t::instance::content::manual_curseforge_downloads::title())
+            return modal.pixel_title(t::instance::content::manual_curseforge_downloads::title(), cx)
                 .child(v_flex().gap_2().w_full().min_w_0().line_height(rems(1.2))
                     .child(div().w_full().whitespace_normal().child(t::instance::content::manual_curseforge_downloads::description()))
                     .child(self.download_path.button("choose-folder").on_click(select_folder))
@@ -174,7 +176,7 @@ impl ManualCurseforgeDownloadsDialog {
                         .child(Button::new("skip").flex_1().warning().label(t::common::skip()).on_click(move |_, window, cx| {
                             window.close_dialog(cx);
                         }))
-                        .child(Button::new("start").flex_1().success().label(t::common::cont()).disabled(!self.download_path_valid).on_click(start_watching))
+                        .child(Button::new("start").flex_1().success().label(t::common::cont()).disabled(!self.download_path_valid).on_click(start_watching).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
                     )
                 );
         }
@@ -219,7 +221,7 @@ impl ManualCurseforgeDownloadsDialog {
             .child(uniform_list)
             .vertical_scrollbar(&self.scroll_handle);
 
-        modal.title(t::instance::content::manual_curseforge_downloads::title())
+        modal.pixel_title(t::instance::content::manual_curseforge_downloads::title(), cx)
             .child(v_flex().gap_2().w_full().min_w_0().line_height(rems(1.2))
                 .child(div().w_full().whitespace_normal().child(t::instance::content::manual_curseforge_downloads::description()))
                 .child(elements)
@@ -227,6 +229,6 @@ impl ManualCurseforgeDownloadsDialog {
                 .child(Button::new("skip").flex_1().warning().label(t::common::skip()).on_click(move |_, window, cx| {
                     window.close_dialog(cx);
                 }))
-                .child(Button::new("open-all").flex_1().info().icon(PandoraIcon::ExternalLink).label(t::instance::content::manual_curseforge_downloads::open_all()).on_click(open_all)))
+                .child(Button::new("open-all").flex_1().info().icon(PandoraIcon::ExternalLink).label(t::instance::content::manual_curseforge_downloads::open_all()).on_click(open_all).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
     }
 }

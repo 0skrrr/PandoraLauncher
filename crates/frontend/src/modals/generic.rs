@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use bridge::modal_action::{ModalAction, ProgressTrackerFinishType};
@@ -66,7 +67,7 @@ pub fn show_notification_with_note(
                     move |_, _, cx| {
                         cx.open_url(&url);
                     },
-                )));
+                ).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)));
             }
 
             v_flex().gap_2().children(progress_entries).into_any_element()
@@ -98,7 +99,7 @@ impl ModalRoot {
             let error_widget = ErrorAlert::new(self.error_title.clone(), error.clone().into());
             let dismiss = Button::new("ok")
                 .label(t::common::ok())
-                .on_click(|_, window, _| window.remove_window());
+                .on_click(|_, window, _| window.remove_window()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
 
             (
                 error_widget.into_any_element(),
@@ -146,7 +147,7 @@ impl ModalRoot {
                     move |_, _, cx| {
                         cx.open_url(&url);
                     },
-                )));
+                ).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)));
             }
 
             let progress = v_flex().gap_2().children(progress_entries);
@@ -159,14 +160,14 @@ impl ModalRoot {
                     .with_variant(ButtonVariant::Secondary)
                     .label(t::common::ok())
                     .on_action(move |&crate::Confirm, window, _| window.remove_window())
-                    .on_click(|_, window, _| window.remove_window());
+                    .on_click(|_, window, _| window.remove_window()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
                 (progress.into_any_element(), dismiss.into_any_element(), true, modal_opacity)
             } else {
                 let cancel = self.modal_action.request_cancel.clone();
                 let cancel = Button::new("cancel")
                     .disabled(self.modal_action.has_requested_cancel())
                     .label(t::common::cancel())
-                    .on_click(move |_, _, _| cancel.cancel());
+                    .on_click(move |_, _, _| cancel.cancel()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
                 (progress.into_any_element(), cancel.into_any_element(), false, modal_opacity)
             }
         };

@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use crate::component::pixel_field::PixelField;
 use std::time::Duration;
 
@@ -101,7 +102,7 @@ impl Render for QuickplayPage {
                         crate::root::start_quickplay(InterfaceConfig::get(cx).quickplay_preset, minecraft_version.as_str().into(),
                             None, this.backend_handle.clone(), window, cx);
                     })
-                )))
+                ).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)))
             .child(h_flex().p_2().gap_2().justify_center().border_t_1().border_color(cx.theme().border)
                 .w_full()
                 .text_color(cx.theme().button_danger_foreground)

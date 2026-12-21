@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use std::sync::{Arc};
 
 use bridge::{instance::{ContentFolder, InstanceID}, meta::MetadataRequest};
@@ -293,7 +294,7 @@ impl Render for ModrinthProjectPage {
                     .on_click({
                         let url = format!("https://modrinth.com/{}/{}", project_type_str, slug);
                         move |_, _, cx| { cx.open_url(&url); }
-                    }),
+                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
             );
 
             if let Some(url) = &project.source_url {
@@ -303,7 +304,7 @@ impl Render for ModrinthProjectPage {
                         .label(t::instance::content::links::source())
                         .icon(PandoraIcon::CodeXml)
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
                 );
             }
             if let Some(url) = &project.issues_url {
@@ -313,7 +314,7 @@ impl Render for ModrinthProjectPage {
                         .label(t::instance::content::links::issues())
                         .icon(PandoraIcon::Bug)
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
                 );
             }
             if let Some(url) = &project.wiki_url {
@@ -322,7 +323,7 @@ impl Render for ModrinthProjectPage {
                     Button::new("wiki")
                         .label(t::instance::content::links::wiki())
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
                 );
             }
             if let Some(url) = &project.discord_url {
@@ -331,7 +332,7 @@ impl Render for ModrinthProjectPage {
                     Button::new("discord").
                         label(t::instance::content::links::discord())
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
                 );
             }
 

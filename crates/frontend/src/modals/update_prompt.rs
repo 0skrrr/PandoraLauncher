@@ -1,3 +1,5 @@
+use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_dialog::PixelDialog;
 
 use bridge::{handle::BackendHandle, modal_action::ModalAction};
 use gpui::{prelude::*, *};
@@ -29,7 +31,7 @@ pub fn open_update_prompt(
 
     let size = SharedString::from(size);
 
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let buttons = h_flex()
             .w_full()
             .gap_2()
@@ -45,13 +47,13 @@ pub fn open_update_prompt(
                     window.close_all_dialogs(cx);
                     crate::modals::generic::show_notification(window, cx, t::system::update::install_error().into(), modal_action);
                 }
-            }))
+            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
             .child(Button::new("later").flex_1().label(t::system::update::later()).on_click(|_, window, cx| {
                 window.close_all_dialogs(cx);
-            }));
+            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx));
 
         dialog
-            .title(title)
+            .pixel_title(title, cx)
             .overlay_closable(false)
             .child(v_flex()
                 .gap_2()

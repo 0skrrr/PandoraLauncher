@@ -1,3 +1,4 @@
+use crate::component::pixel_button::PixelButton as _;
 use std::sync::Arc;
 
 use bridge::{instance::InstanceStatus, message::MessageToBackend};
@@ -305,7 +306,7 @@ impl InstanceList {
                         root::switch_page(ui::PageType::InstancePage { name: name.clone() },
                             &[ui::PageType::Instances], window, cx);
                     }
-                })))
+                }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
 
     }
 }
