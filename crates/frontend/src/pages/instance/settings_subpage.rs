@@ -750,9 +750,7 @@ impl Render for InstanceSettingsSubpage {
 
         let header = h_flex()
             .gap_3()
-            .mb_1()
-            .ml_1()
-            .child(div().text_lg().child(t::settings::title()));
+            .mb_1();
 
         let memory_override_enabled = self.memory_override_enabled;
         let wrapper_command_enabled = self.wrapper_command_enabled;
@@ -1142,7 +1140,7 @@ impl Render for InstanceSettingsSubpage {
                     }
                 })
             ))
-            .child(Button::new("shortcut").label(t::instance::create_shortcut()).icon(PandoraIcon::ExternalLink).overflow_x_hidden().success().on_click({
+            .child(Button::new("shortcut").label(t::instance::create_shortcut()).icon(PandoraIcon::ExternalLink).overflow_x_hidden().on_click({
                 let instance = self.instance.clone();
                 let backend_handle = self.backend_handle.clone();
                 move |_: &ClickEvent, _, cx| {

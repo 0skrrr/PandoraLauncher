@@ -160,21 +160,20 @@ impl Render for InstanceLogsSubpage {
 
         let mut header = h_flex()
             .gap_3()
-            .mb_1()
-            .ml_1()
-            .child(div().text_lg().child(t::instance::logs::title()));
+            .mb_3();
 
         let mut content = div()
             .size_full()
             .border_1()
             .rounded(theme.radius)
-            .border_color(theme.border);
+            .border_color(theme.border)
+            .bg(crate::component::pixel::token_color("bg-sunken", cx).unwrap_or(theme.background));
 
         if self.no_available_logs {
             content = content.child(h_flex().justify_center().size_full().text_lg().child(t::instance::logs::none()));
         } else {
             if let Some(available_logs) = self.available_logs.as_ref() {
-                header = header.child(Select::new(&available_logs).small().mt_0p5().placeholder(t::instance::logs::select_file()));
+                header = header.child(Select::new(&available_logs).small().w(px(360.0)).placeholder(t::instance::logs::select_file()));
             } else {
                 content = content.child(h_flex().justify_center().size_full().text_lg().gap_3().child(t::instance::logs::loading()).child(Spinner::new()));
             }
@@ -191,7 +190,7 @@ impl Render for InstanceLogsSubpage {
         }
 
         if let Some(clean_old_logs_text) = self.clean_old_logs_text.clone() {
-            header = header.child(Button::new("cleanold").label(clean_old_logs_text).success().compact().small().on_click({
+            header = header.child(Button::new("cleanold").label(clean_old_logs_text).ghost().small().on_click({
                 let backend_handle = self.backend_handle.clone();
                 let instance = self.instance.clone();
                 cx.listener(move |this, _, window, cx| {
