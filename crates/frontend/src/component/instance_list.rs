@@ -229,6 +229,9 @@ impl InstanceList {
     }
 
     fn render_card(&self, item: &InstanceEntry, cx: &mut App) -> Div {
+        if let Some(card) = crate::pages::instance_card::render(item, &self.data, cx) {
+            return card;
+        }
         let index = item.id.index;
         let loader_and_version = format!(
             "{} {}",

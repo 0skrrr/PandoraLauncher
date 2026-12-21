@@ -48,7 +48,7 @@ impl Page for HomePage {
     }
 }
 
-fn art(entry: &InstanceEntry, size: u32, cx: &mut App) -> AnyElement {
+pub(crate) fn art(entry: &InstanceEntry, size: u32, cx: &mut App) -> AnyElement {
     let size_px = px(size as f32);
     if let Some(icon) = entry.icon.clone() {
         let transform = png_render_cache::ImageTransformation::Resize { width: size, height: size };
@@ -68,7 +68,7 @@ fn art(entry: &InstanceEntry, size: u32, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn card_frame(cx: &App) -> Frame {
+pub(crate) fn card_frame(cx: &App) -> Frame {
     let theme = cx.theme();
     let border = token_color("border", cx).unwrap_or(theme.border);
     Frame::new(FrameColors {
@@ -81,11 +81,11 @@ fn card_frame(cx: &App) -> Frame {
     .large()
 }
 
-fn loader_and_version(entry: &InstanceEntry) -> String {
+pub(crate) fn loader_and_version(entry: &InstanceEntry) -> String {
     format!("{} {}", entry.configuration.loader.pretty_name(), entry.configuration.minecraft_version.as_str())
 }
 
-fn open_instance(name: SharedString) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+pub(crate) fn open_instance(name: SharedString) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     move |_, window, cx| root::switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx)
 }
 
