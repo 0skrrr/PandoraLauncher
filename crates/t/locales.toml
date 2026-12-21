@@ -2729,7 +2729,7 @@ ru = "Для подтверждения введите \"${name: &str}\" в по
 fr = "Pour confirmer, saisissez '${name: &str}' dans le champ ci-dessous"
 it = "Per confermare, digita '${name: &str}' nella casella qui sotto"
 [instance.delete_dialog.warning]
-en = "This will permanently delete the '${name: &str}' instance and associated saves, resourcepacks, mods, configuration files, and more. These files will not be recoverable"
+en = "This moves the '${name: &str}' instance and its saves, resourcepacks, mods, configuration files, and more to Recently Deleted. You can restore it from Settings > Files for 30 days, then it is removed for good"
 tr = "'${name: &str}' profili ile ilişkili kayıtlar, kaynak paketleri, modlar, yapılandırma dosyaları ve diğer veriler kalıcı olarak silinecektir. Bu dosyalar kurtarılamaz"
 pl = "To spowoduje trwałe usunięcie instancji '${name: &str}' oraz powiązanych światów, paczek zasobów, modów, plików konfiguracyjnych i innych. Tych plików nie będzie można odzyskać"
 de = "Dadurch wird die Instanz „${name: &str}“ sowie die zugehörigen Spielstände, Ressourcenpakete, Mods, Konfigurationsdateien und weitere Elemente endgültig gelöscht. Diese Dateien können nicht wiederhergestellt werden."
@@ -4473,7 +4473,7 @@ en = "The folder where the launcher stores all its files.\nChanging this may tak
 en = "Synced Folder"
 
 [settings.files.synced_folder_desc]
-en = "The folder where files and folders synced across instances are stored.\nChanging this may take a long time if there are many files to copy over"
+en = "Pick a cloud folder, such as one in OneDrive, to share synced files with other computers. Pandora copies changes to and from it only while no game is running, and before each launch.\nThe path shown is the local copy that instances use"
 
 [settings.files.instance_backup_folder]
 en = "Instance Backup Folder"
@@ -4492,6 +4492,21 @@ en = "Back up now"
 
 [settings.files.restore_missing]
 en = "Restore missing"
+
+[settings.files.recently_deleted]
+en = "Recently Deleted"
+
+[settings.files.recently_deleted_desc]
+en = "Deleted instances stay here for 30 days before they are removed for good"
+
+[settings.files.recently_deleted_empty]
+en = "Nothing deleted in the last 30 days"
+
+[settings.files.restore]
+en = "Restore"
+
+[settings.files.open_recently_deleted]
+en = "Open folder"
 
 [settings.appearance]
 en = "Appearance"

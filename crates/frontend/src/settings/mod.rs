@@ -18,6 +18,7 @@ mod files;
 mod general;
 mod network;
 mod java;
+mod recently_deleted;
 
 struct SettingsRoot {
     settings: Settings,

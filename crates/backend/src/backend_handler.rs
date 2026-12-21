@@ -94,7 +94,7 @@ impl BackendState {
             },
             MessageToBackend::DeleteInstance { id } => {
                 if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
-                    let result = std::fs::remove_dir_all(&instance.root_path);
+                    let result = crate::recently_deleted::move_in(&self.directories, &instance.root_path);
                     if let Err(err) = result {
                         self.send.send_error(format!("Unable to delete instance folder: {}", err));
                     } else {
@@ -1964,21 +1964,14 @@ impl BackendState {
                 });
             },
             MessageToBackend::SetSyncedFolder(folder) => {
-                let synced_dir = &*self.directories.synced_dir;
-                _ = std::fs::create_dir_all(synced_dir);
-                let is_empty = |path: &std::path::Path| std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none());
-                if folder.is_dir() && !is_empty(&folder) {
-                    // The chosen folder already has files (e.g. it's synced from another computer), so use it as is
-                    if is_empty(synced_dir) {
-                        self.link_folder(synced_dir, &folder);
-                    } else {
-                        self.send.send_warning("Unable to use a folder that isn't empty while the current synced folder has files");
-                    }
-                } else {
-                    self.relocate_folder(synced_dir, &folder);
-                }
-                self.send.send(MessageToFrontend::RootFolderChanged {
-                    new_path: self.directories.root_launcher_dir.clone()
+                // The chosen folder (e.g. in OneDrive) is synced with the local synced folder
+                // while no game is running, instead of being used directly.
+                let context = crate::cloud_sync::SyncContext::new(self);
+                let send = self.send.clone();
+                let root = self.directories.root_launcher_dir.clone();
+                tokio::task::spawn(async move {
+                    context.set_cloud_folder(folder).await;
+                    send.send(MessageToFrontend::RootFolderChanged { new_path: root });
                 });
             },
             MessageToBackend::BackupInstances(folder) => {
@@ -1989,6 +1982,9 @@ impl BackendState {
             },
             MessageToBackend::SetInstanceBackupFolder(folder) => {
                 tokio::task::spawn(crate::backup::set_backup_folder(self.clone(), folder));
+            }
+            MessageToBackend::RestoreDeletedInstance { entry } => {
+                crate::recently_deleted::restore_instance(self, &entry);
             }
         }
     }
@@ -2045,6 +2041,11 @@ impl BackendState {
             return;
         }
         modal_action.clear_trackers();
+
+        // Bring down what other computers changed before the game starts using the files.
+        let sync_tracker = modal_action.push_tracker("Syncing with the cloud folder".into());
+        crate::cloud_sync::SyncContext::new(self).sync_now("before launch").await;
+        drop(sync_tracker);
 
         tokio::select! {
             _ = self.prelaunch(id, &modal_action) => {},

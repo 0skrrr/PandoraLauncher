@@ -44,6 +44,12 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         })),
                         ..Default::default()
                     },
+                    SettingItem {
+                        title: t::settings::files::recently_deleted,
+                        description: t::settings::files::recently_deleted_desc,
+                        widget: SettingItemWidget::Any(Rc::new(|_, cx| crate::settings::recently_deleted::render(cx))),
+                        ..Default::default()
+                    },
                 ].into(),
                 searched_items: None
             },
