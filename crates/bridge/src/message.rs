@@ -347,6 +347,10 @@ pub enum MessageToBackend {
     BackupInstances(std::path::PathBuf),
     RestoreInstances(std::path::PathBuf),
     SetInstanceBackupFolder(std::path::PathBuf),
+    /// Moves an entry of the Recently deleted folder back into the instances folder.
+    RestoreDeletedInstance {
+        entry: Arc<str>,
+    },
 }
 
 #[derive(Debug)]

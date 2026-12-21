@@ -196,6 +196,10 @@ pub fn start(runtime: tokio::runtime::Runtime, launcher_dir: Arc<Path>, send: Fr
         state.send.send(state.account_info.write().get().create_update_message());
         state.load_all_instances().await;
     });
+    runtime.spawn_blocking({
+        let directories = state.directories.clone();
+        move || crate::recently_deleted::remove_expired(&directories)
+    });
 
     runtime.spawn(state.start(recv, watcher_rx));
 
