@@ -40,6 +40,7 @@ pub mod ui;
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../assets"]
 #[include = "icons/**/*.svg"]
+#[include = "icons-pixel/**/*.svg"]
 #[include = "images/**/*.png"]
 #[include = "fonts/**/*.ttf"]
 pub struct Assets;
@@ -102,6 +103,7 @@ pub fn start(
             Assets.load("fonts/inter/Inter-Regular.ttf").unwrap().unwrap(),
             Assets.load("fonts/roboto-mono/RobotoMono-Regular.ttf").unwrap().unwrap(),
             Assets.load("fonts/minecraft.ttf").unwrap().unwrap(),
+            Assets.load("fonts/pixelify-sans/PixelifySans.ttf").unwrap().unwrap(),
         ]);
 
         gpui_component::init(cx);

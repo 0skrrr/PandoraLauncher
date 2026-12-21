@@ -164,6 +164,7 @@ impl InterfaceConfig {
         let file_theme = InterfaceConfig::get(cx).active_theme.as_ref()
             .and_then(|name| crate::theme_file::FileThemes::get(cx).themes.get(name).cloned());
         let extras = file_theme.as_ref().map(|t| t.extras.clone()).unwrap_or_default();
+        crate::icon::set_pixel_icons(extras.icon_set == crate::theme_file::IconSet::Pixel);
         cx.set_global(extras);
 
         cx.update_global::<InterfaceConfigHolder, _>(|holder, cx| {
