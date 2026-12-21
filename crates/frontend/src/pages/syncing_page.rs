@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::{collections::HashSet, sync::Arc};
 
 use bridge::{handle::BackendHandle, message::{MessageToBackend, SyncState}, safe_path::SafePath};
@@ -227,7 +228,7 @@ impl Render for SyncingPage {
             .child(h_flex()
                 .w_full()
                 .gap_2()
-                .child(Input::new(&self.custom_input_state).max_w_128())
+                .child(Input::new(&self.custom_input_state).max_w_128().pixel_field(cx))
                 .child(Button::new("custom_file").label(t::instance::sync::sync_file()).on_click(cx.listener(|page, _, window, cx| {
                     let input = page.custom_input_state.read(cx).value();
                     let input = input.as_str().trim_ascii();

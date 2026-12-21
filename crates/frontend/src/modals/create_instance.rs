@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
 use bridge::{handle::BackendHandle, message::{EmbeddedOrRaw, MessageToBackend}};
@@ -280,9 +281,9 @@ impl CreateInstanceModalState {
             .gap_3()
             .child(crate::labelled(
                 t::instance::name(),
-                Input::new(&self.name_input_state).when(self.name_invalid, |this| this.border_color(cx.theme().danger)),
+                Input::new(&self.name_input_state).when(self.name_invalid, |this| this.border_color(cx.theme().danger)).pixel_field(cx),
             ))
-            .child(crate::labelled(t::instance::version(), v_flex().gap_2().child(version_dropdown).child(show_snapshots_button)))
+            .child(crate::labelled(t::instance::version(), v_flex().gap_2().child(version_dropdown.pixel_field(cx)).child(show_snapshots_button)))
             .child(crate::labelled(t::instance::modloader(), loader_button_group))
             .child(h_flex().gap_2().child(Button::new("icon").icon(PandoraIcon::Plus).label(t::instance::select_icon()).on_click({
                 let entity = cx.entity();

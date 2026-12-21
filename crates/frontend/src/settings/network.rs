@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
 use bridge::message::MessageToBackend;
@@ -126,7 +127,7 @@ fn create_proxy_protocol_widget() -> SettingItemWidget {
                 state.set_selected_value(&backend.proxy.protocol, window, cx)
             });
         }
-        Select::new(&state).menu_width(px(200.0)).into_any_element()
+        Select::new(&state).menu_width(px(200.0)).pixel_field(cx)
     }))
 }
 
@@ -171,7 +172,7 @@ fn create_proxy_host_widget() -> SettingItemWidget {
         if dirty {
             input = input.focus_ring(false).border_1().border_color(cx.theme().warning);
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }
 
@@ -219,7 +220,7 @@ fn create_proxy_port_widget() -> SettingItemWidget {
         if dirty {
             input = input.focus_ring(false).border_1().border_color(cx.theme().warning);
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }
 
@@ -264,7 +265,7 @@ fn create_proxy_username_widget() -> SettingItemWidget {
         if dirty {
             input = input.focus_ring(false).border_1().border_color(cx.theme().warning);
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }
 
@@ -304,6 +305,6 @@ fn create_proxy_password_widget() -> SettingItemWidget {
         if !empty {
             input = input.mask_toggle();
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }

@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
 use gpui::*;
@@ -167,7 +168,7 @@ fn create_memory_min_widget() -> SettingItemWidget {
                 });
             }
         }
-        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).into_any_element()
+        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).pixel_field(cx)
     }))
 }
 
@@ -215,7 +216,7 @@ fn create_memory_max_widget() -> SettingItemWidget {
                 });
             }
         }
-        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).into_any_element()
+        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).pixel_field(cx)
     }))
 }
 
@@ -279,7 +280,7 @@ fn create_jvm_flags_widget() -> SettingItemWidget {
                 });
             }
         }
-        Input::new(&state).w(px(280.0)).disabled(!jvm_flags.enabled).into_any_element()
+        Input::new(&state).w(px(280.0)).disabled(!jvm_flags.enabled).pixel_field(cx)
     }))
 }
 

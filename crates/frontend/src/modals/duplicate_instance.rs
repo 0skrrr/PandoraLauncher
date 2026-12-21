@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
 use bridge::{handle::BackendHandle, instance::InstanceID, message::MessageToBackend, modal_action::ModalAction};
@@ -66,7 +67,7 @@ impl DuplicateInstanceModalState {
             .gap_3()
             .child(crate::labelled(
                 t::instance::name(),
-                Input::new(&self.name_input_state).when(self.name_invalid, |this| this.border_color(cx.theme().danger)),
+                Input::new(&self.name_input_state).when(self.name_invalid, |this| this.border_color(cx.theme().danger)).pixel_field(cx),
             ));
 
         let name_is_invalid = self.name_invalid;

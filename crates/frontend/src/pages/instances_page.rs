@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use bridge::handle::BackendHandle;
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -60,7 +61,7 @@ impl Page for InstancesPage {
             }));
         // wrapping in div makes it not take up the full space of the titlebar
         let select_view = div()
-            .child(Select::new(&self.view_dropdown).title_prefix(format!("{}: ", t::instance::view_mode())));
+            .child(Select::new(&self.view_dropdown).title_prefix(format!("{}: ", t::instance::view_mode())).pixel_field(cx));
 
         h_flex().gap_3().child(create_instance).child(select_view)
     }

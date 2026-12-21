@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::time::Duration;
 
 use bridge::{handle::BackendHandle, meta::MetadataRequest};
@@ -89,7 +90,7 @@ impl Render for QuickplayPage {
                     .gap_2()
                     .items_start()
                     .justify_start()
-                    .child(div().child(version_dropdown))
+                    .child(div().child(version_dropdown.pixel_field(cx)))
                     .child(show_snapshots_button))
                 .child(Button::new("play").h_full().px_20().child(div().text_lg().child("Play")).success().large()
                     .on_click(cx.listener(|this, _, window, cx| {

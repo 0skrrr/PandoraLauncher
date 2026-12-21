@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::{cmp::Ordering, sync::Arc};
 
 use bridge::{install::{ContentDownload, ContentInstall, ContentInstallFile, InstallTarget}, instance::{InstanceID, InstancePath}, meta::MetadataRequest, safe_path::SafePath};
@@ -455,7 +456,7 @@ impl InstallDialog {
                             .child(
                                 Select::new(instances).placeholder(t::instance::none_selected())
                                     .title_prefix(format!("{}: ", t::instance::label()))
-                                    .search_placeholder(t::common::search()),
+                                    .search_placeholder(t::common::search()).pixel_field(cx),
                             )
                             .when(self.unsupported_instances > 0, |content| {
                                 content.child(t::instance::incompatible(self.unsupported_instances))
@@ -526,7 +527,7 @@ impl InstallDialog {
             .disabled(self.fixed_minecraft_version.is_some())
             .title_prefix(format!("{}: ", t::instance::game_version()))
             .search_placeholder(t::common::search())
-            .into_any_element()
+            .pixel_field(cx)
     }
 
     fn render_select_loader(&mut self, selected_minecraft_version: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -592,7 +593,7 @@ impl InstallDialog {
         Select::new(loader_select_state)
             .disabled(self.force_target_loader || self.single_loader_set.is_some())
             .title_prefix(format!("{}: ", t::instance::loader()))
-            .into_any_element()
+            .pixel_field(cx)
     }
 
     fn render_select_mod_version(&mut self, selected_minecraft_version: &SharedString, selected_loader_string: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -686,7 +687,7 @@ impl InstallDialog {
         Select::new(self.mod_version_select_state.as_ref().unwrap())
             .title_prefix(t::instance::content::filename_prefix())
             .search_placeholder(t::common::search())
-            .into_any_element()
+            .pixel_field(cx)
     }
 }
 

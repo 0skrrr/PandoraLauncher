@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
 use bridge::{
@@ -520,9 +521,9 @@ impl ChangeVersionDialog {
             select
                 .placeholder(t::instance::content::change_version::no_compatible_versions())
                 .disabled(true)
-                .into_any_element()
+                .pixel_field(cx)
         } else {
-            select.into_any_element()
+            select.pixel_field(cx)
         }
     }
 

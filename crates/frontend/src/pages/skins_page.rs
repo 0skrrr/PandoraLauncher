@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
 use bridge::{message::{AccountCapesResult, AccountSkinResult, MessageToBackend, UrlOrFile}, modal_action::ModalAction};
@@ -482,7 +483,7 @@ impl Render for SkinsPage {
                     .gap_2()
                     .w_full()
                     .items_start()
-                    .child(Input::new(&self.copy_skin_input).w_128())
+                    .child(Input::new(&self.copy_skin_input).w_128().pixel_field(cx))
                     .open(self.copy_skin_popover_open)
                     .on_open_change({
                         let copy_skin_input = self.copy_skin_input.clone();
@@ -516,7 +517,7 @@ impl Render for SkinsPage {
                     .gap_2()
                     .w_full()
                     .items_start()
-                    .child(Input::new(&self.skin_download_input).w_128())
+                    .child(Input::new(&self.skin_download_input).w_128().pixel_field(cx))
                     .open(self.skin_download_popover_open)
                     .on_open_change({
                         let skin_download_input = self.skin_download_input.clone();

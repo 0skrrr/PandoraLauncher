@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::sync::{Arc, atomic::{AtomicIsize, Ordering}};
 
 use bridge::{account::Account, handle::BackendHandle, message::MessageToBackend};
@@ -316,8 +317,8 @@ impl Render for Accounts {
                         dialog.title(t::account::add::offline())
                             .child(v_flex()
                                 .gap_2()
-                                .child(crate::labelled(t::account::name(), Input::new(&name_input)))
-                                .child(crate::labelled(t::account::uuid(), Input::new(&uuid_input)))
+                                .child(crate::labelled(t::account::name(), Input::new(&name_input).pixel_field(cx)))
+                                .child(crate::labelled(t::account::uuid(), Input::new(&uuid_input).pixel_field(cx)))
                                 .child(add_button)
                             )
                     });

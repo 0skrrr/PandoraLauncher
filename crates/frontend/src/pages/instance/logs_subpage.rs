@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
 use bridge::{
@@ -173,7 +174,7 @@ impl Render for InstanceLogsSubpage {
             content = content.child(h_flex().justify_center().size_full().text_lg().child(t::instance::logs::none()));
         } else {
             if let Some(available_logs) = self.available_logs.as_ref() {
-                header = header.child(Select::new(&available_logs).small().w(px(360.0)).placeholder(t::instance::logs::select_file()));
+                header = header.child(Select::new(&available_logs).small().w(px(360.0)).placeholder(t::instance::logs::select_file()).pixel_field(cx));
             } else {
                 content = content.child(h_flex().justify_center().size_full().text_lg().gap_3().child(t::instance::logs::loading()).child(Spinner::new()));
             }

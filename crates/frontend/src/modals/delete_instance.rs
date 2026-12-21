@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::sync::{atomic::{AtomicBool, AtomicU8, Ordering}, Arc};
 
 use bridge::{handle::BackendHandle, instance::InstanceID};
@@ -31,7 +32,7 @@ pub fn open_delete_instance(
         }
     });
 
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let _ = &_input_subscription;
 
         let stage_val = stage.load(Ordering::Relaxed);
@@ -68,7 +69,7 @@ pub fn open_delete_instance(
                 div()
                     .child(confirm_message.clone())
                     .child(div().h_2())
-                    .child(Input::new(&input_state).border_color(gpui::red()))
+                    .child(Input::new(&input_state).border_color(gpui::red()).pixel_field(cx))
                     .child(div().h_2())
                     .child(Button::new("confirm").label(t::instance::delete()).danger().disabled(!correct).on_click({
                         let backend_handle = backend_handle.clone();

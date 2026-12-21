@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
 use bridge::{
@@ -777,7 +778,7 @@ impl Render for InstanceSettingsSubpage {
                 t::instance::instance_name(),
                 h_flex()
                     .gap_2()
-                    .child(Input::new(&self.new_name_input_state))
+                    .child(Input::new(&self.new_name_input_state).pixel_field(cx))
                     .when(self.new_name_change_state != NewNameChangeState::NoChange, |this| {
                         if self.new_name_change_state == NewNameChangeState::InvalidName {
                             this.child(t::instance::invalid_name())
@@ -833,7 +834,7 @@ impl Render for InstanceSettingsSubpage {
             },
             TypelessFrontendMetadataResult::Loaded => {
                 version_content = version_content.child(
-                    Select::new(&self.version_select_state).search_placeholder(t::common::search()).w_full()
+                    Select::new(&self.version_select_state).search_placeholder(t::common::search()).w_full().pixel_field(cx)
                 );
             },
             TypelessFrontendMetadataResult::Error(ref error, ..) => {
@@ -846,6 +847,7 @@ impl Render for InstanceSettingsSubpage {
                 .title_prefix(format!("{}: ", t::instance::modloader()))
                 .search_placeholder(t::common::search())
                 .w_full()
+                .pixel_field(cx)
         );
 
         if self.loader != Loader::Vanilla {
@@ -876,13 +878,13 @@ impl Render for InstanceSettingsSubpage {
             ))
             .child(crate::labelled(
                 t::instance::update_channel::label(),
-                Select::new(&self.update_channel_select_state).w_full()
+                Select::new(&self.update_channel_select_state).w_full().pixel_field(cx)
             ))
             .child(crate::labelled(
                 t::account::override_account(),
                 h_flex()
                 .gap_2()
-                .child(Select::new(&self.account_items).placeholder(t::common::no_override()).search_placeholder(t::common::search()).cleanable(true))
+                .child(Select::new(&self.account_items).placeholder(t::common::no_override()).search_placeholder(t::common::search()).cleanable(true).pixel_field(cx))
             ))
             .child(crate::labelled(
                 t::instance::sync::label(),
@@ -945,8 +947,8 @@ impl Render for InstanceSettingsSubpage {
                     .child(v_flex()
                         .w_full()
                         .gap_1()
-                        .child(NumberInput::new(&self.memory_min_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled))
-                        .child(NumberInput::new(&self.memory_max_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled))
+                        .child(NumberInput::new(&self.memory_min_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled).pixel_field(cx))
+                        .child(NumberInput::new(&self.memory_max_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled).pixel_field(cx))
                     )
                     .child(v_flex()
                         .gap_1()

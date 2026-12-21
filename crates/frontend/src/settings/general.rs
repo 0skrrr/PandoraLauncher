@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
 use gpui::*;
@@ -99,8 +100,8 @@ fn create_language_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWid
         cx.refresh_windows();
     }).detach();
 
-    SettingItemWidget::Any(Rc::new(move |_, _| {
-        Select::new(&dropdown).menu_width(px(200.0)).search_placeholder(t::common::search()).into_any_element()
+    SettingItemWidget::Any(Rc::new(move |_, cx| {
+        Select::new(&dropdown).menu_width(px(200.0)).search_placeholder(t::common::search()).pixel_field(cx)
     }))
 }
 
@@ -131,7 +132,7 @@ fn create_live_game_output_dropdown(window: &mut Window, cx: &mut App) -> Settin
         cx.refresh_windows();
     }).detach();
 
-    SettingItemWidget::Any(Rc::new(move |_, _| {
-        Select::new(&dropdown).menu_width(px(200.0)).into_any_element()
+    SettingItemWidget::Any(Rc::new(move |_, cx| {
+        Select::new(&dropdown).menu_width(px(200.0)).pixel_field(cx)
     }))
 }

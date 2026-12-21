@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, rc::Rc, sync::Arc};
 
 use bridge::{handle::BackendHandle, message::MessageToBackend};
@@ -183,7 +184,7 @@ impl Render for SettingsRoot {
             .p_3()
             .when(cfg!(target_os = "macos"), |this| this.pt_8())
             .gap_3()
-            .child(Input::new(&self.search_state).prefix(PandoraIcon::Search).w_full())
+            .child(Input::new(&self.search_state).prefix(PandoraIcon::Search).w_full().pixel_field(cx))
             .children(self.render_sidebar_items(cx))
             .child(div().flex_1())
             .child(h_flex().text_sm().gap_2().child(version_icon.clone()).child(version_string.clone()))
@@ -424,7 +425,7 @@ impl SettingsRoot {
                                     }
                                 }).detach();
                             }
-                            gpui_component::input::NumberInput::new(&state).w(px(200.0)).into_any_element()
+                            gpui_component::input::NumberInput::new(&state).w(px(200.0)).pixel_field(cx)
                         },
                         SettingItemWidget::Backend(func) => {
                             let Some(backend_config) = root.backend_config() else {

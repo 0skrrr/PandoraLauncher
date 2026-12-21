@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use bridge::{handle::BackendHandle, instance::InstanceID, message::MessageToBackend};
 use gpui::{prelude::*, *};
 use gpui_component::{WindowExt, button::{Button, ButtonVariants}, dialog::Dialog, h_flex, input::{Input, InputState}, v_flex};
@@ -69,7 +70,7 @@ impl MoveInstanceToGroupModalState {
             })))
             .child(h_flex()
                 .gap_2()
-                .child(Input::new(&self.new_group_name_input_state))
+                .child(Input::new(&self.new_group_name_input_state).pixel_field(cx))
                 .child(Button::new("create-new").label("Add to New Group").success().on_click(cx.listener(|this, _, window, cx| {
                     let name = this.new_group_name_input_state.read(cx).value();
                     this.backend_handle.send(MessageToBackend::MoveInstanceToGroup {

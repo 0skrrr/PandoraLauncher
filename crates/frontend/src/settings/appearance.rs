@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
 use gpui::*;
@@ -131,8 +132,8 @@ fn create_theme_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWidget
         InterfaceConfig::apply_theme(cx, true);
     }).detach();
 
-    SettingItemWidget::Any(Rc::new(move |_, _| {
-        Select::new(&dropdown).menu_width(px(200.0)).into_any_element()
+    SettingItemWidget::Any(Rc::new(move |_, cx| {
+        Select::new(&dropdown).menu_width(px(200.0)).pixel_field(cx)
     }))
 }
 
@@ -155,7 +156,7 @@ fn create_font_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWidget 
         InterfaceConfig::apply_theme(cx, true);
     }).detach();
 
-    SettingItemWidget::Any(Rc::new(move |_, _| {
-        Select::new(&dropdown).menu_width(px(200.0)).into_any_element()
+    SettingItemWidget::Any(Rc::new(move |_, cx| {
+        Select::new(&dropdown).menu_width(px(200.0)).pixel_field(cx)
     }))
 }

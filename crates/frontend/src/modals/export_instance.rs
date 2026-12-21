@@ -1,3 +1,4 @@
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
 use bridge::{
@@ -177,7 +178,7 @@ impl ExportInstanceModalState {
     }
 
     pub fn render(&mut self, dialog: gpui_component::dialog::Dialog, _window: &mut Window, cx: &mut Context<Self>) -> gpui_component::dialog::Dialog {
-        let format_group = Select::new(&self.format_select_state);
+        let format_group = Select::new(&self.format_select_state).pixel_field(cx);
 
         let common_options = v_flex()
             .gap_2()
@@ -224,15 +225,15 @@ impl ExportInstanceModalState {
 
         let modrinth_options = v_flex()
             .gap_2()
-            .child(labelled(t::instance::export::name(), Input::new(&self.name_input)))
-            .child(labelled(t::instance::export::version(), Input::new(&self.version_input)))
+            .child(labelled(t::instance::export::name(), Input::new(&self.name_input).pixel_field(cx)))
+            .child(labelled(t::instance::export::version(), Input::new(&self.version_input).pixel_field(cx)))
             .child(labelled(t::instance::export::summary(), Textarea::new(&self.modrinth_summary_input)));
 
         let curseforge_options = v_flex()
             .gap_2()
-            .child(labelled(t::instance::export::name(), Input::new(&self.name_input)))
-            .child(labelled(t::instance::export::version(), Input::new(&self.version_input)))
-            .child(labelled(t::instance::export::author(), Input::new(&self.curseforge_author_input)))
+            .child(labelled(t::instance::export::name(), Input::new(&self.name_input).pixel_field(cx)))
+            .child(labelled(t::instance::export::version(), Input::new(&self.version_input).pixel_field(cx)))
+            .child(labelled(t::instance::export::author(), Input::new(&self.curseforge_author_input).pixel_field(cx)))
             .child(h_flex()
                 .gap_2()
                 .child(Checkbox::new("curseforge_ram")
@@ -245,7 +246,7 @@ impl ExportInstanceModalState {
                 .child(NumberInput::new(&self.curseforge_recommended_ram_input)
                     .small()
                     .suffix(t::common::size::mib())
-                    .disabled(!self.curseforge_recommended_ram_enabled))
+                    .disabled(!self.curseforge_recommended_ram_enabled).pixel_field(cx))
             );
 
         let content = v_flex()
