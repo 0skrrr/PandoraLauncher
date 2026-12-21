@@ -802,7 +802,7 @@ impl Render for LauncherUI {
     }
 }
 
-fn open_bug_report_url(window: &mut Window, cx: &mut App) {
+pub(crate) fn open_bug_report_url(window: &mut Window, cx: &mut App) {
     let mut body = String::from(r#"## Description of bug
 (Write here)
 

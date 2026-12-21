@@ -7,7 +7,7 @@ use bridge::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme, Disableable, IndexPath, Sizable, button::{Button, ButtonVariants}, h_flex, list::{ListDelegate, ListItem, ListState}, spinner::Spinner, switch::Switch, v_flex
+    ActiveTheme, IndexPath, Sizable, button::{Button, ButtonVariants}, h_flex, list::{ListDelegate, ListItem, ListState}, spinner::Spinner, v_flex
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
@@ -483,7 +483,7 @@ impl ContentListDelegate {
             .gap_1()
             .pl_4()
             .child(
-                Switch::new(("toggle", element_id))
+                crate::component::pixel_toggle::PxToggle::new(("toggle", element_id))
                     .checked(enabled && !child.disabled_third_party_downloads)
                     .when_else(child.is_missing || child.disabled_third_party_downloads, |this| {
                         this.disabled(true)
@@ -512,7 +512,6 @@ impl ContentListDelegate {
                             }
                         })
                     })
-                    .px_2()
             )
             .child(icon.size_16().min_w_16().min_h_16().grayscale(!visually_enabled))
             .line_height(rems(1.2))
