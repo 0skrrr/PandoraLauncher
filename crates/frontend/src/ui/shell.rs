@@ -25,7 +25,7 @@ use crate::{
 /// Which of the four places a page belongs to, so its nav item shows as selected.
 fn place_of(page: &PageType) -> Option<PageType> {
     Some(match page {
-        PageType::Quickplay => PageType::Quickplay,
+        PageType::Home | PageType::Quickplay => PageType::Home,
         PageType::Instances | PageType::InstancePage { .. } => PageType::Instances,
         PageType::Modrinth { .. } | PageType::Curseforge { .. } | PageType::ModrinthProject { .. } => {
             PageType::Modrinth { installing_for: None }
@@ -98,7 +98,7 @@ impl LauncherUI {
         let accent = token_color("accent", cx).or(Some(cx.theme().sidebar_primary));
 
         let places: [(&'static str, PandoraIcon, PageType); 4] = [
-            (t::shell::home(), PandoraIcon::House, PageType::Quickplay),
+            (t::shell::home(), PandoraIcon::House, PageType::Home),
             (t::instance::title(), PandoraIcon::Box, PageType::Instances),
             (t::shell::browse(), PandoraIcon::Compass, PageType::Modrinth { installing_for: None }),
             (t::shell::library(), PandoraIcon::Layers, PageType::Library),

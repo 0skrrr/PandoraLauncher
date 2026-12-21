@@ -5227,3 +5227,15 @@ en = "Theme"
 en = "Pick how Pandora looks. Each theme is a file in the themes folder, and Pandora reloads it when it changes."
 [shell.in_use]
 en = "In use"
+[shell.jump_back_in]
+en = "Jump back in"
+[shell.recent]
+en = "Recent"
+[shell.all_instances]
+en = "All instances"
+[shell.quickplay_desc]
+en = "Play a ready-made pack without setting up an instance."
+[shell.no_instances]
+en = "No instances yet"
+[shell.no_instances_desc]
+en = "Make one to start playing. You can also import from another launcher in Library."
