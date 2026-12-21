@@ -89,7 +89,7 @@ impl InstanceLogsSubpage {
                         if let Some(selected) = selected {
                             let (send, mut recv) = tokio::sync::mpsc::channel::<Arc<str>>(256);
 
-                            let text_field = cx.new(move |_| ReadonlyTextField::default());
+                            let text_field = cx.new(move |cx| ReadonlyTextField::default().with_font_family(cx.theme().mono_font_family.clone()));
 
                             let text_field2 = text_field.clone();
                             page._read_log_task = Some(cx.spawn(async move |_, cx| {

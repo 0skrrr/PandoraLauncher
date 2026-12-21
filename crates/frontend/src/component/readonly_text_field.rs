@@ -30,6 +30,14 @@ pub struct ReadonlyTextField {
     item_state: Option<ReadonlyTextFieldItemState>,
 }
 
+impl ReadonlyTextField {
+    /// Uses `family` instead of the default monospace font, such as the theme's `font-mono`.
+    pub fn with_font_family(mut self, family: SharedString) -> Self {
+        self.font.family = family;
+        self
+    }
+}
+
 impl Default for ReadonlyTextField {
     fn default() -> Self {
         Self {

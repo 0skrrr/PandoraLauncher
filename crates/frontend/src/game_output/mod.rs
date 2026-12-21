@@ -73,7 +73,8 @@ impl GameOutput {
 
         Self {
             font: Font {
-                family: SharedString::new_static("Roboto Mono"),
+                // The theme's `font-mono`.
+                family: gpui_component::ActiveTheme::theme(&**cx).mono_font_family.clone(),
                 features: FontFeatures::default(),
                 fallbacks: None,
                 weight: FontWeight::NORMAL,
