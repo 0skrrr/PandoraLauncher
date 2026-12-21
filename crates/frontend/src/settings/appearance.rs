@@ -104,11 +104,13 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
 }
 
 fn create_theme_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWidget {
-    let themes = ThemeRegistry::global(cx).sorted_themes()
-        .iter()
-        .map(|theme| NamedDropdownItem {
-            name: DropdownName::Literal(theme.name.clone()),
-            item: theme.name.clone()
+    // Markdown theme files first, then gpui-component's JSON themes that don't share a name with one.
+    let file_themes = &crate::theme_file::FileThemes::get(cx).themes;
+    let themes = file_themes.keys().cloned()
+        .chain(ThemeRegistry::global(cx).sorted_themes().iter().map(|theme| theme.name.clone()).filter(|name| !file_themes.contains_key(name)))
+        .map(|name| NamedDropdownItem {
+            name: DropdownName::Literal(name.clone()),
+            item: name
         })
         .collect();
 

@@ -34,6 +34,7 @@ pub mod root;
 pub mod settings;
 pub mod skin_renderer;
 pub mod skin_thumbnail_cache;
+pub mod theme_file;
 pub mod ui;
 
 #[derive(rust_embed::RustEmbed)]
@@ -66,13 +67,16 @@ pub fn init_launcher_dir(cx: &mut App, launcher_dir: Arc<Path>) {
 
     let canonical = launcher_dir.canonicalize().map(Arc::from).unwrap_or_else(|_| launcher_dir.clone());
 
-    let theme_folder = canonical.join("themes");
+    let theme_folder: Arc<Path> = canonical.join("themes").into();
 
     cx.set_global(FrontendDirectories {
         root_folder: launcher_dir,
         canonical_root_folder: canonical,
-        theme_folder: theme_folder.into(),
+        theme_folder: theme_folder.clone(),
     });
+
+    theme_file::FileThemes::reload(&theme_folder, cx);
+    _ = gpui_component::ThemeRegistry::watch_dir(theme_folder.to_path_buf(), cx, theme_file::reload_and_apply);
 }
 
 pub struct FrontendDirectories {
@@ -102,6 +106,8 @@ pub fn start(
 
         gpui_component::init(cx);
         gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
+        // The themes folder changed: gpui-component reloads its JSON themes, then this reloads the markdown ones.
+        cx.observe_global::<gpui_component::ThemeRegistry>(theme_file::reload_and_apply).detach();
 
         init_launcher_dir(cx, launcher_dir);
 
