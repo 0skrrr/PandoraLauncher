@@ -17,14 +17,19 @@ pub fn folder(directories: &LauncherDirectories) -> PathBuf {
 /// Returns where it went.
 pub fn move_in(directories: &LauncherDirectories, path: &Path) -> io::Result<PathBuf> {
     let name = path.file_name().ok_or_else(|| io::Error::other("Nothing to delete"))?;
+    move_in_as(directories, path, &name.to_string_lossy())
+}
+
+/// Like [`move_in`], but shown in Recently deleted as `name`.
+pub fn move_in_as(directories: &LauncherDirectories, path: &Path, name: &str) -> io::Result<PathBuf> {
     let folder = folder(directories);
     std::fs::create_dir_all(&folder)?;
 
     let date = Local::now().format(DATE_FORMAT).to_string();
-    let mut dest = folder.join(format!("{date} {}", name.to_string_lossy()));
+    let mut dest = folder.join(format!("{date} {name}"));
     let mut n = 2;
     while dest.exists() {
-        dest = folder.join(format!("{date} {} ({n})", name.to_string_lossy()));
+        dest = folder.join(format!("{date} {name} ({n})"));
         n += 1;
     }
 

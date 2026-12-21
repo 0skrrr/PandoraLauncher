@@ -1,7 +1,7 @@
 //! The Recently deleted list on the Files settings page.
 
 use bridge::{message::MessageToBackend, recently_deleted::{FOLDER, split_entry_name}};
-use gpui::*;
+use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{ActiveTheme, button::{Button, ButtonVariants}, h_flex, v_flex};
 
 use crate::{FrontendDirectories, settings::SettingsRoot};
@@ -25,14 +25,17 @@ pub(super) fn render(cx: &mut Context<SettingsRoot>) -> AnyElement {
             continue;
         };
         let (name, date) = (SharedString::from(name.to_string()), SharedString::from(date.replace('.', ":")));
+        // Only instances (folders) can be restored from here. Synced files that sync replaced
+        // or removed are listed too, and can be found with Open folder.
+        let is_instance = folder.join(&entry).is_dir();
         let entry: std::sync::Arc<str> = entry.into();
         list = list.child(h_flex().gap_2().justify_between()
             .child(v_flex()
                 .child(name)
                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(date)))
-            .child(Button::new(("restore-deleted", index)).label(t::settings::files::restore()).on_click(cx.listener(move |root, _, _, _| {
+            .when(is_instance, |row| row.child(Button::new(("restore-deleted", index)).label(t::settings::files::restore()).on_click(cx.listener(move |root, _, _, _| {
                 root.backend_handle.send(MessageToBackend::RestoreDeletedInstance { entry: entry.clone() });
-            }))));
+            })))));
     }
 
     v_flex().gap_2()

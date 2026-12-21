@@ -196,6 +196,7 @@ pub fn start(runtime: tokio::runtime::Runtime, launcher_dir: Arc<Path>, send: Fr
         state.send.send(state.account_info.write().get().create_update_message());
         state.load_all_instances().await;
     });
+    runtime.spawn(crate::cloud_sync::SyncContext::new(&state).startup());
     runtime.spawn_blocking({
         let directories = state.directories.clone();
         move || crate::recently_deleted::remove_expired(&directories)
@@ -508,6 +509,7 @@ impl BackendState {
 
     fn check_child_processes(&self) {
         let mut any_process_alive = false;
+        let mut closed_any = false;
 
         let mut instance_state = self.instance_state.write();
         for instance in instance_state.instances.iter_mut() {
@@ -573,11 +575,17 @@ impl BackendState {
             self.restore_mods_folder_if_stopped(instance);
             if killed && instance.processes.is_empty() && instance.closing_processes.is_empty() {
                 crate::backup::backup_after_close(&self.send, &instance.root_path);
+                closed_any = true;
             }
             any_process_alive |= !instance.processes.is_empty() || !instance.closing_processes.is_empty();
         }
 
         self.quit_coordinator.set_can_quit(!any_process_alive);
+
+        // The last game closed: copy what it changed to the cloud folder.
+        if closed_any && !any_process_alive {
+            tokio::task::spawn(crate::cloud_sync::SyncContext::new(self).sync_now("game closed"));
+        }
     }
 
     pub async fn update_http_clients(&self) {
@@ -1536,33 +1544,6 @@ impl BackendState {
             }
             #[cfg(not(any(unix, windows)))]
             compile_error!("Unsupported platform");
-        }
-
-        drop(watch_guard);
-    }
-
-    pub fn link_folder(&self, from: &Path, to: &Path) {
-        let mut file_watching = self.file_watching.write();
-        let watch_guard = file_watching.disable_watching(from);
-
-        #[cfg(windows)]
-        {
-            _ = junction::delete(from);
-        }
-        if std::fs::remove_dir(from).is_err() {
-            _ = std::fs::remove_file(from);
-        }
-
-        #[cfg(unix)]
-        let result = std::os::unix::fs::symlink(to, from);
-        #[cfg(windows)]
-        let result = junction::create(to, from);
-        #[cfg(not(any(unix, windows)))]
-        compile_error!("Unsupported platform");
-
-        if let Err(err) = result {
-            log::error!("Error while linking to folder: {err:?}");
-            self.send.send_error(format!("Error while linking to folder: {err}"));
         }
 
         drop(watch_guard);

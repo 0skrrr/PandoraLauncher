@@ -26,6 +26,9 @@ pub struct BackendConfig {
     /// Instances deleted on this computer, so they aren't restored from the backup folder again. Not synced.
     #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
     pub deleted_instances: BTreeSet<String>,
+    /// Cloud folder (e.g. in OneDrive) the synced folder is synced with while no game is running. Not synced.
+    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    pub cloud_folder: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq, Eq)]

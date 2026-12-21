@@ -4473,7 +4473,7 @@ en = "The folder where the launcher stores all its files.\nChanging this may tak
 en = "Synced Folder"
 
 [settings.files.synced_folder_desc]
-en = "The folder where files and folders synced across instances are stored.\nChanging this may take a long time if there are many files to copy over"
+en = "Pick a cloud folder, such as one in OneDrive, to share synced files with other computers. Pandora copies changes to and from it only while no game is running, and before each launch.\nThe path shown is the local copy that instances use"
 
 [settings.files.instance_backup_folder]
 en = "Instance Backup Folder"
