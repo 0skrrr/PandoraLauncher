@@ -5185,3 +5185,21 @@ hu = "mp"
 ru = "с"
 fr = "s"
 it = "s"
+[shell.home]
+en = "Home"
+[shell.browse]
+en = "Browse"
+[shell.library]
+en = "Library"
+[shell.pinned]
+en = "Pinned"
+[shell.settings]
+en = "Settings"
+[shell.library_desc]
+en = "Everything that isn't one instance: bring instances in, keep them synced, change your skin."
+[shell.import_desc]
+en = "Bring in instances from another launcher or a Minecraft folder."
+[shell.sync_desc]
+en = "Choose which files every instance shares, and where they are kept."
+[shell.skins_desc]
+en = "Change your skin and cape."

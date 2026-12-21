@@ -1,3 +1,5 @@
+mod shell;
+
 use std::{collections::VecDeque, sync::Arc};
 
 use gpui::{prelude::*, *};
@@ -11,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     component::{generic_title_bar::TitleBarState, main_title_bar::MainTitleBar, menu::{MenuGroup, MenuGroupItem}, page_path::PagePath, resize_panel::{ResizePanel, ResizePanelState}, shrinking_text::ShrinkingText}, entity::{
         DataEntities, account::AccountExt, instance::{InstanceAddedEvent, InstanceEntries, InstanceEntry, InstanceModifiedEvent, InstanceMovedToTopEvent, InstanceRemovedEvent}
-    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
+    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{library_page::LibraryPage, curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
 };
 
 pub struct LauncherUI {
@@ -49,6 +51,7 @@ pub enum PageType {
     },
     Import,
     Syncing,
+    Library,
     ModrinthProject {
         project_id: SharedString,
         project_title: SharedString,
@@ -81,6 +84,7 @@ impl PageType {
             },
             PageType::Import => t::import::label().into(),
             PageType::Syncing => t::instance::sync::label().into(),
+            PageType::Library => t::shell::library().into(),
             PageType::ModrinthProject { project_title, .. } => project_title.clone(),
             PageType::InstancePage { name } => {
                 InstanceEntries::find_title_by_name(&data.instances, name, cx)
@@ -99,6 +103,7 @@ pub enum LauncherPage {
     Curseforge(Entity<CurseforgeSearchPage>),
     Import(Entity<ImportPage>),
     Syncing(Entity<SyncingPage>),
+    Library(Entity<LibraryPage>),
     ModrinthProject(Entity<ModrinthProjectPage>),
     InstancePage(Entity<InstancePage>),
 }
@@ -119,6 +124,7 @@ impl LauncherPage {
             LauncherPage::Curseforge(entity) => process(entity, window, cx),
             LauncherPage::Import(entity) => process(entity, window, cx),
             LauncherPage::Syncing(entity) => process(entity, window, cx),
+            LauncherPage::Library(entity) => process(entity, window, cx),
             LauncherPage::ModrinthProject(entity) => process(entity, window, cx),
             LauncherPage::InstancePage(entity) => process(entity, window, cx),
         };
@@ -323,6 +329,9 @@ impl LauncherUI {
             PageType::Syncing => {
                 Ok(LauncherPage::Syncing(cx.new(|cx| SyncingPage::new(data, window, cx))))
             },
+            PageType::Library => {
+                Ok(LauncherPage::Library(cx.new(|cx| LibraryPage::new(data, window, cx))))
+            },
             PageType::ModrinthProject { project_id, install_for, project_title } => {
                 let install_for_id = install_for.as_ref().map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
 
@@ -444,6 +453,10 @@ impl Render for LauncherUI {
             let config = InterfaceConfig::get(cx);
             (config.main_page.clone(), !config.hide_skins, config.sidebar_width == ICONIZED_SIDEBAR_WIDTH, config.show_sidebar_icons, config.show_quickplay_page)
         };
+
+        if let Some(sidebar) = self.render_shell_sidebar(&page_type, iconized_sidebar, window, cx) {
+            return ResizePanel::new(&self.sidebar_state, sidebar, self.page.clone().render(&self, window, cx));
+        }
 
         let page_groups: &[(&'static str, &[(bool, &'static str, PandoraIcon, PageType)])] = &[
             ("Minecraft", &[
