@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
 mod toolbar;
 
@@ -310,7 +310,7 @@ impl Render for InstanceContentSubpage {
                 move |_, window, cx| {
                     crate::root::start_update_check(instance_id, &backend_handle, window, cx);
                 }
-            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+            }).pixel(PxButtonKind::Primary))
             .child(DropdownButton::new("addcontent")
                 .success()
                 .small()
@@ -365,7 +365,7 @@ impl Render for InstanceContentSubpage {
                                 page.content_list.update(cx, |_, cx| cx.notify());
                             }
                         })
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+                    }).pixel(PxButtonKind::Primary))
             });
 
         let header = self.render_toolbar(cx).unwrap_or_else(|| header.into_any_element());

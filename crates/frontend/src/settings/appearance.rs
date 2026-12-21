@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
@@ -35,7 +36,7 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                                         let theme_folder = cx.global::<FrontendDirectories>().theme_folder.clone();
                                         crate::open_folder(&theme_folder, window, cx);
                                     }
-                                }).into_any_element()
+                                }).pixel(PxButtonKind::Secondary).into_any_element()
                             }
                         })),
                         ..Default::default()

@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::{hash::{DefaultHasher, Hash, Hasher}, sync::{
     Arc, atomic::{AtomicUsize, Ordering}
 }};
@@ -294,7 +295,7 @@ impl ContentListDelegate {
                         cx.stop_propagation();
                         crate::modals::unzip_modpack::open_unzip_modpack(instance_id, content_id, &content_title, backend_handle.clone(), window, cx);
                     }
-                }))
+                }).pixel(PxButtonKind::Secondary))
         } else {
             None
         };
@@ -349,7 +350,7 @@ impl ContentListDelegate {
                         expanded.store(expand_index, Ordering::Relaxed);
                     }
                 }
-            });
+            }).pixel(PxButtonKind::Secondary);
 
             expand_control.into_any_element()
         } else {
@@ -537,7 +538,7 @@ impl ContentListDelegate {
                     crate::modals::generic::show_modal(window, cx, t::instance::content::downloading_children().into(),
                         t::instance::content::error_downloading_children().into(), modal_action);
                 }
-            }));
+            }).pixel(PxButtonKind::Primary));
         }
 
         ListItem::new(("item", element_id)).p_1().child(item_content)

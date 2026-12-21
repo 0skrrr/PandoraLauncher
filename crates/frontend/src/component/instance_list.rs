@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::sync::Arc;
 
 use bridge::{instance::InstanceStatus, message::MessageToBackend};
@@ -306,7 +306,7 @@ impl InstanceList {
                         root::switch_page(ui::PageType::InstancePage { name: name.clone() },
                             &[ui::PageType::Instances], window, cx);
                     }
-                }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                }).pixel(PxButtonKind::Secondary)))
 
     }
 }
@@ -359,14 +359,14 @@ impl TableDelegate for InstanceList {
                         .size_full()
                         .gap_2()
                         .border_r_4()
-                        .child(play_button.w_1_2().small())
+                        .child(play_button.w_1_2().small().pixel(PxButtonKind::Secondary))
                         .child(Button::new("view").w_1_2().small().info().label(t::instance::view()).on_click({
                             let name = item.name.clone();
                             move |_, window, cx| {
                                 root::switch_page(ui::PageType::InstancePage { name: name.clone() },
                                     &[ui::PageType::Instances], window, cx);
                             }
-                        }))
+                        }).pixel(PxButtonKind::Secondary))
                         .into_any_element()
                 },
                 "loader" => item.configuration.loader.pretty_name().into_any_element(),

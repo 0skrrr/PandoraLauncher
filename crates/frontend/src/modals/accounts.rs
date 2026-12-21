@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::{Arc, atomic::{AtomicIsize, Ordering}};
@@ -147,17 +148,17 @@ impl Render for Accounts {
             };
 
             let row_bg = if selected {
-                cx.theme().info.opacity(0.2)
+                cx.theme().secondary_active
             } else {
                 cx.theme().input_background()
             };
             let row_border = if selected {
-                cx.theme().info
+                cx.theme().primary
             } else {
                 cx.theme().border.opacity(0.55)
             };
             let hover_bg = if selected {
-                cx.theme().info_hover.opacity(0.3)
+                cx.theme().secondary_active
             } else {
                 cx.theme().secondary_hover
             };
@@ -242,7 +243,7 @@ impl Render for Accounts {
                     div()
                         .min_w_0()
                         .flex_1()
-                        .text_color(if selected { cx.theme().info } else { cx.theme().foreground })
+                        .text_color(cx.theme().foreground)
                         .child(ShrinkingText::new(account_name.clone())),
                 )
                 .child(
@@ -273,7 +274,7 @@ impl Render for Accounts {
                 move |_, window, cx| {
                     crate::root::start_new_account_login(&backend_handle, window, cx);
                 }
-            }))
+            }).pixel(PxButtonKind::Primary))
             .child(Button::new("add-offline").h_10().success().icon(PandoraIcon::Plus).label(t::account::add::offline()).on_click({
                 let backend_handle = self.backend_handle.clone();
                 move |_, window, cx| {
@@ -324,7 +325,7 @@ impl Render for Accounts {
                             )
                     });
                 }
-            }))
+            }).pixel(PxButtonKind::Secondary))
             .children(items)
             .on_drag_move(cx.listener(move |this, event: &DragMoveEvent<AccountDragInfo>, window, cx| {
                 if cx.active_drag_cursor_style() != Some(CursorStyle::ClosedHand) {

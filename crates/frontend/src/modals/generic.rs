@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use bridge::modal_action::{ModalAction, ProgressTrackerFinishType};
@@ -67,7 +67,7 @@ pub fn show_notification_with_note(
                     move |_, _, cx| {
                         cx.open_url(&url);
                     },
-                ).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)));
+                ).pixel(PxButtonKind::Primary)));
             }
 
             v_flex().gap_2().children(progress_entries).into_any_element()
@@ -99,7 +99,7 @@ impl ModalRoot {
             let error_widget = ErrorAlert::new(self.error_title.clone(), error.clone().into());
             let dismiss = Button::new("ok")
                 .label(t::common::ok())
-                .on_click(|_, window, _| window.remove_window()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
+                .on_click(|_, window, _| window.remove_window()).pixel(PxButtonKind::Secondary);
 
             (
                 error_widget.into_any_element(),
@@ -147,7 +147,7 @@ impl ModalRoot {
                     move |_, _, cx| {
                         cx.open_url(&url);
                     },
-                ).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)));
+                ).pixel(PxButtonKind::Secondary)));
             }
 
             let progress = v_flex().gap_2().children(progress_entries);
@@ -160,14 +160,14 @@ impl ModalRoot {
                     .with_variant(ButtonVariant::Secondary)
                     .label(t::common::ok())
                     .on_action(move |&crate::Confirm, window, _| window.remove_window())
-                    .on_click(|_, window, _| window.remove_window()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
+                    .on_click(|_, window, _| window.remove_window()).pixel(PxButtonKind::Secondary);
                 (progress.into_any_element(), dismiss.into_any_element(), true, modal_opacity)
             } else {
                 let cancel = self.modal_action.request_cancel.clone();
                 let cancel = Button::new("cancel")
                     .disabled(self.modal_action.has_requested_cancel())
                     .label(t::common::cancel())
-                    .on_click(move |_, _, _| cancel.cancel()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
+                    .on_click(move |_, _, _| cancel.cancel()).pixel_if(!self.modal_action.has_requested_cancel(), PxButtonKind::Secondary);
                 (progress.into_any_element(), cancel.into_any_element(), false, modal_opacity)
             }
         };
@@ -177,9 +177,10 @@ impl ModalRoot {
             .id("root")
             .role(accesskit::Role::Dialog)
             .rounded(theme.radius_lg)
-            .bg(theme.tokens.background)
-            .border_1()
-            .border_color(theme.border)
+            .bg(theme.tokens.popover)
+            // Its own window, so the notched edge of other dialogs would fall outside it.
+            .border_2()
+            .border_color(crate::component::pixel::token_color("border-strong", cx).unwrap_or(theme.border))
             .opacity(opacity)
             .min_w(px(448.0))
             .min_h_24()
@@ -229,7 +230,7 @@ impl ModalRoot {
                     }
                 }
             })
-            .child(DialogTitle::new().child(self.title.clone()))
+            .child(DialogTitle::new().font_family(crate::component::pixel::display_font(cx)).child(self.title.clone()))
             .child(content)
             .child(footer)
     }

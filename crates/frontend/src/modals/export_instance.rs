@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
@@ -229,7 +229,7 @@ impl ExportInstanceModalState {
             .gap_2()
             .child(labelled(t::instance::export::name(), Input::new(&self.name_input).pixel_field(cx)))
             .child(labelled(t::instance::export::version(), Input::new(&self.version_input).pixel_field(cx)))
-            .child(labelled(t::instance::export::summary(), Textarea::new(&self.modrinth_summary_input)));
+            .child(labelled(t::instance::export::summary(), Textarea::new(&self.modrinth_summary_input).pixel_field(cx)));
 
         let curseforge_options = v_flex()
             .gap_2()
@@ -268,7 +268,7 @@ impl ExportInstanceModalState {
             .footer(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                    .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
                     .child(Button::new("export")
                         .label(t::instance::export::action())
                         .success()
@@ -326,7 +326,7 @@ impl ExportInstanceModalState {
                                     });
                                 }).detach();
                             }
-                        }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
+                        }).pixel(PxButtonKind::Primary)
                     )
             )
     }

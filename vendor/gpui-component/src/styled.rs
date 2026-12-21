@@ -35,6 +35,39 @@ pub(crate) fn popover_ring(cx: &App) -> Hsla {
     cx.theme().foreground.alpha(POPOVER_RING_INK)
 }
 
+/// The edge of popups, dialogs and toasts in a pixel theme: a hard border of `step` with
+/// notched corners, and a hard drop shadow. Pandora's own addition, see
+/// `patches/gpui-component-pixel-surface.patch` in the Pandora repository.
+#[derive(Clone, Copy)]
+pub struct PixelSurface {
+    pub step: gpui::Pixels,
+    pub border: Hsla,
+    pub shadow: Hsla,
+    pub shadow_offset: gpui::Pixels,
+}
+
+static PIXEL_SURFACE: std::sync::RwLock<Option<PixelSurface>> = std::sync::RwLock::new(None);
+
+/// Sets the pixel edge for every popup, dialog and toast, or `None` for the usual soft shadow.
+pub fn set_pixel_surface(surface: Option<PixelSurface>) {
+    *PIXEL_SURFACE.write().unwrap() = surface;
+}
+
+/// Copies of the box moved one step to each side leave the four corners empty, which makes
+/// the notches.
+pub(crate) fn pixel_surface_shadow(strength: f32) -> Option<Vec<BoxShadow>> {
+    let PixelSurface { step, border, shadow, shadow_offset } = (*PIXEL_SURFACE.read().unwrap())?;
+    let strength = strength.clamp(0., 1.);
+    let hard = |x, y, color: Hsla| BoxShadow::new(x, y, color.alpha(color.a * strength)).blur_radius(px(0.));
+    Some(vec![
+        hard(shadow_offset, shadow_offset, shadow),
+        hard(step, px(0.), border),
+        hard(-step, px(0.), border),
+        hard(px(0.), step, border),
+        hard(px(0.), -step, border),
+    ])
+}
+
 /// shadcn/ui's popup surface shadow — a hairline `ring` plus `shadow-md` — at
 /// `strength` of its full ink.
 ///
@@ -55,6 +88,9 @@ pub(crate) fn popover_ring(cx: &App) -> Hsla {
 /// The ring is taken as a colour rather than read from the theme here so that an
 /// animation can hold it across frames, where no `App` is in hand.
 pub(crate) fn popover_shadow(ring: Hsla, strength: f32) -> Vec<BoxShadow> {
+    if let Some(shadow) = pixel_surface_shadow(strength) {
+        return shadow;
+    }
     let strength = strength.clamp(0., 1.);
     let ink = hsla(0., 0., 0., SURFACE_SHADOW_INK * strength);
     vec![
@@ -81,6 +117,9 @@ pub(crate) fn popover_shadow(ring: Hsla, strength: f32) -> Vec<BoxShadow> {
 ///
 /// The radii are Tailwind's halved, for the reason [`popover_shadow`] explains.
 pub(crate) fn toast_shadow(strength: f32) -> Vec<BoxShadow> {
+    if let Some(shadow) = pixel_surface_shadow(strength) {
+        return shadow;
+    }
     let ink = hsla(0., 0., 0., SURFACE_SHADOW_INK * strength.clamp(0., 1.));
     vec![
         BoxShadow::new(px(0.), px(10.), ink)

@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::time::Instant;
 
 use gpui::{prelude::*, *};
@@ -258,7 +258,7 @@ impl Render for PlayerModelWidget {
                             this.player_model_state.update(cx, |state, _| {
                                 state.variant = SkinVariant::Classic;
                             });
-                        })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                        })).pixel(PxButtonKind::Secondary))
                     .child(Button::new("slim")
                         .label(t::skins::player_model::slim())
                         .flex_1()
@@ -268,7 +268,7 @@ impl Render for PlayerModelWidget {
                             this.player_model_state.update(cx, |state, _| {
                                 state.variant = SkinVariant::Slim;
                             });
-                        })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                        })).pixel(PxButtonKind::Secondary)))
                 .child(v_flex()
                     .child(h_flex().w_full().justify_between().text_sm()
                         .child(t::skins::player_model::yaw(yaw as i32))
@@ -278,7 +278,7 @@ impl Render for PlayerModelWidget {
                                 widget.animating_yaw = !widget.animating_yaw;
                                 widget.last_render = Instant::now();
                                 cx.notify();
-                            })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                            })).pixel(PxButtonKind::Secondary)))
                     .child(Slider::new(&self.yaw_slider_state)))
                 .child(v_flex()
                     .child(h_flex().w_full().justify_between().text_sm()
@@ -289,7 +289,7 @@ impl Render for PlayerModelWidget {
                                 widget.animating_pitch = !widget.animating_pitch;
                                 widget.last_render = Instant::now();
                                 cx.notify();
-                            })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                            })).pixel(PxButtonKind::Secondary)))
                     .child(Slider::new(&self.pitch_slider_state)))
                 .child(v_flex()
                     .child(h_flex().w_full().justify_between().text_sm()
@@ -300,7 +300,7 @@ impl Render for PlayerModelWidget {
                                 widget.animating_animation = !widget.animating_animation;
                                 widget.last_render = Instant::now();
                                 cx.notify();
-                            })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                            })).pixel(PxButtonKind::Secondary)))
                     .child(Slider::new(&self.animation_slider_state)))
             )
     }

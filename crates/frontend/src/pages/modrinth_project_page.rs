@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::sync::{Arc};
 
 use bridge::{instance::{ContentFolder, InstanceID}, meta::MetadataRequest};
@@ -258,6 +258,7 @@ impl Render for ModrinthProjectPage {
                     PrimaryAction::Install
                 };
 
+                let install_kind = PxButtonKind::from(primary_action.button_variant());
                 Button::new("install_project")
                     .label(primary_action.text())
                     .icon(primary_action.icon())
@@ -277,7 +278,7 @@ impl Render for ModrinthProjectPage {
                                 );
                             }
                         }
-                    })
+                    }).pixel(install_kind)
                     .into_any_element()
             };
             link_row = link_row.child(install_button);
@@ -294,7 +295,7 @@ impl Render for ModrinthProjectPage {
                     .on_click({
                         let url = format!("https://modrinth.com/{}/{}", project_type_str, slug);
                         move |_, _, cx| { cx.open_url(&url); }
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
+                    }).pixel(PxButtonKind::Secondary),
             );
 
             if let Some(url) = &project.source_url {
@@ -304,7 +305,7 @@ impl Render for ModrinthProjectPage {
                         .label(t::instance::content::links::source())
                         .icon(PandoraIcon::CodeXml)
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
             if let Some(url) = &project.issues_url {
@@ -314,7 +315,7 @@ impl Render for ModrinthProjectPage {
                         .label(t::instance::content::links::issues())
                         .icon(PandoraIcon::Bug)
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
             if let Some(url) = &project.wiki_url {
@@ -323,7 +324,7 @@ impl Render for ModrinthProjectPage {
                     Button::new("wiki")
                         .label(t::instance::content::links::wiki())
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
             if let Some(url) = &project.discord_url {
@@ -332,7 +333,7 @@ impl Render for ModrinthProjectPage {
                     Button::new("discord").
                         label(t::instance::content::links::discord())
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
 

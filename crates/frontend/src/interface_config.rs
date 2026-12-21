@@ -205,6 +205,7 @@ impl InterfaceConfig {
             theme.scrollbar_mode = gpui_component::scroll::ScrollbarMode::Always;
         });
         gpui_component::Theme::sync_base(cx);
+        crate::component::pixel_dialog::apply_pixel_surface(cx);
         cx.refresh_windows();
     }
 }

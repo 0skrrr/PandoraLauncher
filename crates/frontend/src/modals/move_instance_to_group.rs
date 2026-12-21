@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use bridge::{handle::BackendHandle, instance::InstanceID, message::MessageToBackend};
@@ -61,7 +61,7 @@ impl MoveInstanceToGroupModalState {
                         group: group.clone().into(),
                     });
                     window.close_dialog(cx);
-                })).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
+                })).pixel(PxButtonKind::Primary)
             }))
             .child(Button::new("no-group").label("No Group").success().on_click(cx.listener(|this, _, window, cx| {
                 this.backend_handle.send(MessageToBackend::MoveInstanceToGroup {
@@ -69,7 +69,7 @@ impl MoveInstanceToGroupModalState {
                     group: "".into(),
                 });
                 window.close_dialog(cx);
-            })).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+            })).pixel(PxButtonKind::Primary))
             .child(h_flex()
                 .gap_2()
                 .child(Input::new(&self.new_group_name_input_state).pixel_field(cx))
@@ -80,7 +80,7 @@ impl MoveInstanceToGroupModalState {
                         group: name.into(),
                     });
                     window.close_dialog(cx);
-                })).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)));
+                })).pixel(PxButtonKind::Primary)));
 
         dialog
             .overlay_closable(true)

@@ -22,6 +22,14 @@ opt-level = 3
 zbus-lockstep = { path = "patches/zbus-lockstep" }
 zbus-lockstep-macros = { path = "patches/zbus-lockstep-macros" }
 
+# Built straight from the vendored copy, which has patches/gpui-component-pixel-surface.patch
+# applied. When gpui-component is updated, apply that patch again.
+[patch."https://github.com/longbridge/gpui-component.git"]
+gpui-component = { path = "vendor/gpui-component" }
+gpui-component-assets = { path = "vendor/gpui-component-assets" }
+gpui-component-macros = { path = "vendor/gpui-component-macros" }
+gpui-base = { path = "vendor/gpui-base" }
+
 [workspace.dependencies]
 auth = { path = "crates/auth" }
 backend = { path = "crates/backend" }

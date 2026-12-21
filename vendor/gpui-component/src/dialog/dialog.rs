@@ -678,7 +678,8 @@ impl RenderOnce for Dialog {
                                                     inset: false,
                                                 },
                                             ];
-                                            this.top(y * delta).shadow(shadow)
+                                            this.top(y * delta)
+                                                .shadow(crate::styled::pixel_surface_shadow(delta).unwrap_or(shadow))
                                         },
                                     )
                                     .text_selection_scope(selection_scope),

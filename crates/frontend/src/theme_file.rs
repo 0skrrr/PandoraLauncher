@@ -214,7 +214,7 @@ const DESIGN_TOKENS: &[(&str, &[&str])] = &[
         "button.background", "button.secondary.background", "button.info.background", "list.head.background", "table.head.background",
         "table.foot.background", "description_list.label.background", "tab_bar.background", "tab_bar.segmented.background",
     ]),
-    ("bg-sunken", &["muted.background", "list.even.background", "table.even.background", "skeleton.background", "slider.background", "switch.background", "scrollbar.background"]),
+    ("bg-sunken", &["muted.background", "list.even.background", "table.even.background", "skeleton.background", "switch.background", "scrollbar.background"]),
     ("sidebar", &["sidebar.background", "title_bar.background", "status_bar.background"]),
     ("bg-hover", &[
         "accent.background", "secondary.hover.background", "button.hover.background", "button.secondary.hover.background", "button.info.hover.background",
@@ -231,8 +231,8 @@ const DESIGN_TOKENS: &[(&str, &[&str])] = &[
     ]),
     ("text-muted", &["muted.foreground", "tab.foreground", "description_list.label.foreground"]),
     ("text-faint", &["scrollbar.thumb.background"]),
-    ("border", &["border", "input.border", "sidebar.border", "title_bar.border", "status_bar.border", "table.row.border", "window.border"]),
-    ("border-strong", &["list.active.border", "table.active.border", "drag.border", "scrollbar.thumb.hover.background"]),
+    ("border", &["border", "sidebar.border", "title_bar.border", "status_bar.border", "table.row.border", "window.border"]),
+    ("border-strong", &["input.border", "slider.background", "list.active.border", "table.active.border", "drag.border", "scrollbar.thumb.hover.background"]),
     ("accent", &[
         "primary.background", "button.primary.background", "progress.bar.background", "sidebar.primary.background",
         "switch.thumb.background", "button.success.background",

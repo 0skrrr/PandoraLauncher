@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
@@ -6,11 +6,14 @@ use std::sync::Arc;
 use bridge::{handle::BackendHandle, message::{EmbeddedOrRaw, MessageToBackend}};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme, Icon, Selectable, WindowExt, alert::Alert, button::{Button, ButtonGroup, ButtonVariants}, checkbox::Checkbox, dialog::Dialog, h_flex, input::{Input, InputEvent, InputState}, select::{Select, SelectState}, skeleton::Skeleton, v_flex
+    ActiveTheme, Disableable, Icon, WindowExt, alert::Alert, button::{Button, ButtonVariants}, checkbox::Checkbox, dialog::Dialog, h_flex, input::{Input, InputEvent, InputState}, select::{Select, SelectState}, skeleton::Skeleton, v_flex
 };
 use schema::{loader::Loader, version_manifest::{MinecraftVersionManifest, MinecraftVersionType}};
 
 use crate::{entity::{instance::InstanceEntries, metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState}}, icon::PandoraIcon, interface_config::InterfaceConfig, pages::instances_page::VersionList, png_render_cache};
+
+/// The loaders to pick from, in the order they are shown.
+const LOADERS: [Loader; 4] = [Loader::Vanilla, Loader::Fabric, Loader::Forge, Loader::NeoForge];
 
 struct CreateInstanceModalState {
     metadata: Entity<FrontendMetadata>,
@@ -212,12 +215,12 @@ impl CreateInstanceModalState {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.error_loading_versions = None;
                         FrontendMetadata::force_reload(&metadata, bridge::meta::MetadataRequest::MinecraftVersionManifest, cx);
-                    })).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx);
+                    })).pixel(PxButtonKind::Primary);
 
             return modal
                 .pixel_title(t::instance::create(), cx)
                 .child(v_flex().gap_3().child(error_widget).child(reload_button))
-                .footer(Button::new("ok").label(t::common::ok()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx));
+                .footer(Button::new("ok").label(t::common::ok()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary));
         }
 
         let version_dropdown;
@@ -244,37 +247,18 @@ impl CreateInstanceModalState {
                     this.reload_version_dropdown(window, cx);
                 }))
                 .into_any_element();
-            loader_button_group = ButtonGroup::new("loader")
-                .outline()
-                .h_full()
-                .child(
-                    Button::new("loader-vanilla")
-                        .label(t::instance::vanilla())
-                        .selected(self.selected_loader == Loader::Vanilla),
-                )
-                .child(
-                    Button::new("loader-fabric")
-                        .label(t::modrinth::category::fabric())
-                        .selected(self.selected_loader == Loader::Fabric),
-                )
-                .child(
-                    Button::new("loader-forge")
-                        .label(t::modrinth::category::forge())
-                        .selected(self.selected_loader == Loader::Forge),
-                )
-                .child(
-                    Button::new("loader-neoforge")
-                        .label(t::modrinth::category::neoforge())
-                        .selected(self.selected_loader == Loader::NeoForge),
-                )
-                .on_click(cx.listener(move |this, selected: &Vec<usize>, _, _| {
-                    match selected.first() {
-                        Some(0) => this.selected_loader = Loader::Vanilla,
-                        Some(1) => this.selected_loader = Loader::Fabric,
-                        Some(2) => this.selected_loader = Loader::Forge,
-                        Some(3) => this.selected_loader = Loader::NeoForge,
-                        _ => {},
-                    };
+            loader_button_group = h_flex().child(crate::component::pixel_tabs::PxSegmented::new("loader")
+                .item(t::instance::vanilla(), None)
+                .item(t::modrinth::category::fabric(), None)
+                .item(t::modrinth::category::forge(), None)
+                .item(t::modrinth::category::neoforge(), None)
+                .selected(LOADERS.iter().position(|loader| *loader == self.selected_loader).unwrap_or(0))
+                .on_select({
+                    let entity = cx.entity();
+                    move |index, _, cx| entity.update(cx, |this, cx| {
+                        this.selected_loader = LOADERS[index];
+                        cx.notify();
+                    })
                 }))
                 .into_any_element();
         };
@@ -297,7 +281,7 @@ impl CreateInstanceModalState {
                         });
                     }), window, cx);
                 }
-            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)).when_some(self.icon.clone(), |this, icon| {
+            }).pixel(PxButtonKind::Secondary)).when_some(self.icon.clone(), |this, icon| {
                 let icon = match icon {
                     EmbeddedOrRaw::Embedded(path) => {
                         Icon::default().path(path).size_8().min_w_8().min_h_8().into_any_element()
@@ -320,13 +304,13 @@ impl CreateInstanceModalState {
             .when(name_is_invalid, |modal| {
                 modal.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
-                    .child(Button::new("ok").flex_1().opacity(0.5).label(t::common::ok()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
+                    .child(Button::new("ok").flex_1().disabled(true).label(t::common::ok()).pixel_if(false, PxButtonKind::Primary)))
             })
             .when(!name_is_invalid, |modal| {
                 modal.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
                     .child(Button::new("ok").flex_1().label(t::common::ok())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if name_is_invalid {
@@ -348,7 +332,7 @@ impl CreateInstanceModalState {
                                 icon: this.icon.clone(),
                             });
                             window.close_dialog(cx);
-                        })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                        })).pixel(PxButtonKind::Primary)))
             })
     }
 }

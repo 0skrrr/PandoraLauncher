@@ -210,3 +210,28 @@ fn states(layer: Div, id: &'static str, group: &SharedString, hover: Option<Hsla
         .when_some(hover, |this, color| this.group_hover(group.clone(), move |style| style.bg(color)))
         .when_some(pressed, |this, color| this.group_active(group.clone(), move |style| style.bg(color)))
 }
+
+/// Makes a clickable element reachable with Tab, with the theme's focus ring while the keyboard
+/// is in use. GPUI turns Enter and Space on a focused element into a click.
+pub fn keyboard_focus(element: Stateful<Div>, id: ElementId, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let handle = window.use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+    let ringed = handle.is_focused(window) && window.last_input_was_keyboard();
+    let ring = token_color("focus", cx).unwrap_or(cx.theme().ring);
+    // An outline around the element: a shadow would show through see-through ones.
+    element.relative().track_focus(&handle).when(ringed, |this| {
+        this.child(div().absolute().top(px(-2.0)).bottom(px(-2.0)).left(px(-2.0)).right(px(-2.0)).border_2().border_color(ring))
+    })
+}
+
+/// Moves what places `inner` in its parent (width, flex, margin, opacity) to `outer`, so
+/// a widget can be put in a frame without changing the layout around it.
+pub fn move_layout(inner: &mut StyleRefinement, outer: &mut StyleRefinement) {
+    outer.size.width = inner.size.width.take();
+    outer.min_size.width = inner.min_size.width.take();
+    outer.max_size.width = inner.max_size.width.take();
+    outer.flex_grow = inner.flex_grow.take();
+    outer.flex_shrink = inner.flex_shrink.take();
+    outer.flex_basis = inner.flex_basis.take();
+    outer.margin = std::mem::take(&mut inner.margin);
+    outer.opacity = inner.opacity.take();
+}

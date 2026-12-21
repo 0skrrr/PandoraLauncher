@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
@@ -220,13 +220,13 @@ impl Render for SkinsPage {
                     .gap_2()
                     .child(Button::new("reset-changes")
                         .label(t::common::reset())
-                        .disabled(true).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                        .disabled(true).pixel_if(false, PxButtonKind::Secondary))
                     .child(Button::new("apply-changes")
                         .flex_1()
                         .label(t::common::apply_changes())
                         .success()
                         .icon(Spinner::new())
-                        .loading(true).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+                        .loading(true).pixel_if(false, PxButtonKind::Primary))
                     .into_any_element();
             } else {
                 match self.account_skins.get(&uuid) {
@@ -261,7 +261,7 @@ impl Render for SkinsPage {
                                         }
                                         cx.notify();
                                     })
-                                }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                                }).pixel_if(can_apply_changes, PxButtonKind::Secondary))
                             .child(Button::new("apply-changes")
                                 .flex_1()
                                 .label(t::common::apply_changes())
@@ -287,7 +287,7 @@ impl Render for SkinsPage {
                                         page.request_account_skin(uuid, cx);
                                         cx.notify();
                                     })
-                                }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+                                }).pixel_if(can_apply_changes, PxButtonKind::Primary))
                             .into_any_element();
                     },
                     Some(AccountSkinResult::NeedsLogin) => {
@@ -308,7 +308,7 @@ impl Render for SkinsPage {
                                 let title: SharedString = t::login::title().into();
                                 crate::modals::generic::show_modal(window, cx, title, t::login::error().into(), modal_action);
                             })
-                        ).into_any_element();
+                        ).pixel(PxButtonKind::Primary).into_any_element();
                     },
                     Some(AccountSkinResult::UnableToLoadSkin) => {
                         controls = t::skins::unable_to_load(&username).into_any_element();
@@ -478,9 +478,9 @@ impl Render for SkinsPage {
                             });
                             page.add_from_file_task = add_from_file_task;
                         })
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+                    }).pixel(PxButtonKind::Primary))
                 .child(Popover::new("copy-skin-popover")
-                    .trigger(Button::new("copy-skin").label(t::skins::copy_from_player()).icon(PandoraIcon::Download).success().small().compact())
+                    .trigger(Button::new("copy-skin").label(t::skins::copy_from_player()).icon(PandoraIcon::Download).success().small().compact().pixel(PxButtonKind::Secondary))
                     .gap_2()
                     .w_full()
                     .items_start()
@@ -512,9 +512,9 @@ impl Render for SkinsPage {
                                 page.copy_skin_popover_open = false;
                                 cx.notify();
                             })
-                        }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)))
+                        }).pixel(PxButtonKind::Primary)))
                 .child(Popover::new("add-url-popover")
-                    .trigger(Button::new("add-url").label(t::skins::add_from_url()).icon(PandoraIcon::Link).success().small().compact())
+                    .trigger(Button::new("add-url").label(t::skins::add_from_url()).icon(PandoraIcon::Link).success().small().compact().pixel(PxButtonKind::Secondary))
                     .gap_2()
                     .w_full()
                     .items_start()
@@ -544,7 +544,7 @@ impl Render for SkinsPage {
                                 page.skin_download_popover_open = false;
                                 cx.notify();
                             })
-                        }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)))
+                        }).pixel(PxButtonKind::Primary)))
                 .child(Button::new("open-folder")
                     .label(t::skins::open_folder())
                     .icon(PandoraIcon::FolderOpen)
@@ -556,7 +556,7 @@ impl Render for SkinsPage {
                         this.on_click(move |_, window, cx| {
                             crate::open_folder(&folder, window, cx);
                         })
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                    }).pixel(PxButtonKind::Secondary))
                 .child(Button::new("toggle-sort")
                     .icon(if InterfaceConfig::get(cx).skin_list_sort_desc { PandoraIcon::SortDescending } else { PandoraIcon::SortAscending })
                     .label(if InterfaceConfig::get(cx).skin_list_sort_desc { t::skins::sort::newest_first() } else { t::skins::sort::oldest_first() })
@@ -564,7 +564,7 @@ impl Render for SkinsPage {
                     .compact()
                     .on_click(cx.listener(|_, _, _, cx| {
                         InterfaceConfig::get_mut(cx).skin_list_sort_desc ^= true;
-                    })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                    })).pixel(PxButtonKind::Secondary))
                 .child(Button::new("toggle-3d")
                     .icon(if InterfaceConfig::get(cx).skin_list_show_3d { PandoraIcon::Image } else { PandoraIcon::Box })
                     .label(if InterfaceConfig::get(cx).skin_list_show_3d { t::skins::switch_view::texture() } else { t::skins::switch_view::model() })
@@ -572,7 +572,7 @@ impl Render for SkinsPage {
                     .compact()
                     .on_click(cx.listener(|_, _, _, cx| {
                         InterfaceConfig::get_mut(cx).skin_list_show_3d ^= true;
-                    })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                    })).pixel(PxButtonKind::Secondary)))
             .child(h_flex().w_full().gap_2().flex_wrap().children(skins.filter_map(|(i, skin)| {
                 let selected = &self.selected_skin == skin;
                 let active = if let Some(active_skin) = &active_skin {
@@ -675,7 +675,7 @@ impl Render for SkinsPage {
                                         }
                                     }
                                 })
-                            }).pixel(crate::component::pixel_button::PxButtonKind::Danger, cx)
+                            }).pixel(PxButtonKind::Danger)
                         )
                     })
                     .on_click({

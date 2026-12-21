@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::ActiveTheme as _;
 
-use crate::component::pixel::{is_pixel, token_color};
+use crate::component::pixel::{is_pixel, keyboard_focus, token_color};
 
 type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -42,7 +42,7 @@ impl PxToggle {
 }
 
 impl RenderOnce for PxToggle {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let pixel = is_pixel(cx);
         let track = if self.checked {
@@ -67,8 +67,11 @@ impl RenderOnce for PxToggle {
                 div().size_full().flex().flex_col().justify_end().child(div().h(px(2.0)).w_full().bg(bevel)),
             ));
 
-        div()
-            .id(self.id)
+        let root = div().id(self.id.clone());
+        let root = if self.disabled { root } else { keyboard_focus(root, self.id, window, cx) };
+        root
+            .role(Role::Switch)
+            .aria_toggled(if checked { Toggled::True } else { Toggled::False })
             .flex()
             .flex_none()
             .w(width)

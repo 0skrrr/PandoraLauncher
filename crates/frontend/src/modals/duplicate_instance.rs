@@ -1,11 +1,11 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
 use bridge::{handle::BackendHandle, instance::InstanceID, message::MessageToBackend, modal_action::ModalAction};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme, WindowExt, button::Button, dialog::Dialog, h_flex, input::{Input, InputEvent, InputState}, v_flex};
+use gpui_component::{ActiveTheme, Disableable, WindowExt, button::Button, dialog::Dialog, h_flex, input::{Input, InputEvent, InputState}, v_flex};
 
 use crate::{entity::instance::InstanceEntries, get_unique_instance_name, is_valid_instance_name, modals::generic};
 
@@ -80,13 +80,13 @@ impl DuplicateInstanceModalState {
             .when(name_is_invalid, |dialog| {
                 dialog.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
-                    .child(Button::new("ok").flex_1().opacity(0.5).label(t::common::ok()).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
+                    .child(Button::new("ok").flex_1().disabled(true).label(t::common::ok()).pixel_if(false, PxButtonKind::Primary)))
             })
             .when(!name_is_invalid, |dialog| {
                 dialog.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
                     .child(Button::new("ok").flex_1().label(t::common::ok())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let mut name = this.name_input_state.read(cx).value().clone();
@@ -107,7 +107,7 @@ impl DuplicateInstanceModalState {
                                 name: name.as_str().into(),
                                 modal_action,
                             });
-                        })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)))
+                        })).pixel(PxButtonKind::Primary)))
             })
     }
 }

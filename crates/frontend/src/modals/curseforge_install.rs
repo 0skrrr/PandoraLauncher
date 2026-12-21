@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::{cmp::Ordering, sync::Arc};
@@ -428,7 +428,7 @@ impl InstallDialog {
                     window.close_dialog(cx);
                     root::start_install(content_install, &this.data.backend_handle, window, cx);
                 },
-            )).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx));
+            )).pixel(PxButtonKind::Primary));
 
         modal.child(content)
     }
@@ -472,7 +472,7 @@ impl InstallDialog {
                                 this.force_target_loader = this.project_type.mod_or_modpack() && instance.configuration.loader != Loader::Vanilla;
                                 this.target_loader = Some(instance.configuration.loader);
                             }),
-                        ).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+                        ).pixel(PxButtonKind::Primary))
                     });
 
                 content.child(button_and_dropdown).child(format!("— {} —", t::common::or_upper()))
@@ -486,7 +486,7 @@ impl InstallDialog {
                     this.force_target_loader = false;
                     this.target_loader = None;
                 },
-            )).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+            )).pixel(PxButtonKind::Primary))
             .into_any_element()
     }
 

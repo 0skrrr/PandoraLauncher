@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
@@ -116,7 +117,7 @@ impl InstanceLogsSubpage {
                                     let selected = selected.clone();
                                     div.child(Button::new("upload").label(t::instance::logs::upload::label()).on_click(move |_, window, cx| {
                                         root::upload_log_file(selected.clone(), &backend_handle, window, cx);
-                                    }))
+                                    }).pixel(PxButtonKind::Secondary))
                                 }), window, cx)
                             }));
                         } else {

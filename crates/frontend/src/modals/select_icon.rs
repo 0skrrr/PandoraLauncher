@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use std::sync::Arc;
 
@@ -29,7 +29,7 @@ pub fn open_select_icon(
                     }
                     window.close_dialog(cx);
                 }
-            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
+            }).pixel(PxButtonKind::Primary)
         });
 
         let grid = div()
@@ -73,7 +73,7 @@ pub fn open_select_icon(
                         });
                     });
                 }
-            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+            }).pixel(PxButtonKind::Primary))
             .child(grid);
 
         dialog

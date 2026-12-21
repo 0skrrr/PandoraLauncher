@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{ActiveTheme as _, h_flex};
 
-use crate::component::pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px};
+use crate::component::pixel::{Frame, FrameColors, display_font, is_pixel, keyboard_focus, token_color, token_px};
 
 type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
@@ -44,7 +44,7 @@ impl PxTabs {
 }
 
 impl RenderOnce for PxTabs {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let text = token_color("text", cx).unwrap_or(theme.foreground);
         let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
@@ -66,8 +66,9 @@ impl RenderOnce for PxTabs {
             let selected = index == self.selected;
             let on_select = self.on_select.clone();
             row = row.child(
-                div()
-                    .id(index)
+                keyboard_focus(div().id(index), index.into(), window, cx)
+                    .role(Role::Tab)
+                    .aria_selected(selected)
                     .pt(px(8.0))
                     .pb(px(10.0) - underline)
                     .mb(-border_width)
@@ -115,13 +116,18 @@ impl PxSegmented {
 }
 
 impl RenderOnce for PxSegmented {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let text = token_color("text", cx).unwrap_or(theme.foreground);
         let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
         let faint = token_color("text-faint", cx).unwrap_or(theme.muted_foreground);
         let active = token_color("bg-active", cx).unwrap_or(theme.secondary_active);
         let hover = token_color("bg-hover", cx).unwrap_or(theme.secondary_hover);
+        let outer = Frame::new(FrameColors {
+            fill: Some(token_color("bg-sunken", cx).unwrap_or(theme.background)),
+            border: Some(token_color("border", cx).unwrap_or(theme.border)),
+            ..Default::default()
+        });
         let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
 
         let mut buttons = h_flex().gap(px(2.0)).p(px(2.0) + border_width);
@@ -143,19 +149,15 @@ impl RenderOnce for PxSegmented {
             };
             let on_select = self.on_select.clone();
             buttons = buttons.child(
-                frame.render(group.clone(), content, cx)
-                    .id(index)
+                keyboard_focus(frame.render(group.clone(), content, cx).id(group.clone()), group.clone().into(), window, cx)
+                    .role(Role::RadioButton)
+                    .aria_selected(selected)
                     .group(group)
                     .cursor_pointer()
                     .when_some(on_select, |this, handler| this.on_click(move |_, window, cx| handler(index, window, cx))),
             );
         }
 
-        let outer = Frame::new(FrameColors {
-            fill: Some(token_color("bg-sunken", cx).unwrap_or(theme.background)),
-            border: Some(token_color("border", cx).unwrap_or(theme.border)),
-            ..Default::default()
-        });
         outer.render(self.id.to_string(), buttons, cx)
             .flex_none()
             .font_family(display_font(cx))

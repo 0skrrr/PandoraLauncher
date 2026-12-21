@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
@@ -732,7 +732,7 @@ impl ChangeVersionDialog {
                     content_list.update(cx, |_, cx| cx.notify());
                     window.close_dialog(cx);
                 }
-            }));
+            })).pixel_if(selected.is_some() && !same_version, PxButtonKind::Primary);
 
         let buttons = h_flex()
             .w_full()
@@ -740,7 +740,7 @@ impl ChangeVersionDialog {
             .gap_2()
             .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| {
                 window.close_dialog(cx);
-            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+            }).pixel(PxButtonKind::Secondary))
             .child(action_button);
 
         let changelog_area = self.render_changelog_area(selected.as_ref().map(|selected| &selected.key), cx);

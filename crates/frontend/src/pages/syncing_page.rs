@@ -1,11 +1,11 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
 use std::{collections::HashSet, sync::Arc};
 
 use bridge::{handle::BackendHandle, message::{MessageToBackend, SyncState}, safe_path::SafePath};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    button::{Button, ButtonGroup, ButtonVariants}, checkbox::Checkbox, h_flex, input::{Input, InputState}, spinner::Spinner, v_flex, ActiveTheme as _, Disableable, Selectable, Sizable
+    button::{Button, ButtonVariants}, checkbox::Checkbox, h_flex, input::{Input, InputState}, spinner::Spinner, v_flex, ActiveTheme as _, Disableable, Sizable
 };
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashSet;
@@ -142,17 +142,16 @@ impl SyncingPage {
 impl SyncingPage {
     fn create_sizing_preset_entry(&self, current: u8, info: Hsla, cx: &mut Context<Self>) -> Div {
         let labels = [t::instance::sync::sizing_preset_off(), "1".into(), "2".into(), "3".into()];
-        let mut group = ButtonGroup::new("sizing_preset").outline().small();
-        for (index, label) in labels.into_iter().enumerate() {
-            group = group.child(Button::new(("sizing_preset", index)).label(label).selected(current as usize == index));
+        let mut group = crate::component::pixel_tabs::PxSegmented::new("sizing_preset").selected(current as usize);
+        for label in labels {
+            group = group.item(label, None);
         }
-        let group = group.on_click(cx.listener(|page, selected: &Vec<usize>, _, cx| {
-            let Some(preset) = selected.first() else {
-                return;
-            };
-            page.backend_handle.send(MessageToBackend::SetSizingPreset { preset: *preset as u8 });
+        let page = cx.entity();
+        let group = group.on_select(move |index, _, cx| page.update(cx, |page, cx| {
+            let preset = index as u8;
+            page.backend_handle.send(MessageToBackend::SetSizingPreset { preset });
             if let Some(sync_state) = &mut page.sync_state {
-                sync_state.sizing_preset = *preset as u8;
+                sync_state.sizing_preset = preset;
             }
             cx.notify();
         }));
@@ -192,21 +191,21 @@ impl Render for SyncingPage {
             .child(t::instance::sync::description())
             .child(Button::new("open").info().icon(PandoraIcon::FolderOpen).label(t::instance::sync::open_folder()).on_click(move |_, window, cx| {
                 crate::open_folder(&sync_folder, window, cx);
-            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::files()))
+            }).pixel(PxButtonKind::Secondary))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::files()))
             .child(self.create_entry(sync_state, "options.txt".into(), true,  t::instance::sync::targets::options().into(), warning, info, cx))
             .child(self.create_sizing_preset_entry(sync_state.sizing_preset, info, cx))
             .child(self.create_entry(sync_state, "servers.dat".into(), true, t::instance::sync::targets::servers().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "command_history.txt".into(), true, t::instance::sync::targets::commands().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "hotbar.nbt".into(), true, t::instance::sync::targets::hotbars().into(), warning, info, cx))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::folders()))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::folders()))
             .child(self.create_entry(sync_state, "saves".into(), false, t::instance::sync::targets::saves().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "config".into(), false, t::instance::sync::targets::config().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "screenshots".into(), false, t::instance::sync::targets::screenshots().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "resourcepacks".into(), false, t::instance::sync::targets::resourcepacks().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "downloads".into(), false, t::instance::sync::targets::downloads().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "shaderpacks".into(), false, t::instance::sync::targets::shaderpacks().into(), warning, info, cx))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::mods()))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::mods()))
             .child(self.create_entry(sync_state, "flashback".into(), false, t::instance::sync::targets::flashback().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "Distant_Horizons_server_data".into(), false, t::instance::sync::targets::dh().into(), warning, info, cx))
             .child(self.create_entry(sync_state, ".voxy".into(), false, t::instance::sync::targets::voxy().into(), warning, info, cx))
@@ -214,7 +213,7 @@ impl Render for SyncingPage {
             .child(self.create_entry(sync_state, "journeymap".into(), false, t::instance::sync::targets::journeymap().into(), warning, info, cx))
             .child(self.create_entry(sync_state, ".bobby".into(), false, t::instance::sync::targets::bobby().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "schematics".into(), false, t::instance::sync::targets::litematic().into(), warning, info, cx))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::custom()))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::custom()))
             .children(sync_state.targets.iter().filter_map(|(name, state)| {
                 if !state.enabled || NAMED_SYNC_TARGETS.contains(&**name) {
                     return None;
@@ -249,7 +248,7 @@ impl Render for SyncingPage {
 
                         page.custom_input_state.update(cx, |state, cx| state.set_value("", window, cx));
                     }
-                })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                })).pixel(PxButtonKind::Secondary))
                 .child(Button::new("custom_folder").label(t::instance::sync::sync_folder()).on_click(cx.listener(|page, _, window, cx| {
                     let input = page.custom_input_state.read(cx).value();
                     let input = input.as_str().trim_ascii();
@@ -269,7 +268,7 @@ impl Render for SyncingPage {
 
                         page.custom_input_state.update(cx, |state, cx| state.set_value("", window, cx));
                     }
-                })).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)));
+                })).pixel(PxButtonKind::Secondary)));
 
         content
     }

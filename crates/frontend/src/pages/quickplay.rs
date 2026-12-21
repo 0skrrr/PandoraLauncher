@@ -1,11 +1,11 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::{pixel::{display_font, token_color}, pixel_button::PxButton};
+use crate::pages::home_page::card_frame;
 use crate::component::pixel_field::PixelField;
-use std::time::Duration;
 
 use bridge::{handle::BackendHandle, meta::MetadataRequest};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Colorize, Icon, Sizable, button::{Button, ButtonVariants}, checkbox::Checkbox, h_flex, hover_card::HoverCard, select::{Select, SelectEvent, SelectState}, v_flex
+    ActiveTheme as _, Icon, checkbox::Checkbox, h_flex, select::{Select, SelectEvent, SelectState}, v_flex
 };
 use schema::{quickplay::QuickplayPreset, version_manifest::{MinecraftVersionManifest, MinecraftVersionType}};
 
@@ -93,7 +93,7 @@ impl Render for QuickplayPage {
                     .justify_start()
                     .child(div().child(version_dropdown.pixel_field(cx)))
                     .child(show_snapshots_button))
-                .child(Button::new("play").h_full().px_20().child(div().text_lg().child("Play")).success().large()
+                .child(PxButton::new("play").primary().large().icon(PandoraIcon::Play).label(t::shell::play())
                     .on_click(cx.listener(|this, _, window, cx| {
                         let Some(minecraft_version) = this.minecraft_version_dropdown.read(cx).selected_value() else {
                             return;
@@ -102,10 +102,11 @@ impl Render for QuickplayPage {
                         crate::root::start_quickplay(InterfaceConfig::get(cx).quickplay_preset, minecraft_version.as_str().into(),
                             None, this.backend_handle.clone(), window, cx);
                     })
-                ).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)))
+                )))
             .child(h_flex().p_2().gap_2().justify_center().border_t_1().border_color(cx.theme().border)
                 .w_full()
-                .text_color(cx.theme().button_danger_foreground)
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
                 .flex_wrap()
                 .child("This 'quickplay' feature is very new, so expect issues.\nThe builtin mod lists were made with modern versions of Minecraft in mind, so you might run into problems when trying older versions of the game.\nIf you do encounter problems or have a suggestion for a mod which should be included in the presets, let me know on the discord"))
     }
@@ -233,34 +234,28 @@ impl RenderOnce for Preset {
         };
         let selected = InterfaceConfig::get(cx).quickplay_preset == self.0;
 
-        v_flex().id(id).h_32().w_64()
-            .border_1()
-            .rounded(cx.theme().radius)
-            .when_else(selected, |this| {
-                this.border_color(cx.theme().success.mix_oklab(transparent_white(), 0.4))
-                    .bg(cx.theme().tokens.success.background.opacity(0.1))
-                    .text_color(cx.theme().success)
-            }, |this| {
-                this.border_color(cx.theme().border)
-                    .hover(|style| style.bg(cx.theme().input.mix_oklab(cx.theme().transparent, 0.5)))
-            })
-            .text_xl()
+        let mut frame = card_frame(cx);
+        if selected {
+            let accent = token_color("accent", cx).unwrap_or(cx.theme().primary);
+            frame.normal.border = Some(accent);
+            frame.hover = None;
+        }
+        let preset = self.0;
+        let content = v_flex()
+            .h(px(152.0))
+            .w_64()
+            .p_4()
+            .gap_1()
             .items_center()
             .justify_center()
-            .on_click({
-                let preset = self.0;
-                move |_, _, cx| {
-                    InterfaceConfig::get_mut(cx).quickplay_preset = preset;
-                }
-            })
-            .child(Icon::new(icon).size_10())
-            .child(title)
-            .child(div().absolute().right_2().top_2()
-                .child(HoverCard::new((SharedString::new_static(id), 1))
-                    .text_sm()
-                    .open_delay(Duration::default())
-                    .close_delay(Duration::default())
-                    .trigger(Icon::new(PandoraIcon::Info).size_4())
-                    .child(description)))
+            .text_center()
+            .child(Icon::new(icon).size(px(48.0)))
+            .child(div().font_family(display_font(cx)).text_size(px(18.0)).font_weight(FontWeight::MEDIUM).child(title))
+            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(description));
+        frame.render(id, content, cx)
+            .id(id)
+            .group(id)
+            .cursor_pointer()
+            .on_click(move |_, _, cx| InterfaceConfig::get_mut(cx).quickplay_preset = preset)
     }
 }

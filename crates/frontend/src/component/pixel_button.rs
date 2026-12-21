@@ -2,10 +2,10 @@
 //! drawn with [`Frame`] so it follows the theme's corners, borders, bevels and fonts.
 
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{ActiveTheme, Icon};
+use gpui_component::{ActiveTheme, Icon, Selectable, button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants}};
 
 use crate::{
-    component::pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px},
+    component::pixel::{Frame, FrameColors, display_font, is_pixel, keyboard_focus, move_layout, token_color, token_px},
     icon::PandoraIcon,
 };
 
@@ -118,12 +118,13 @@ fn frames(kind: PxButtonKind, cx: &App) -> (Frame, Hsla) {
 }
 
 impl RenderOnce for PxButton {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (frame, text_color) = frames(self.kind, cx);
         let pixel = is_pixel(cx);
         let height = if self.large { token_px("control-h-lg", 40.0, cx) } else { token_px("control-h", 32.0, cx) };
         let padding = if self.large { token_px("space-5", 24.0, cx) } else { token_px("space-3", 12.0, cx) };
         let icon_only = self.label.is_none();
+        let aria_label = self.label.clone();
         let group: SharedString = format!("px-button-{:?}", self.id).into();
 
         let icon_size = if pixel { px(24.0) } else { px(16.0) };
@@ -147,8 +148,11 @@ impl RenderOnce for PxButton {
 
         let on_click = self.on_click;
         let root = if pixel { div().flex().child(content) } else { frame.render(group.clone(), content, cx) };
+        let root = root.id(self.id.clone());
+        let root = if self.disabled { root } else { keyboard_focus(root, self.id, window, cx) };
         root
-            .id(self.id)
+            .role(Role::Button)
+            .when_some(aria_label, |this, label| this.aria_label(label))
             .group(group)
             .flex_none()
             .when(self.disabled, |this| this.opacity(0.45))
@@ -161,40 +165,90 @@ fn h_flex_center() -> Div {
     div().flex().flex_row().items_center().justify_center()
 }
 
-/// Draws a gpui-component [`gpui_component::button::Button`] the way [`PxButton`] looks, for
-/// buttons that need what only that widget has (menus, tooltips, loading). In pixel themes the
-/// button keeps its behaviour but loses its own fill and border, and sits in the frame of
-/// `kind`; other themes get the button unchanged.
-pub trait PixelButton: Sized {
-    fn pixel(self, kind: PxButtonKind, cx: &App) -> AnyElement;
+/// The kind that matches a gpui-component variant. Pandora uses success for main actions.
+impl From<ButtonVariant> for PxButtonKind {
+    fn from(variant: ButtonVariant) -> Self {
+        match variant {
+            ButtonVariant::Primary | ButtonVariant::Success => Self::Primary,
+            ButtonVariant::Danger => Self::Danger,
+            ButtonVariant::Ghost | ButtonVariant::Link | ButtonVariant::Text => Self::Ghost,
+            _ => Self::Secondary,
+        }
+    }
 }
 
-impl PixelButton for gpui_component::button::Button {
-    fn pixel(mut self, kind: PxButtonKind, cx: &App) -> AnyElement {
-        use gpui_component::button::{ButtonCustomVariant, ButtonVariants};
+/// Draws a gpui-component [`Button`] the way [`PxButton`] looks, for buttons that need what only
+/// that widget has (tooltips, loading, popovers). In pixel themes the button keeps its behaviour
+/// but loses its own fill and border, and sits in the frame of `kind`; other themes get it
+/// unchanged.
+pub trait PixelButton: Sized {
+    fn pixel(self, kind: impl Into<PxButtonKind>) -> FramedButton {
+        self.pixel_if(true, kind)
+    }
+
+    /// [`PixelButton::pixel`] for a button that can be disabled: the frame can't read that from
+    /// the button, so pass the same condition here.
+    fn pixel_if(self, enabled: bool, kind: impl Into<PxButtonKind>) -> FramedButton;
+}
+
+impl PixelButton for Button {
+    fn pixel_if(self, enabled: bool, kind: impl Into<PxButtonKind>) -> FramedButton {
+        FramedButton { button: self, enabled, kind: kind.into() }
+    }
+}
+
+/// See [`PixelButton`].
+#[derive(IntoElement)]
+pub struct FramedButton {
+    button: Button,
+    enabled: bool,
+    kind: PxButtonKind,
+}
+
+impl Selectable for FramedButton {
+    fn selected(mut self, selected: bool) -> Self {
+        self.button = self.button.selected(selected);
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.button.is_selected()
+    }
+}
+
+impl RenderOnce for FramedButton {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { mut button, enabled, kind } = self;
         if !is_pixel(cx) {
-            return self.into_any_element();
+            return button.into_any_element();
         }
-        let (frame, text_color) = frames(kind, cx);
-        let mut outer = h_flex_center().group("px-wrapped-button");
-        {
-            let inner = self.style();
-            let wrap = outer.style();
-            wrap.size.width = inner.size.width.take();
-            wrap.min_size.width = inner.min_size.width.take();
-            wrap.max_size.width = inner.max_size.width.take();
-            wrap.flex_grow = inner.flex_grow.take();
-            wrap.flex_shrink = inner.flex_shrink.take();
-            wrap.flex_basis = inner.flex_basis.take();
-            wrap.margin = std::mem::take(&mut inner.margin);
+        // The chosen button of a set is filled with the accent.
+        let kind = if button.is_selected() { PxButtonKind::Primary } else { kind };
+        let (mut frame, text_color) = frames(kind, cx);
+        if !enabled {
+            // A plain frame that doesn't respond to the pointer. The button dims its own text.
+            (frame, _) = frames(PxButtonKind::Secondary, cx);
+            frame.hover = None;
+            frame.pressed = None;
         }
+
+        let mut outer = h_flex_center().group("px-framed-button");
+        let mut place = div();
+        let inner = button.style();
+        move_layout(inner, outer.style());
+        if let Some(height) = inner.size.height.take() {
+            outer.style().size.height = Some(height);
+            inner.size.height = Some(relative(1.).into());
+        }
+        // The frame has to be `relative`, so an absolute button gets a box around it.
+        place.style().position = inner.position.take();
+        place.style().inset = std::mem::take(&mut inner.inset);
+        let absolute = place.style().position == Some(Position::Absolute);
+
         let clear = transparent_black();
         let variant = ButtonCustomVariant::new(cx).color(clear).foreground(text_color).hover(clear).active(clear).shadow(false);
-        let button = self
-            .custom(variant)
-            .w_full()
-            .font_family(display_font(cx))
-            .font_weight(FontWeight::MEDIUM);
-        frame.decorate("px-wrapped-button", outer, cx).child(button).into_any_element()
+        let button = button.custom(variant).selected(false).w_full().font_family(display_font(cx)).font_weight(FontWeight::MEDIUM);
+        let framed = frame.decorate("px-framed-button", outer, cx).when(!enabled, |this| this.opacity(0.6)).child(button);
+        if absolute { place.child(framed).into_any_element() } else { framed.into_any_element() }
     }
 }

@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 
 use bridge::{handle::BackendHandle, modal_action::ModalAction};
@@ -47,10 +47,10 @@ pub fn open_update_prompt(
                     window.close_all_dialogs(cx);
                     crate::modals::generic::show_notification(window, cx, t::system::update::install_error().into(), modal_action);
                 }
-            }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx))
+            }).pixel(PxButtonKind::Primary))
             .child(Button::new("later").flex_1().label(t::system::update::later()).on_click(|_, window, cx| {
                 window.close_all_dialogs(cx);
-            }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx));
+            }).pixel(PxButtonKind::Secondary));
 
         dialog
             .pixel_title(title, cx)

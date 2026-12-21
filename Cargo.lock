@@ -3066,7 +3066,6 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.5.2"
-source = "git+https://github.com/longbridge/gpui-component.git?rev=ff3eb1128ac1058f1bb88e777744ce1237aa3b79#ff3eb1128ac1058f1bb88e777744ce1237aa3b79"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3098,7 +3097,6 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.5.2"
-source = "git+https://github.com/longbridge/gpui-component.git?rev=ff3eb1128ac1058f1bb88e777744ce1237aa3b79#ff3eb1128ac1058f1bb88e777744ce1237aa3b79"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3143,7 +3141,6 @@ dependencies = [
 [[package]]
 name = "gpui-component-assets"
 version = "0.5.1"
-source = "git+https://github.com/longbridge/gpui-component.git?rev=ff3eb1128ac1058f1bb88e777744ce1237aa3b79#ff3eb1128ac1058f1bb88e777744ce1237aa3b79"
 dependencies = [
  "anyhow",
  "gpui",
@@ -3157,7 +3154,6 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.5.1"
-source = "git+https://github.com/longbridge/gpui-component.git?rev=ff3eb1128ac1058f1bb88e777744ce1237aa3b79#ff3eb1128ac1058f1bb88e777744ce1237aa3b79"
 dependencies = [
  "proc-macro2",
  "quote",

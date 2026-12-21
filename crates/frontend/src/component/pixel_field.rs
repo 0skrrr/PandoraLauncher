@@ -6,13 +6,13 @@
 
 use gpui::*;
 use gpui_component::{
-    input::{Input, NumberInput},
+    input::{Input, NumberInput, Textarea},
     searchable_list::{SearchableListDelegate, SearchableListItem},
     select::Select,
     ActiveTheme,
 };
 
-use crate::component::pixel::{is_pixel, token_color, Frame, FrameColors};
+use crate::component::pixel::{Frame, FrameColors, is_pixel, move_layout, token_color};
 
 /// A gpui-component widget that can drop its own border and background.
 pub trait PixelField: IntoElement + Styled + Sized + 'static {
@@ -20,37 +20,59 @@ pub trait PixelField: IntoElement + Styled + Sized + 'static {
 
     /// Draws the widget in a sunken pixel frame in pixel themes, and unchanged otherwise.
     /// Its width, flex and margins move to the frame, so the layout stays the same.
+    #[track_caller]
     fn pixel_field(mut self, cx: &App) -> AnyElement {
         if !is_pixel(cx) {
             return self.into_any_element();
         }
         let mut outer = div().flex().items_center().group("px-field");
-        {
-            let inner = self.style();
-            let wrap = outer.style();
-            // The widgets fill their parent's width unless told otherwise.
-            wrap.size.width = Some(inner.size.width.take().unwrap_or(relative(1.).into()));
-            wrap.min_size.width = inner.min_size.width.take();
-            wrap.max_size.width = inner.max_size.width.take();
-            wrap.flex_grow = inner.flex_grow.take();
-            wrap.flex_shrink = inner.flex_shrink.take();
-            wrap.flex_basis = inner.flex_basis.take();
-            wrap.margin = std::mem::take(&mut inner.margin);
-        }
+        move_layout(self.style(), outer.style());
+        // The widgets fill their parent's width unless told otherwise.
+        outer.style().size.width.get_or_insert(relative(1.).into());
         // A caller's border colour, such as red for an invalid name, colours the frame.
-        let caller_border = self.style().border_color.take();
+        let border = self.style().border_color.take();
+        FieldFrame {
+            id: ElementId::CodeLocation(*std::panic::Location::caller()),
+            outer,
+            border,
+            widget: self.plain().w_full().into_any_element(),
+        }
+        .into_any_element()
+    }
+}
+
+/// The frame around a field. Its border takes the focus colour while the field has focus.
+#[derive(IntoElement)]
+struct FieldFrame {
+    id: ElementId,
+    outer: Div,
+    border: Option<Hsla>,
+    widget: AnyElement,
+}
+
+impl RenderOnce for FieldFrame {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Never focused itself: it only tells whether the widget inside is.
+        let handle = window.use_keyed_state(self.id, cx, |_, cx| cx.focus_handle().tab_stop(false)).read(cx).clone();
+        let focused = handle.contains_focused(window, cx);
+
         let theme = cx.theme();
-        let sunken = token_color("bg-sunken", cx).unwrap_or(theme.background);
-        let border = caller_border.unwrap_or_else(|| token_color("border-strong", cx).unwrap_or(theme.input));
-        let hover = token_color("text-faint", cx).unwrap_or(theme.muted_foreground);
-        let frame = Frame::new(FrameColors {
-            fill: Some(sunken),
+        let border = if focused {
+            token_color("focus", cx).unwrap_or(theme.ring)
+        } else {
+            self.border.unwrap_or_else(|| token_color("border-strong", cx).unwrap_or(theme.input))
+        };
+        let mut frame = Frame::new(FrameColors {
+            fill: Some(token_color("bg-sunken", cx).unwrap_or(theme.background)),
             border: Some(border),
             bevel_top: token_color("bevel-dark", cx),
             bevel_bottom: None,
-        })
-        .hover(FrameColors { border: Some(hover), ..Default::default() });
-        frame.decorate("px-field", outer, cx).child(self.plain().w_full()).into_any_element()
+        });
+        if !focused && self.border.is_none() {
+            let hover = token_color("text-faint", cx).unwrap_or(theme.muted_foreground);
+            frame = frame.hover(FrameColors { border: Some(hover), ..Default::default() });
+        }
+        frame.decorate("px-field", self.outer, cx).track_focus(&handle).child(self.widget)
     }
 }
 
@@ -76,3 +98,9 @@ where
     }
 }
 
+
+impl PixelField for Textarea {
+    fn plain(self) -> Self {
+        self.appearance(false)
+    }
+}

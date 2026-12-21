@@ -1,8 +1,9 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::{cell::RefCell, ffi::OsStr, path::{Path, PathBuf}, rc::Rc, sync::Arc};
 
 use bridge::message::MessageToBackend;
 use gpui::*;
-use gpui_component::{Disableable, button::{Button, ButtonVariants}, h_flex};
+use gpui_component::{Disableable, button::Button, h_flex};
 
 use crate::{FrontendDirectories, component::path_label::PathLabel, interface_config::InterfaceConfig, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage, SettingsRoot}};
 
@@ -37,8 +38,8 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         widget: SettingItemWidget::Any(Rc::new(|_, cx| {
                             let folder = InterfaceConfig::get(cx).instance_backup_folder.clone();
                             h_flex().gap_2()
-                                .child(backup_button("backup-instances", t::settings::files::backup_now(), MessageToBackend::BackupInstances, folder.clone(), cx).success())
-                                .child(backup_button("restore-instances", t::settings::files::restore_missing(), MessageToBackend::RestoreInstances, folder, cx).info())
+                                .child(backup_button("backup-instances", t::settings::files::backup_now(), MessageToBackend::BackupInstances, folder.clone(), cx))
+                                .child(backup_button("restore-instances", t::settings::files::restore_missing(), MessageToBackend::RestoreInstances, folder, cx))
                                 .into_any_element()
                         })),
                         ..Default::default()
@@ -102,7 +103,7 @@ fn create_folder_widget(
                 };
                 handle.send(message(path));
             }).detach();
-        })).into_any_element()
+        })).pixel(PxButtonKind::Secondary).into_any_element()
     }))
 }
 
@@ -138,7 +139,7 @@ fn create_backup_folder_widget(cx: &mut App) -> SettingItemWidget {
                     window.refresh();
                 });
             }).detach();
-        })).into_any_element()
+        })).pixel(PxButtonKind::Secondary).into_any_element()
     }))
 }
 
@@ -148,10 +149,11 @@ fn backup_button(
     message: fn(PathBuf) -> MessageToBackend,
     folder: Option<Arc<Path>>,
     cx: &mut Context<SettingsRoot>,
-) -> Button {
+) -> crate::component::pixel_button::FramedButton {
+    let enabled = folder.is_some();
     Button::new(id).label(label).disabled(folder.is_none()).on_click(cx.listener(move |root, _, _, _| {
         if let Some(folder) = &folder {
             root.backend_handle.send(message(folder.to_path_buf()));
         }
-    }))
+    })).pixel_if(enabled, PxButtonKind::Secondary)
 }

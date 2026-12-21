@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::{atomic::{AtomicBool, AtomicU8, Ordering}, Arc};
@@ -48,7 +48,7 @@ pub fn open_delete_instance(
                         move |_, _, _| {
                             stage.store(1, Ordering::Relaxed);
                         }
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                    }).pixel(PxButtonKind::Secondary))
             }
             1 => {
                 v_flex()
@@ -63,7 +63,7 @@ pub fn open_delete_instance(
                             });
                             stage.store(2, Ordering::Relaxed);
                         }
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx))
+                    }).pixel(PxButtonKind::Secondary))
             }
             2 => {
                 // .div() and .child(div().h_2()) are workarounds for a weird layout bug
@@ -81,7 +81,7 @@ pub fn open_delete_instance(
                             });
                             window.close_all_dialogs(cx);
                         }
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Danger, cx))
+                    }).pixel_if(correct, PxButtonKind::Danger))
             }
             _ => {
                 unreachable!()

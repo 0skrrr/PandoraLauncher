@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
 use std::{collections::BTreeSet, ops::Range, sync::{Arc, atomic::AtomicBool}, time::Duration};
 
@@ -581,6 +581,7 @@ impl ModrinthSearchPage {
 
                 let primary_action = self.get_primary_action(&hit.project_id, cx);
 
+                let install_kind = PxButtonKind::from(primary_action.button_variant());
                 let install_button = Button::new(("install", index))
                     .label(primary_action.text())
                     .icon(primary_action.icon())
@@ -607,7 +608,7 @@ impl ModrinthSearchPage {
                                 );
                             }
                         }
-                    });
+                    }).pixel(install_kind);
 
                 let item = h_flex()
                     .rounded_lg()
@@ -875,9 +876,10 @@ impl Render for ModrinthSearchPage {
             .child(top_bar)
             .child(div().size_full().rounded_lg().border_1().border_color(theme.border).child(list));
 
-        let disabled_color = cx.theme().button_foreground.opacity(0.5);
+        let disabled_color = cx.theme().muted_foreground;
+        let display_font = crate::component::pixel::display_font(cx);
         let selection_button = |id: &'static str, selected: bool| -> Button {
-            Button::new(id).selected(selected).when(!selected, |b| b.text_color(disabled_color))
+            Button::new(id).font_family(display_font.clone()).selected(selected).when(!selected, |b| b.text_color(disabled_color))
         };
 
         let config = InterfaceConfig::get(cx);
@@ -946,7 +948,7 @@ impl Render for ModrinthSearchPage {
                     .when(!is_category_shown, |this| this.outline())
                     .on_click(move |_, _, _| {
                         show_categories.store(!is_category_shown, std::sync::atomic::Ordering::Relaxed);
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
+                    }).pixel(PxButtonKind::Secondary)
             )
             .when(is_category_shown, |this| this.child(ButtonGroup::new("category_group")
                 .layout(Axis::Vertical)
@@ -980,7 +982,7 @@ impl Render for ModrinthSearchPage {
                     .when(!is_sort_shown, |this| this.outline())
                     .on_click(move |_, _, _| {
                         show_sort_options.store(!is_sort_shown, std::sync::atomic::Ordering::Relaxed);
-                    }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
+                    }).pixel(PxButtonKind::Secondary)
             )
             .when(is_sort_shown, |this| this.child(ButtonGroup::new("sort_group")
                 .layout(Axis::Vertical)

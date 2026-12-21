@@ -1,4 +1,4 @@
-use crate::component::pixel_button::PixelButton as _;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 mod view;
 
@@ -114,7 +114,7 @@ impl Page for InstancePage {
                                                 .label(t::common::cancel())
                                                 .on_click(|_, window, cx| {
                                                     window.close_dialog(cx);
-                                                }).flex_grow(1.0).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx)
+                                                }).flex_grow(1.0).pixel(PxButtonKind::Secondary)
                                         )
                                         .child(
                                             Button::new("ok")
@@ -127,7 +127,7 @@ impl Page for InstancePage {
                                                         window.close_dialog(cx);
                                                         root::start_instance(id, name.clone(), None, &data, window, cx);
                                                     }
-                                                }).pixel(crate::component::pixel_button::PxButtonKind::Primary, cx)
+                                                }).pixel(PxButtonKind::Primary)
                                         ))
                             })
                         })).into_any_element()
@@ -143,7 +143,7 @@ impl Page for InstancePage {
             move |_, window, cx| {
                 crate::open_folder(&dot_minecraft, window, cx);
             }
-        }).pixel(crate::component::pixel_button::PxButtonKind::Secondary, cx);
+        }).pixel(PxButtonKind::Secondary);
 
         h_flex().gap_3().child(button).child(open_dot_minecraft_button).into_any_element()
     }
