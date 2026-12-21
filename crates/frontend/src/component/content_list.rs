@@ -159,7 +159,7 @@ impl ContentListDelegate {
         } else {
             let confirming_delete = self.confirming_delete.clone();
             let backend_handle = self.backend_handle.clone();
-            Button::new(("delete", element_id)).danger().icon(PandoraIcon::Trash2).on_click(cx.listener(move |this, click: &ClickEvent, _, cx| {
+            Button::new(("delete", element_id)).ghost().icon(PandoraIcon::Trash2).on_click(cx.listener(move |this, click: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 let delegate = this.delegate();
 
@@ -209,12 +209,12 @@ impl ContentListDelegate {
             bridge::instance::ContentUpdateStatus::Unknown | bridge::instance::ContentUpdateStatus::ManualInstall => {
                 if summary.content_source == ContentSource::Manual {
                     Some(
-                        Button::new(("update", element_id)).warning().icon(PandoraIcon::FileQuestionMark)
+                        Button::new(("update", element_id)).ghost().icon(PandoraIcon::FileQuestionMark)
                             .tooltip(t::instance::content::change_version::installed_manually())
                     )
                 } else {
                     Some(
-                        Button::new(("update", element_id)).icon(PandoraIcon::ArrowLeftRight)
+                        Button::new(("update", element_id)).ghost().icon(PandoraIcon::ArrowLeftRight)
                             .loading(is_loading)
                             .tooltip(t::instance::content::change_version::button(source_name))
                             .on_click(open_change_version.clone())
@@ -239,7 +239,7 @@ impl ContentListDelegate {
             },
             bridge::instance::ContentUpdateStatus::AlreadyUpToDate => {
                 Some(
-                    Button::new(("update", element_id)).icon(PandoraIcon::ArrowLeftRight)
+                    Button::new(("update", element_id)).ghost().icon(PandoraIcon::ArrowLeftRight)
                         .loading(is_loading)
                         .tooltip(t::instance::content::change_version::up_to_date())
                         .on_click(open_change_version.clone())
@@ -301,11 +301,10 @@ impl ContentListDelegate {
 
         let backend_handle = self.backend_handle.clone();
 
-        let toggle_control = Switch::new(("toggle", element_id))
+        let toggle_control = crate::component::pixel_toggle::PxToggle::new(("toggle", element_id))
             .checked(summary.enabled)
             .disabled(!summary.can_toggle)
-            .when(summary.can_toggle, |this| {
-                this.on_click(cx.listener(move |this, checked, window, cx| {
+            .on_click(cx.listener(move |this, checked, window, cx| {
                     cx.stop_propagation();
                     window.prevent_default();
 
@@ -331,9 +330,7 @@ impl ContentListDelegate {
                             enabled: *checked,
                         });
                     }
-                }))
-            })
-            .px_2();
+                }));
 
         let controls = if let Some(expand_index) = expand_index {
             let expand_icon = if self.expanded.load(Ordering::Relaxed) == expand_index {
@@ -354,23 +351,18 @@ impl ContentListDelegate {
                 }
             });
 
-            v_flex()
-                .items_center()
-                .gap_1()
-                .child(toggle_control)
-                .child(expand_control).into_any_element()
+            expand_control.into_any_element()
         } else {
-            toggle_control.into_any_element()
+            div().w(px(24.0)).into_any_element()
         };
 
         let mut item_content = h_flex()
             .gap_1()
             .child(controls)
-            .child(icon.size_16().min_w_16().min_h_16().grayscale(!summary.enabled))
-            .when(!summary.enabled, |this| this.line_through())
+            .child(icon.size_8().min_w_8().min_h_8().grayscale(!summary.enabled).when(!summary.enabled, |this| this.opacity(0.5)))
             .line_height(rems(1.2))
-            .child(desc1.pl_2())
-            .when_some(desc2, |div, desc2| div.child(desc2))
+            .child(desc1.pl_2().when(!summary.enabled, |this| this.opacity(0.5)))
+            .when_some(desc2, |div, desc2| div.child(desc2.text_sm()))
             .border_1()
             .when(selected, |content| content.border_color(cx.theme().selection).bg(cx.theme().selection.alpha(0.2)));
 
@@ -382,7 +374,8 @@ impl ContentListDelegate {
             right_buttons.push(update_button.into_any_element());
         }
         right_buttons.push(delete_button.into_any_element());
-        item_content = item_content.child(h_flex().absolute().right_4().gap_2().children(right_buttons));
+        right_buttons.push(toggle_control.into_any_element());
+        item_content = item_content.child(h_flex().absolute().right_4().gap_1().items_center().children(right_buttons));
 
         ListItem::new(("item", element_id)).p_1().child(item_content).on_click(cx.listener(move |this, click: &ClickEvent, _, cx| {
             cx.stop_propagation();

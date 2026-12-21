@@ -1,3 +1,5 @@
+mod toolbar;
+
 use std::{path::{Path, PathBuf}, sync::Arc};
 
 use bridge::{
@@ -5,7 +7,7 @@ use bridge::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, IndexPath, Sizable, WindowExt, button::{Button, ButtonVariants, DropdownButton}, h_flex, input::SelectAll, list::{List, ListState}, menu::PopupMenuItem, notification::{Notification, NotificationType}, select::{Select, SelectEvent, SelectState}, switch::Switch, v_flex
+    ActiveTheme as _, IndexPath, Sizable, WindowExt, button::{Button, ButtonVariants, DropdownButton}, h_flex, input::SelectAll, list::{List, ListState}, menu::PopupMenuItem, notification::{Notification, NotificationType}, select::{Select, SelectEvent, SelectState}, v_flex
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
@@ -364,6 +366,8 @@ impl Render for InstanceContentSubpage {
                     }))
             });
 
+        let header = self.render_toolbar(cx).unwrap_or_else(|| header.into_any_element());
+
         let filter_bar_controls = h_flex()
             .cursor_default()
             .block_mouse_except_scroll()
@@ -372,7 +376,7 @@ impl Render for InstanceContentSubpage {
             .child(div().child(Select::new(&self.sort_dropdown).small().title_prefix(t::instance::content::sort_prefix())))
             .child(h_flex().gap_1()
                 .child(div().text_sm().child(t::instance::content::enabled_first()))
-                .child(Switch::new("enabled_first")
+                .child(crate::component::pixel_toggle::PxToggle::new("enabled_first")
                     .checked(sort_enabled_first)
                     .on_click(cx.listener(|this, checked, _, cx| {
                         let config = InterfaceConfig::get_mut(cx);

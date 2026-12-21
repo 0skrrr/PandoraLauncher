@@ -15,6 +15,7 @@ pub mod path_label;
 pub mod pixel;
 pub mod pixel_button;
 pub mod pixel_tabs;
+pub mod pixel_toggle;
 pub mod progress_bar;
 pub mod readonly_text_field;
 pub mod reorderable;

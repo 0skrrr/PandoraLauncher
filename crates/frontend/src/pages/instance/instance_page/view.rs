@@ -122,7 +122,8 @@ impl InstancePage {
                         .child(tabs)
                         .when_some(views, |this, views| this.child(h_flex().pb_1().child(views))),
                 )
-                .child(div().flex_1().min_h_0().child(self.subpage.clone().into_any_element()))
+                // The old subpages pad themselves by 16px; this lines them up with the header.
+                .child(div().flex_1().min_h_0().px(space_6 - px(16.0)).pb(px(16.0)).child(self.subpage.clone().into_any_element()))
                 .into_any_element(),
         )
     }
