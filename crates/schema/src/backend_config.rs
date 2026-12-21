@@ -26,6 +26,12 @@ pub struct BackendConfig {
     /// Instances deleted on this computer, so they aren't restored from the backup folder again. Not synced.
     #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
     pub deleted_instances: BTreeSet<String>,
+    /// The backup folder that `synced_instances` was recorded for. Not synced.
+    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    pub synced_instances_folder: Option<String>,
+    /// Instances that were both here and in the backup folder when this computer last read it, so instances removed from the backup folder by another computer are removed here too. Not synced.
+    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    pub synced_instances: BTreeSet<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq, Eq)]

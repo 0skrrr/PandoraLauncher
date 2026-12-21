@@ -99,6 +99,7 @@ impl BackendState {
                         self.send.send_error(format!("Unable to delete instance folder: {}", err));
                     } else {
                         crate::backup::mark_deleted(self, &instance.root_path);
+                        crate::backup::delete_backup(&self.send, &instance.root_path);
                     }
                 }
             },

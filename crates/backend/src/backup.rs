@@ -1,4 +1,4 @@
-use std::{collections::HashSet, ffi::OsString, fs, io, path::{Path, PathBuf}, sync::{Arc, RwLock}};
+use std::{collections::{BTreeSet, HashSet}, ffi::OsString, fs, io, path::{Path, PathBuf}, sync::{Arc, RwLock}};
 
 use bridge::handle::FrontendHandle;
 
@@ -9,7 +9,131 @@ static BACKUP_FOLDER: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 pub async fn set_backup_folder(backend: Arc<BackendState>, folder: PathBuf) {
     *BACKUP_FOLDER.write().unwrap() = Some(folder.clone());
-    restore_instances(backend, folder, false).await;
+    remove_instances_deleted_elsewhere(&backend, &folder).await;
+    restore_instances(backend.clone(), folder.clone(), false).await;
+    record_synced_instances(&backend, &folder).await;
+}
+
+/// Renames an instance's copy in the backup folder along with the instance, so the old name doesn't stay behind
+pub fn rename_backup(send: &FrontendHandle, old_instance_dir: &Path, new_instance_dir: &Path) {
+    let Some(folder) = BACKUP_FOLDER.read().unwrap().clone() else {
+        return;
+    };
+    let (Some(old_name), Some(new_name)) = (old_instance_dir.file_name(), new_instance_dir.file_name()) else {
+        return;
+    };
+    let from = folder.join(old_name);
+    let to = folder.join(new_name);
+    let send = send.clone();
+    tokio::task::spawn_blocking(move || {
+        if !is_instance_backup(&from) || to.exists() {
+            return;
+        }
+        if let Err(err) = fs::rename(&from, &to) {
+            send.send_error(format!("Unable to rename the instance in the backup folder: {err}"));
+        }
+    });
+}
+
+/// Deletes an instance's copy in the backup folder along with the instance, so other computers remove it too
+pub fn delete_backup(send: &FrontendHandle, instance_dir: &Path) {
+    let Some(folder) = BACKUP_FOLDER.read().unwrap().clone() else {
+        return;
+    };
+    let Some(name) = instance_dir.file_name() else {
+        return;
+    };
+    let backup = folder.join(name);
+    let send = send.clone();
+    tokio::task::spawn_blocking(move || {
+        if !is_instance_backup(&backup) {
+            return;
+        }
+        if let Err(err) = fs::remove_dir_all(&backup) {
+            send.send_error(format!("Unable to delete the instance from the backup folder: {err}"));
+        }
+    });
+}
+
+fn is_instance_backup(path: &Path) -> bool {
+    path.join("info_v1.json").is_file()
+}
+
+fn instance_names_in(folder: &Path) -> io::Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() && is_instance_backup(&entry.path()) {
+            names.insert(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// Removes instances that this computer saw in the backup folder before, but that another computer has since deleted or renamed
+async fn remove_instances_deleted_elsewhere(backend: &Arc<BackendState>, folder: &Path) {
+    let folder_key = folder.to_string_lossy().into_owned();
+    let (synced, synced_folder) = {
+        let mut config = backend.config.lock();
+        let config = config.get();
+        (config.synced_instances.clone(), config.synced_instances_folder.clone())
+    };
+    if synced_folder.as_deref() != Some(folder_key.as_str()) || synced.is_empty() {
+        return;
+    }
+
+    let running: HashSet<String> = backend.instance_state.read().instances.iter()
+        .filter(|instance| !instance.processes.is_empty() || !instance.closing_processes.is_empty())
+        .filter_map(|instance| instance.root_path.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .collect();
+
+    let instances_dir = backend.directories.instances_dir.clone();
+    let folder = folder.to_path_buf();
+    let result = tokio::task::spawn_blocking(move || -> io::Result<usize> {
+        let in_backup = instance_names_in(&folder)?;
+        let mut removed = 0;
+        for name in instances_deleted_elsewhere(&synced, &in_backup, &running) {
+            let instance_dir = instances_dir.join(name);
+            if instance_dir.join("info_v1.json").is_file() {
+                fs::remove_dir_all(&instance_dir)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }).await;
+
+    match result {
+        Ok(Ok(0)) => {},
+        Ok(Ok(removed)) => backend.send.send_success(format!("Removed {removed} instances that were deleted on another computer")),
+        Ok(Err(err)) => backend.send.send_error(format!("Unable to remove instances deleted on another computer: {err}")),
+        Err(err) => backend.send.send_error(format!("Unable to remove instances deleted on another computer: {err}")),
+    }
+}
+
+fn instances_deleted_elsewhere<'a>(synced: &'a BTreeSet<String>, in_backup: &BTreeSet<String>, running: &HashSet<String>) -> Vec<&'a String> {
+    if in_backup.is_empty() {
+        return Vec::new();
+    }
+    synced.iter().filter(|name| !in_backup.contains(*name) && !running.contains(*name)).collect()
+}
+
+/// Remembers which instances are both here and in the backup folder, for `remove_instances_deleted_elsewhere` on the next start
+async fn record_synced_instances(backend: &Arc<BackendState>, folder: &Path) {
+    let instances_dir = backend.directories.instances_dir.clone();
+    let folder_path = folder.to_path_buf();
+    let result = tokio::task::spawn_blocking(move || -> io::Result<BTreeSet<String>> {
+        let in_backup = instance_names_in(&folder_path)?;
+        let here = instance_names_in(&instances_dir)?;
+        Ok(in_backup.intersection(&here).cloned().collect())
+    }).await;
+
+    if let Ok(Ok(synced)) = result {
+        let folder_key = folder.to_string_lossy().into_owned();
+        backend.config.lock().modify(|config| {
+            config.synced_instances = synced;
+            config.synced_instances_folder = Some(folder_key);
+        });
+    }
 }
 
 /// Remembers that the instance folder `instance_dir` was deleted or renamed on this computer, so it isn't restored from the backup folder on the next start
@@ -185,4 +309,49 @@ fn mirror_dir(from: &Path, to: &Path) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(list: &[&str]) -> BTreeSet<String> {
+        list.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn removes_synced_instances_missing_from_backup() {
+        let synced = names(&["Kept", "Deleted elsewhere", "Old name"]);
+        let in_backup = names(&["Kept", "New name"]);
+        let removed = instances_deleted_elsewhere(&synced, &in_backup, &HashSet::new());
+        assert_eq!(removed, vec!["Deleted elsewhere", "Old name"]);
+    }
+
+    #[test]
+    fn never_removes_running_instances() {
+        let synced = names(&["Running", "Kept"]);
+        let in_backup = names(&["Kept"]);
+        let running = HashSet::from(["Running".to_string()]);
+        assert!(instances_deleted_elsewhere(&synced, &in_backup, &running).is_empty());
+    }
+
+    #[test]
+    fn removes_nothing_when_backup_folder_is_empty() {
+        let synced = names(&["A", "B"]);
+        assert!(instances_deleted_elsewhere(&synced, &BTreeSet::new(), &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn lists_only_folders_that_are_instances() {
+        let root = std::env::temp_dir().join(format!("pandora-backup-test-{}", std::process::id()));
+        _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("Instance")).unwrap();
+        fs::write(root.join("Instance").join("info_v1.json"), "{}").unwrap();
+        fs::create_dir_all(root.join("Not an instance")).unwrap();
+        fs::write(root.join("file.txt"), "").unwrap();
+
+        let found = instance_names_in(&root).unwrap();
+        _ = fs::remove_dir_all(&root);
+        assert_eq!(found, names(&["Instance"]));
+    }
 }
