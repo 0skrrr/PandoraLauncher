@@ -5221,3 +5221,9 @@ en = "Live"
 en = "Past logs"
 [shell.start_another]
 en = "Start another copy"
+[shell.themes]
+en = "Theme"
+[shell.themes_desc]
+en = "Pick how Pandora looks. Each theme is a file in the themes folder, and Pandora reloads it when it changes."
+[shell.in_use]
+en = "In use"

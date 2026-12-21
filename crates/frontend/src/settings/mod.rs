@@ -11,6 +11,7 @@ use schema::{
 use crate::{component::{generic_title_bar::TitleBar, resize_panel::{ResizePanel, ResizePanelState}, setting_component::SettingComponent}, entity::DataEntities, icon::PandoraIcon, interface_config::InterfaceConfig};
 
 mod appearance;
+mod theme_cards;
 mod files;
 mod general;
 mod network;

@@ -37,7 +37,7 @@ pub fn token_shadow(key: &str, cx: &App) -> Option<(f32, f32, f32, Hsla)> {
     Some((*sizes.first()?, *sizes.get(1)?, sizes.get(2).copied().unwrap_or(0.0), color))
 }
 
-fn parse_color_text(value: &str) -> Option<Hsla> {
+pub fn parse_color_text(value: &str) -> Option<Hsla> {
     if let Some(inner) = value.strip_prefix("rgba(").or_else(|| value.strip_prefix("rgb(")).and_then(|v| v.strip_suffix(')')) {
         let parts: Vec<f32> = inner.split(',').filter_map(|p| p.trim().parse().ok()).collect();
         if parts.len() >= 3 {

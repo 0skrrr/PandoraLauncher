@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::*;
-use gpui_component::{ActiveTheme, ThemeRegistry, button::{Button, ButtonVariants}, select::{Select, SelectEvent}};
+use gpui_component::{ActiveTheme, ThemeRegistry, button::Button, select::{Select, SelectEvent}};
 
 use crate::{FrontendDirectories, component::named_dropdown::{DropdownName, NamedDropdownItem, SearchableNamedDropdown}, icon::PandoraIcon, interface_config::InterfaceConfig, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
 
@@ -13,6 +13,12 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                 title: Some(t::settings::appearance::theme),
                 items: vec![
                     SettingItem {
+                        title: t::shell::themes,
+                        description: t::shell::themes_desc,
+                        widget: super::theme_cards::widget(),
+                        ..Default::default()
+                    },
+                    SettingItem {
                         title: t::settings::appearance::theme::base_theme,
                         description: t::settings::appearance::theme::base_theme_desc,
                         widget: create_theme_dropdown(window, cx),
@@ -23,7 +29,7 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         description: t::settings::appearance::theme::open_theme_folder_desc,
                         widget: SettingItemWidget::Any(Rc::new({
                             move |_, _| {
-                                Button::new("open-theme-folder").info().icon(PandoraIcon::FolderOpen).label(t::settings::appearance::theme::open_theme_folder()).on_click({
+                                Button::new("open-theme-folder").icon(PandoraIcon::FolderOpen).label(t::settings::appearance::theme::open_theme_folder()).on_click({
                                     move |_, window, cx| {
                                         let theme_folder = cx.global::<FrontendDirectories>().theme_folder.clone();
                                         crate::open_folder(&theme_folder, window, cx);
