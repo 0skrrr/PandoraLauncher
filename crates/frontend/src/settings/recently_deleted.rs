@@ -2,9 +2,9 @@
 
 use bridge::{message::MessageToBackend, recently_deleted::{FOLDER, split_entry_name}};
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{ActiveTheme, button::{Button, ButtonVariants}, h_flex, v_flex};
+use gpui_component::{ActiveTheme, button::Button, h_flex, v_flex};
 
-use crate::{FrontendDirectories, settings::SettingsRoot};
+use crate::{FrontendDirectories, component::pixel_button::{PixelButton as _, PxButtonKind}, settings::SettingsRoot};
 
 /// Lists what's in the Recently deleted folder, newest first, each with a Restore button.
 pub(super) fn render(cx: &mut Context<SettingsRoot>) -> AnyElement {
@@ -35,13 +35,13 @@ pub(super) fn render(cx: &mut Context<SettingsRoot>) -> AnyElement {
                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(date)))
             .when(is_instance, |row| row.child(Button::new(("restore-deleted", index)).label(t::settings::files::restore()).on_click(cx.listener(move |root, _, _, _| {
                 root.backend_handle.send(MessageToBackend::RestoreDeletedInstance { entry: entry.clone() });
-            })))));
+            })).pixel(PxButtonKind::Secondary))));
     }
 
     v_flex().gap_2()
         .child(list)
-        .child(Button::new("open-recently-deleted").info().label(t::settings::files::open_recently_deleted()).on_click(move |_, window, cx| {
+        .child(Button::new("open-recently-deleted").label(t::settings::files::open_recently_deleted()).on_click(move |_, window, cx| {
             crate::open_folder(&folder, window, cx);
-        }))
+        }).pixel(PxButtonKind::Secondary))
         .into_any_element()
 }
