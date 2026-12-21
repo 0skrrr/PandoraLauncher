@@ -3,6 +3,7 @@ pub mod import;
 pub mod home_page;
 pub mod instances_page;
 pub mod library_page;
+pub mod browse_source;
 pub mod curseforge_page;
 pub mod modrinth_page;
 pub mod modrinth_project_page;

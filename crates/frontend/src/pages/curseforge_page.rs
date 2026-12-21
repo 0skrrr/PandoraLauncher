@@ -730,8 +730,8 @@ impl PrimaryAction {
 }
 
 impl Page for CurseforgeSearchPage {
-    fn controls(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        gpui::Empty
+    fn controls(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::pages::browse_source::switch(crate::pages::browse_source::Source::Curseforge, self.install_for, &self.data, cx)
     }
 
     fn scrollable(&self, _cx: &App) -> bool {
