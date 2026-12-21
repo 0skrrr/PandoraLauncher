@@ -1071,6 +1071,24 @@ impl Render for GameOutputRoot {
                 let mut state = root.scroll_handler.state.borrow_mut();
                 state.scrolling = GameOutputScrolling::Bottom;
                 cx.notify();
+            })))
+            .child(Button::new("copy").label(t::common::copy()).on_click(cx.listener(|root, _, _, cx| {
+                let Some(item_state) = &root.game_output.read(cx).item_state else {
+                    return;
+                };
+                let mut text = String::new();
+                for item in item_state.items.iter().filter(|item| !item.skip) {
+                    let time = match &item.time {
+                        TimeShapedLine::Timestamp(millis) => chrono::DateTime::from_timestamp_millis(*millis)
+                            .map(|t| t.with_timezone(&chrono::Local).time().format("%H:%M:%S%.3f").to_string())
+                            .unwrap_or_default(),
+                        TimeShapedLine::Shaped(shaped) => shaped.text.to_string(),
+                    };
+                    for line in item.text.iter() {
+                        text.push_str(&format!("[{}] [{}] {}\n", time, item.level.text, line));
+                    }
+                }
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
             })));
 
         v_flex()
