@@ -112,14 +112,22 @@ impl Frame {
     pub fn render(self, group: impl Into<SharedString>, content: impl IntoElement, cx: &App) -> Div {
         let group: SharedString = group.into();
         let extras = ThemeExtras::get(cx);
-        let step = px(extras.pixel_step);
-        let width = px(extras.border_width);
-
         if extras.pixel_step <= 0.0 {
+            let width = px(extras.border_width);
             return self.render_smooth(group, width, content, cx);
         }
+        self.decorate(group, div().flex().flex_col(), cx).child(content)
+    }
 
-        let mut frame = div().relative();
+    /// Draws the frame's layers into `element`, which must have no children yet: add the
+    /// content to the returned element afterwards, so it stays on top. Pixel themes only;
+    /// use [`Frame::render`] where a theme may turn the pixel corners off.
+    pub fn decorate(self, group: impl Into<SharedString>, element: Div, cx: &App) -> Div {
+        let group: SharedString = group.into();
+        let extras = ThemeExtras::get(cx);
+        let step = px(extras.pixel_step);
+        let width = px(extras.border_width);
+        let mut frame = element.relative();
 
         // Hard shadow: the same cross, offset.
         if let Some((x, y, _, color)) = self.shadow.and_then(|token| token_shadow(token, cx)) {
@@ -153,7 +161,7 @@ impl Frame {
                 .child(states(div().absolute().bottom(inset).left(inset + step).right(inset + step).h(step).bg(bottom), "bevel-bottom-b", &group, hover, pressed));
         }
 
-        frame.child(div().relative().size_full().child(content))
+        frame
     }
 
     /// The same box for themes without pixel corners: rounded, thin border, soft shadow.

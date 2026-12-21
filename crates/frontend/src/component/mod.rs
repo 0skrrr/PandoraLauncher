@@ -14,6 +14,7 @@ pub mod player_model_widget;
 pub mod path_label;
 pub mod pixel;
 pub mod pixel_button;
+pub mod pixel_tabs;
 pub mod progress_bar;
 pub mod readonly_text_field;
 pub mod reorderable;

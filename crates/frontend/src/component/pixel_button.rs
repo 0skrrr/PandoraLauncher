@@ -127,7 +127,8 @@ impl RenderOnce for PxButton {
         let group: SharedString = format!("px-button-{:?}", self.id).into();
 
         let icon_size = if pixel { px(24.0) } else { px(16.0) };
-        let content = h_flex_center()
+        let base = if pixel { frame.clone().decorate(group.clone(), h_flex_center(), cx) } else { h_flex_center() };
+        let content = base
             .id("content")
             .h(height)
             .when(!icon_only, |this| this.px(padding))
@@ -141,11 +142,12 @@ impl RenderOnce for PxButton {
             // Filled buttons have a 4px band at the bottom, so their content sits 2px higher.
             .when(pixel && matches!(self.kind, PxButtonKind::Primary | PxButtonKind::Secondary | PxButtonKind::Danger), |this| this.pb(px(2.0)))
             .when(pixel && !self.disabled, |this| this.group_active(group.clone(), |style| style.mt(px(2.0))))
-            .when_some(self.icon, |this, icon| this.child(Icon::new(icon).size(icon_size).when(pixel && !icon_only, |icon| icon.mx(px(-4.0)))))
-            .when_some(self.label, |this, label| this.child(label));
+            .when_some(self.icon, |this, icon| this.child(Icon::new(icon).size(icon_size).flex_none()))
+            .when_some(self.label, |this, label| this.child(div().flex_none().child(label)));
 
         let on_click = self.on_click;
-        frame.render(group.clone(), content, cx)
+        let root = if pixel { div().flex().child(content) } else { frame.render(group.clone(), content, cx) };
+        root
             .id(self.id)
             .group(group)
             .flex_none()

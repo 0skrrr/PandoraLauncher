@@ -5203,3 +5203,21 @@ en = "Bring in instances from another launcher or a Minecraft folder."
 en = "Choose which files every instance shares, and where they are kept."
 [shell.skins_desc]
 en = "Change your skin and cape."
+[shell.play]
+en = "Play"
+[shell.stop]
+en = "Stop"
+[shell.content]
+en = "Content"
+[shell.mods_count]
+en = "${count: usize} mods"
+[shell.played]
+en = "${time: &str} played"
+[shell.not_played]
+en = "Not played yet"
+[shell.live]
+en = "Live"
+[shell.past_logs]
+en = "Past logs"
+[shell.start_another]
+en = "Start another copy"
