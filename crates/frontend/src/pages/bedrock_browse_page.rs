@@ -178,7 +178,7 @@ impl BedrockBrowsePage {
     fn render_rows(&mut self, visible: Range<usize>, _: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
         let is_end_visible = visible.end > self.hits.len();
         let rows = visible.map(|index| {
-            let row = div().h(px(ROW_HEIGHT)).w_full().pb(px(12.0)).pr(px(12.0));
+            let row = div().h(px(ROW_HEIGHT)).w_full().pb(px(12.0)).pr(px(20.0));
             match (self.hits.get(index), &self.error) {
                 (Some(hit), _) => row.child(self.render_hit(index, hit, cx)),
                 (None, Some(error)) => row.child(ErrorAlert::new(t::instance::content::requesting_from_error("CurseForge").into(), error.clone())),
@@ -217,7 +217,7 @@ impl BedrockBrowsePage {
                 .child(div().truncate().child(SharedString::new(hit.summary.clone())))
                 .child(div().truncate().text_sm().text_color(muted).child(SharedString::from(categories))))
             .child(v_flex().flex_none().items_end().gap_2()
-                .child(h_flex().gap_1().text_sm().text_color(muted).child(Icon::new(PandoraIcon::Download)).child(format_downloads(hit.download_count)))
+                .child(div().text_sm().text_color(muted).child(format_downloads(hit.download_count)))
                 .child(PxButton::new(("install-bedrock", index)).icon(PandoraIcon::Download).label(t::instance::content::install::label())
                     .on_click(move |_, window, cx| crate::modals::bedrock_install::open(project.clone(), &data, window, cx))));
         Frame::new(colors).large().render(format!("bedrock-hit-{index}"), content, cx).size_full()
