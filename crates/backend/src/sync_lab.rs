@@ -50,7 +50,8 @@ fn texts(root: &Path) -> Texts {
     let Ok(scan) = scan(root) else { return Texts::new() };
     scan.files.keys().map(|path| {
         let text = fs::read(scan.path(root, path)).map_or_else(|err| format!("unreadable: {err}"), |bytes| hash(&bytes));
-        (path.clone(), text)
+        // OneDrive doesn't always pass on renames of only upper and lower case.
+        (path.to_lowercase(), text)
     }).collect()
 }
 
@@ -148,7 +149,7 @@ impl Lab {
         let mut cloud = texts(&self.cloud());
         cloud.extend(texts(&self.root.join("instances")).into_iter().map(|(path, text)| (format!("//{path}"), text)));
         for (name, _) in list_instances(&self.root.join("instances")).unwrap_or_default() {
-            cloud.extend(texts(&self.root.join("instances").join(&name)).into_iter().map(|(path, text)| (format!("//{name}/{path}"), text)));
+            cloud.extend(texts(&self.root.join("instances").join(&name)).into_iter().map(|(path, text)| (format!("//{}/{path}", name.to_lowercase()), text)));
         }
         let signal = Signal { cloud, local: texts(&self.local), data };
         fs::write(self.root.join("signals").join(format!("{name}.{}.json", self.role)), serde_json::to_vec(&signal).unwrap()).unwrap();
@@ -176,7 +177,7 @@ impl Lab {
         loop {
             let mut cloud = texts(&self.cloud());
             for (name, _) in list_instances(&self.root.join("instances")).unwrap_or_default() {
-                cloud.extend(texts(&self.root.join("instances").join(&name)).into_iter().map(|(path, text)| (format!("//{name}/{path}"), text)));
+                cloud.extend(texts(&self.root.join("instances").join(&name)).into_iter().map(|(path, text)| (format!("//{}/{path}", name.to_lowercase()), text)));
             }
             if cloud == signal.cloud {
                 self.say(format!("      {name}: cloud folder matches {} s after the signal", start.elapsed().as_secs()));
@@ -300,6 +301,9 @@ impl Lab {
             self.sync();
             let here = texts(&self.local);
             self.same("renames of only upper and lower case", &here, &case.local);
+            let spelled = |path: &str| fs::read_dir(self.local.join(path)).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+            let (config, saves) = (spelled("config"), spelled("saves"));
+            self.say(format!("      after renaming Mod.toml to mod.toml and World B to world b, the PC has {config:?} and {saves:?}"));
         }
 
         // 4. The same world and file changed on both, synced one after the other.
