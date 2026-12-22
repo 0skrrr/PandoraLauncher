@@ -8,7 +8,7 @@ use gpui::{prelude::*, *};
 use gpui_component::{ActiveTheme as _, Icon, WindowExt, button::Button, h_flex, menu::{DropdownMenu, PopupMenuItem}, notification::{Notification, NotificationType}, v_flex};
 
 use crate::{
-    component::{pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px}, pixel_button::PxButton},
+    component::{pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px}, pixel_button::{PixelButton, PxButton, PxButtonKind}},
     entity::DataEntities,
     icon::PandoraIcon,
     modals::{bedrock as dialogs, world::format_size},
@@ -260,8 +260,8 @@ impl BedrockPage {
         let is_default = &*used == BedrockSetup::DEFAULT;
         let can_change = !self.busy && !mac.busy && !mac.running;
         Button::new("bedrock-setups")
-            .font_family(display_font(cx)).font_weight(FontWeight::MEDIUM)
             .label(SharedString::from(t::bedrock::instance(&name).to_string())).icon(PandoraIcon::ChevronDown)
+            .pixel(PxButtonKind::Secondary)
             .dropdown_menu(move |menu, window, _| {
                 let item = |label: SharedString, on_click: fn(&mut BedrockPage, Arc<str>, &mut Window, &mut Context<BedrockPage>), value: &Arc<str>| {
                     let value = value.clone();
@@ -352,16 +352,17 @@ impl BedrockPage {
         let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
         let border = token_color("border", cx).unwrap_or(theme.border);
         let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
+        let radius = theme.radius;
         let art = match world.icon.clone() {
             Some(icon) => png_render_cache::render_with_transform(icon, png_render_cache::ImageTransformation::ResizeToWidth { width: 128 }, cx)
-                .w(px(64.0)).h(px(36.0)).object_fit(ObjectFit::Cover).into_any_element(),
+                .w(px(64.0)).h(px(36.0)).rounded(radius).object_fit(ObjectFit::Cover).into_any_element(),
             None => Icon::new(PandoraIcon::Globe).size(if is_pixel(cx) { px(24.0) } else { px(16.0) }).into_any_element(),
         };
         let played = DateTime::from_timestamp(world.played, 0).map(|date| date.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string()).unwrap_or_default();
         let opened = world.clone();
         h_flex().w_full().gap(token_px("space-3", 12.0, cx)).px(px(14.0)).py(px(10.0))
             .when(!is_last, |this| this.border_b(border_width).border_color(border))
-            .child(div().w(px(64.0)).h(px(36.0)).flex_none().flex().items_center().justify_center().overflow_hidden()
+            .child(div().w(px(64.0)).h(px(36.0)).flex_none().flex().items_center().justify_center().overflow_hidden().rounded(radius)
                 .bg(token_color("bg-active", cx).unwrap_or(cx.theme().muted)).text_color(muted).child(art))
             .child(v_flex().flex_1().min_w_0()
                 .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(SharedString::from(world.name.clone())))
@@ -444,8 +445,9 @@ impl BedrockPage {
         let border = token_color("border", cx).unwrap_or(theme.border);
         let art_bg = token_color("bg-active", cx).unwrap_or(theme.muted);
         let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
+        let radius = theme.radius;
         let art = match pack.icon.clone() {
-            Some(icon) => png_render_cache::render_with_transform(icon, png_render_cache::ImageTransformation::Resize { width: 32, height: 32 }, cx).size(px(32.0)).into_any_element(),
+            Some(icon) => png_render_cache::render_with_transform(icon, png_render_cache::ImageTransformation::Resize { width: 32, height: 32 }, cx).size(px(32.0)).rounded(radius).into_any_element(),
             None => Icon::new(PandoraIcon::Box).size(if is_pixel(cx) { px(24.0) } else { px(16.0) }).into_any_element(),
         };
         let kind = match pack.kind {
@@ -456,7 +458,7 @@ impl BedrockPage {
         let deleted = pack.clone();
         h_flex().w_full().gap(token_px("space-3", 12.0, cx)).px(px(14.0)).py(px(10.0))
             .when(!is_last, |this| this.border_b(border_width).border_color(border))
-            .child(div().size(px(32.0)).flex_none().flex().items_center().justify_center().bg(art_bg).text_color(muted).child(art))
+            .child(div().size(px(32.0)).flex_none().rounded(radius).flex().items_center().justify_center().bg(art_bg).text_color(muted).child(art))
             .child(v_flex().flex_1().min_w_0()
                 .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(SharedString::from(pack.name.clone())))
                 .child(div().truncate().text_sm().text_color(muted).child(format!("{kind} · {} · {}", pack.version, format_size(pack.size)))))
