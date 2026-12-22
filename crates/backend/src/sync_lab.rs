@@ -55,9 +55,16 @@ fn texts(root: &Path) -> Texts {
     }).collect()
 }
 
-/// Bigger files whose contents show who wrote them.
+/// Bigger files whose first line shows who wrote them. The rest is random, because OneDrive's
+/// checksum (QuickXorHash) is the same for many files that repeat a short text.
 fn blob(stamp: &str, size: usize) -> Vec<u8> {
-    stamp.bytes().chain(std::iter::once(b'\n')).cycle().take(size).collect()
+    use rand::{RngCore, SeedableRng};
+    let seed = stamp.bytes().fold(7u64, |seed, byte| seed.wrapping_mul(1_000_003).wrapping_add(u64::from(byte)));
+    let mut bytes = vec![0; size];
+    rand::rngs::StdRng::seed_from_u64(seed).fill_bytes(&mut bytes);
+    let line = format!("{stamp}\n");
+    bytes[..line.len()].copy_from_slice(line.as_bytes());
+    bytes
 }
 
 impl Lab {
