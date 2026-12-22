@@ -29,6 +29,12 @@ pub struct World {
 }
 
 impl World {
+    /// A world that isn't in an instance. `backups` is the folder for its backups.
+    pub fn at(path: PathBuf, backups: PathBuf) -> io::Result<Self> {
+        let folder = path.file_name().and_then(|name| name.to_str()).ok_or_else(|| io::Error::other("Not a world"))?.to_string();
+        Ok(Self { path, folder, backups })
+    }
+
     fn new(dot_minecraft: &Path, saves: &Path, world: &SafePath) -> io::Result<Self> {
         let folder = world.file_name().ok_or_else(|| io::Error::other("Not a world"))?.to_string();
         Ok(Self { path: world.to_path(saves), folder, backups: dot_minecraft.join("backups") })
@@ -48,7 +54,7 @@ impl World {
     }
 
     /// Newest first.
-    fn backups(&self) -> Vec<WorldBackup> {
+    pub fn backups(&self) -> Vec<WorldBackup> {
         let entries = std::fs::read_dir(&self.backups).into_iter().flatten().flatten();
         let mut backups: Vec<_> = entries.filter_map(|entry| {
             let filename = entry.file_name().into_string().ok()?;
@@ -60,7 +66,7 @@ impl World {
         backups.into_iter().map(|(_, backup)| backup).collect()
     }
 
-    fn backup_path(&self, filename: &str) -> io::Result<PathBuf> {
+    pub fn backup_path(&self, filename: &str) -> io::Result<PathBuf> {
         // This also makes sure that it's a name and not a path to somewhere else.
         let path = SafePath::new(filename).filter(|path| path.file_name() == Some(filename));
         match path {
@@ -76,7 +82,7 @@ impl World {
             return Err(io::Error::other("There is a backup from this second already"));
         }
         let unfinished = path.with_added_extension("unfinished");
-        let result = self.write_zip(&unfinished).and_then(|()| std::fs::rename(&unfinished, &path));
+        let result = self.write_zip(&unfinished, &format!("{}/", self.folder)).and_then(|()| std::fs::rename(&unfinished, &path));
         if result.is_err() {
             _ = std::fs::remove_file(&unfinished);
         }
@@ -96,7 +102,8 @@ impl World {
         }))
     }
 
-    fn write_zip(&self, path: &Path) -> io::Result<()> {
+    /// `folder` is where the files go in the zip file. It's empty, or ends with a `/`.
+    pub fn write_zip(&self, path: &Path, folder: &str) -> io::Result<()> {
         let mut zip = ZipWriter::new(BufWriter::new(File::create(path)?));
         // Files behind a link are part of the world too.
         for entry in WalkDir::new(&self.path).follow_links(true) {
@@ -110,21 +117,21 @@ impl World {
             // Chunks are compressed already, so trying harder is a waste of time.
             let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1))
                 .large_file(size >= u32::MAX as u64);
-            zip.start_file(format!("{}/{name}", self.folder), options)?;
+            zip.start_file(format!("{folder}{name}"), options)?;
             io::copy(&mut File::open(entry.path())?, &mut zip)?;
         }
         zip.finish()?.into_inner().map_err(|err| err.into_error())?.sync_all()
     }
 
-    /// The world that the backup replaces moves to Recently deleted.
-    fn restore(&self, backup: &str, directories: &LauncherDirectories, instance: &str) -> io::Result<()> {
+    /// The world that the backup replaces moves to Recently deleted. `owner` is shown there before its name.
+    pub fn restore(&self, backup: &str, directories: &LauncherDirectories, owner: &str) -> io::Result<()> {
         let backup = self.backup_path(backup)?;
         // Next to the world, so that it can be moved in place at once.
         let unfinished = self.path.with_file_name(format!(".restoring {}", self.folder));
         _ = std::fs::remove_dir_all(&unfinished);
         let result = unzip(&backup, &unfinished).and_then(|()| {
             let old = if self.path.exists() {
-                Some(recently_deleted::move_in_as(directories, &self.path, &format!("{instance} - {}", self.folder))?)
+                Some(recently_deleted::move_in_as(directories, &self.path, &format!("{owner} - {}", self.folder))?)
             } else {
                 None
             };

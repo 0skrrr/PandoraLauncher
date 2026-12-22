@@ -2075,14 +2075,14 @@ impl BackendState {
                 let directories = self.directories.clone();
                 tokio::task::spawn_blocking(move || channel.send(crate::bedrock::find(&directories)));
             },
-            MessageToBackend::FindBedrockUpdate { channel } => {
+            MessageToBackend::FindBedrockVersions { channel } => {
                 let directories = self.directories.clone();
-                tokio::task::spawn_blocking(move || channel.send(crate::bedrock_mac::find_update(&directories)));
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock_mac::find_versions(&directories)));
             },
             MessageToBackend::RunBedrockTask { task, modal_action, channel } => {
-                let (client, directories) = (self.http_client_provider.redirecting(), self.directories.clone());
+                let backend = self.clone();
                 tokio::spawn(async move {
-                    let result = crate::bedrock_mac::run(task, client, directories, modal_action.clone()).await;
+                    let result = crate::bedrock_sync::run(task, &backend, modal_action.clone()).await;
                     modal_action.set_finished();
                     _ = channel.send(result);
                 });
@@ -2097,6 +2097,26 @@ impl BackendState {
                     let installed = crate::bedrock_download::install(&backend, *file, &modal_action).await;
                     modal_action.set_finished();
                     _ = channel.send(installed);
+                });
+            },
+            MessageToBackend::ChangeBedrockWorld { path, change, channel } => {
+                let directories = self.directories.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::bedrock_worlds::change(&path, change, directories).await.map_err(|err| err.to_string()));
+                });
+            },
+            MessageToBackend::SetBedrockSyncFolder { folder, channel } => {
+                let (sync, cloud_folder) = (crate::bedrock_sync::BedrockSync::new(self), self.config.lock().get().cloud_folder.clone());
+                tokio::spawn(async move {
+                    sync.set_folder(folder, cloud_folder).await;
+                    _ = channel.send(());
+                });
+            },
+            MessageToBackend::SyncBedrock { channel } => {
+                let sync = crate::bedrock_sync::BedrockSync::new(self);
+                tokio::spawn(async move {
+                    sync.sync_now(true).await;
+                    _ = channel.send(());
                 });
             },
             MessageToBackend::DeleteBedrockPack { path, channel } => {

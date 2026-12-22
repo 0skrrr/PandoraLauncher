@@ -210,6 +210,7 @@ pub fn start(runtime: tokio::runtime::Runtime, launcher_dir: Arc<Path>, send: Fr
     });
     runtime.spawn(crate::cloud_sync::SyncContext::new(&state).startup());
     runtime.spawn(crate::instance_sync::InstanceSyncContext::new(&state).run_timer());
+    runtime.spawn(crate::bedrock_sync::BedrockSync::new(&state).run_timer());
     runtime.spawn_blocking({
         let directories = state.directories.clone();
         move || crate::recently_deleted::remove_expired(&directories)

@@ -412,9 +412,9 @@ pub enum MessageToBackend {
     LoadBedrock {
         channel: tokio::sync::oneshot::Sender<crate::bedrock::Bedrock>,
     },
-    /// Answers a version that's newer than the one on this Mac.
-    FindBedrockUpdate {
-        channel: tokio::sync::oneshot::Sender<Option<String>>,
+    /// Answers the versions that can be downloaded on a Mac.
+    FindBedrockVersions {
+        channel: tokio::sync::oneshot::Sender<crate::bedrock::BedrockVersions>,
     },
     /// Answers when the task is finished. For `Play` that's when the game is closed.
     RunBedrockTask {
@@ -432,6 +432,19 @@ pub enum MessageToBackend {
         file: Box<schema::curseforge::CurseforgeFile>,
         modal_action: ModalAction,
         channel: tokio::sync::oneshot::Sender<Result<crate::bedrock::BedrockInstalled, String>>,
+    },
+    ChangeBedrockWorld {
+        path: Arc<str>,
+        change: crate::bedrock::BedrockWorldChange,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Sets the folder that Bedrock's worlds and packs are synced with, and syncs.
+    SetBedrockSyncFolder {
+        folder: Option<PathBuf>,
+        channel: tokio::sync::oneshot::Sender<()>,
+    },
+    SyncBedrock {
+        channel: tokio::sync::oneshot::Sender<()>,
     },
     /// Moves a pack to Recently deleted.
     DeleteBedrockPack {

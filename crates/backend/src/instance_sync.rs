@@ -90,6 +90,11 @@ fn forget_other_folder(directories: &LauncherDirectories, cloud: &Path) -> io::R
     Ok(())
 }
 
+/// The sync folder, if one is set.
+pub fn sync_folder() -> Option<PathBuf> {
+    FOLDER.read().clone()
+}
+
 fn state_dir(directories: &LauncherDirectories) -> PathBuf {
     directories.root_launcher_dir.join("instance_sync")
 }

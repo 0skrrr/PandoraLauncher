@@ -5639,9 +5639,11 @@ en = "With the same account you can't be in one world or server twice. Add anoth
 [bedrock.title]
 en = "Bedrock Edition"
 [bedrock.description]
-en = "Play Minecraft for Windows, and manage its add-ons."
-[bedrock.windows]
-en = "Your add-ons for Minecraft for Windows. Turn them on in the game, in the settings of a world."
+en = "Play Minecraft for Windows, and manage its worlds and add-ons."
+[bedrock.is_open]
+en = "Minecraft is open"
+[bedrock.turn_on]
+en = "Turn them on in the game, in the settings of a world."
 [bedrock.none]
 en = "You have no add-ons yet. Find some on CurseForge, or add .mcpack and .mcaddon files that you already have."
 [bedrock.add]
@@ -5725,17 +5727,83 @@ en = "You're signed in. Now download Minecraft. Microsoft checks if your account
 [bedrock.download]
 en = "Download Minecraft"
 [bedrock.mac_ready]
-en = "Turn your add-ons on in the game, in the settings of a world. The first start takes a while."
+en = "The first start takes a while."
 [bedrock.version]
 en = "Minecraft ${version: &str}"
 [bedrock.version_and_account]
 en = "Minecraft ${version: &str}, signed in as ${account: &str}"
 [bedrock.update]
 en = "Update to ${version: &str}"
-[bedrock.old_version]
-en = "Older version ${version: &str}"
-[bedrock.delete_version]
-en = "Delete it"
+[bedrock.use_version]
+en = "Play this one"
+[bedrock.other_versions]
+en = "Other versions"
+[bedrock.versions_hint]
+en = "An older version can't open worlds that a newer one saved."
+[bedrock.download_version]
+en = "Download"
+[bedrock.delete]
+en = "Delete"
+[bedrock.instance]
+en = "Instance: ${name: &str}"
+[bedrock.new_instance]
+en = "New instance"
+[bedrock.copy_instance]
+en = "Copy this instance"
+[bedrock.copy_of]
+en = "${name: &str} copy"
+[bedrock.rename_instance]
+en = "Rename this instance"
+[bedrock.remove_instance]
+en = "Remove this instance"
+[bedrock.remove_title]
+en = "Remove ${name: &str}?"
+[bedrock.remove_text]
+en = "Its worlds and add-ons go with it. Blockintosh keeps them, and can bring the instance back in its own settings."
+[bedrock.played]
+en = "Played ${hours: usize} h ${minutes: usize} min from Pandora"
+[bedrock.worlds]
+en = "Worlds"
+[bedrock.no_backups]
+en = "None yet."
+[bedrock.no_worlds]
+en = "You have no worlds yet. Make one in the game, or add a .mcworld file."
+[bedrock.save]
+en = "Save"
+[bedrock.manage]
+en = "Manage"
+[bedrock.rename]
+en = "Rename"
+[bedrock.rename_world]
+en = "Rename the world"
+[bedrock.copy]
+en = "Copy"
+[bedrock.export]
+en = "Export"
+[bedrock.exported]
+en = "${name: &str} is exported. The file opens in Minecraft on every device."
+[bedrock.world_gone]
+en = "This world isn't here anymore."
+[bedrock.working]
+en = "One moment…"
+[bedrock.addons]
+en = "Add-ons"
+[bedrock.sync]
+en = "Sync between computers"
+[bedrock.sync_about]
+en = "Get the same worlds and add-ons on all your computers. Choose a folder in OneDrive or another cloud drive, and the same one on every computer."
+[bedrock.synced_with]
+en = "Synced with ${folder: &str}, before Minecraft starts and after it closes. A world that you played on two computers at once is kept twice."
+[bedrock.only_default_synced]
+en = "Only the Default instance is synced."
+[bedrock.choose_folder]
+en = "Choose a folder"
+[bedrock.other_folder]
+en = "Choose another folder"
+[bedrock.sync_now]
+en = "Sync now"
+[bedrock.sync_off]
+en = "Turn off"
 [bedrock.open_blockintosh]
 en = "More settings in Blockintosh"
 [bedrock.unavailable]

@@ -722,6 +722,7 @@ dependencies = [
  "notify 8.2.0",
  "notify-debouncer-full",
  "once_cell",
+ "open",
  "os_info",
  "parking_lot",
  "rand 0.8.8",

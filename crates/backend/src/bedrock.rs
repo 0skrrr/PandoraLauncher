@@ -4,29 +4,80 @@
 //! a zip file (`.mcpack`) with one pack, or one with several (`.mcaddon`). On a Mac, the same
 //! folders are inside the Windows that Blockintosh makes (see `bedrock_mac`).
 
-use std::{collections::BTreeSet, fs::File, io::{self, Cursor, Read, Seek}, path::{Path, PathBuf}};
+use std::{
+    collections::{BTreeMap, BTreeSet}, fs::File, io::{self, Cursor, Read, Seek}, path::{Path, PathBuf}, sync::atomic::Ordering,
+};
 
-use bridge::{bedrock::{Bedrock, BedrockGame, BedrockPack, BedrockPackKind}, safe_path::SafePath};
+use bridge::{bedrock::{Bedrock, BedrockGame, BedrockPack, BedrockPackKind, BedrockSetup}, safe_path::SafePath};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
-use crate::{directories::LauncherDirectories, recently_deleted};
+use crate::{bedrock_worlds, directories::LauncherDirectories, recently_deleted};
 
 const MANIFEST: &str = "manifest.json";
 /// Minecraft can't read files whose whole path is too long.
 const MAX_NAME: usize = 32;
 
-/// Looks for the game and its packs.
+/// What was chosen on the Bedrock page.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// The setup that's used on a Mac, if it isn't the first one.
+    pub setup: Option<String>,
+    /// The versions that setups start, if it isn't the newest one.
+    pub versions: BTreeMap<String, String>,
+    pub sync_folder: Option<PathBuf>,
+    pub seconds_played: u64,
+}
+
+impl Settings {
+    fn path(directories: &LauncherDirectories) -> PathBuf {
+        own_folder(directories).join("settings.json")
+    }
+
+    pub fn load(directories: &LauncherDirectories) -> Self {
+        crate::fs::read_json(&Self::path(directories)).unwrap_or_default()
+    }
+
+    pub fn change(directories: &LauncherDirectories, change: impl FnOnce(&mut Self)) -> io::Result<()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _guard = LOCK.lock();
+        let mut settings = Self::load(directories);
+        change(&mut settings);
+        std::fs::create_dir_all(own_folder(directories))?;
+        crate::fs::write_safe(&Self::path(directories), &serde_json::to_vec_pretty(&settings).map_err(io::Error::other)?)
+    }
+}
+
+/// The folder for what Pandora keeps about Bedrock Edition.
+pub fn own_folder(directories: &LauncherDirectories) -> PathBuf {
+    directories.root_launcher_dir.join("bedrock")
+}
+
+/// The folder with the backups of worlds.
+pub fn backups_folder(game: &BedrockGame, directories: &LauncherDirectories) -> PathBuf {
+    let setup = match game {
+        BedrockGame::Mac(mac) if !mac.setup.is_empty() => &*mac.setup,
+        _ => BedrockSetup::DEFAULT,
+    };
+    own_folder(directories).join("backups").join(setup)
+}
+
+/// Looks for the game, and what it has.
 pub fn find(directories: &LauncherDirectories) -> Bedrock {
     let game = find_game(directories);
+    let settings = Settings::load(directories);
     let packs = packs_folder(&game).map(list).unwrap_or_default();
-    Bedrock { game, packs }
+    let worlds = packs_folder(&game).map(|packs| bedrock_worlds::list(packs, &backups_folder(&game, directories))).unwrap_or_default();
+    Bedrock { game, packs, worlds, sync_folder: settings.sync_folder, seconds_played: settings.seconds_played }
 }
 
 /// The folder that the packs are in.
 pub fn packs_folder(game: &BedrockGame) -> Option<&Path> {
     match game {
-        BedrockGame::Windows { folder } => Some(folder),
+        BedrockGame::Windows { folder, .. } => Some(folder),
         BedrockGame::Mac(mac) => mac.packs.as_deref(),
         BedrockGame::Missing | BedrockGame::Unavailable => None,
     }
@@ -45,7 +96,22 @@ pub fn find_game(directories: &LauncherDirectories) -> BedrockGame {
         folder("APPDATA", r"Minecraft Bedrock\Users\Shared\games\com.mojang"),
         folder("LOCALAPPDATA", r"Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang"),
     ];
-    folders.into_iter().flatten().find(|folder| folder.is_dir()).map_or(BedrockGame::Missing, |folder| BedrockGame::Windows { folder })
+    folders.into_iter().flatten().find(|folder| folder.is_dir()).map_or(BedrockGame::Missing, |folder| {
+        BedrockGame::Windows { folder, running: crate::bedrock_sync::PLAYING.load(Ordering::SeqCst) || is_open_on_windows() }
+    })
+}
+
+pub fn is_open_on_windows() -> bool {
+    const PROGRAM: &str = "Minecraft.Windows.exe";
+    let mut command = std::process::Command::new("tasklist");
+    command.args(["/NH", "/FO", "CSV", "/FI", &format!("IMAGENAME eq {PROGRAM}")]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.output().is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains(PROGRAM))
 }
 
 fn list(folder: &Path) -> Vec<BedrockPack> {
@@ -228,6 +294,24 @@ fn install(game: &Path, pack: &Unpacked, directories: &LauncherDirectories) -> i
     let name = if name.trim().is_empty() { "Pack" } else { name.trim().trim_end_matches('.') };
     let to = folder.join(&*crate::fs::unique_name(&folder, name, true));
     crate::fs::rename_with_fallback_across_devices(&pack.folder, &to)
+}
+
+/// Moves all but the newest of the packs with the same id to Recently deleted. Every computer picks the same one.
+pub fn remove_doubles(game: &Path, directories: &LauncherDirectories) -> io::Result<()> {
+    for kind in BedrockPackKind::ALL {
+        let mut packs: Vec<_> = std::fs::read_dir(game.join(kind.folder())).into_iter().flatten().flatten().filter_map(|entry| {
+            let manifest = Manifest::parse(&std::fs::read(entry.path().join(MANIFEST)).ok()?)?;
+            let version: Vec<u32> = manifest.version.split('.').map(|part| part.parse().unwrap_or(0)).collect();
+            Some((manifest.uuid, std::cmp::Reverse(version), entry.path()))
+        }).collect();
+        packs.sort();
+        for [first, second] in packs.array_windows() {
+            if first.0 == second.0 {
+                recently_deleted::move_in(directories, &second.2)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Moves a pack to Recently deleted.
