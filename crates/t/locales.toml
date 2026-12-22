@@ -5351,6 +5351,10 @@ en = "Keep"
 en = "Remove"
 [mod_groups.all]
 en = "All"
+[mod_groups.by_group]
+en = "By group"
+[mod_groups.no_group]
+en = "No group"
 [mod_groups.add_to_group]
 en = "Add ${count: usize} to group"
 [mod_groups.new_group]

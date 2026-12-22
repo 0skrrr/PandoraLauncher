@@ -12,11 +12,11 @@ use gpui_component::{
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
-use schema::{content::ContentSource, loader::Loader, text_component::FlatTextComponent};
+use schema::{content::ContentSource, loader::Loader, mod_groups::ModGroup, text_component::FlatTextComponent};
 use strum::IntoEnumIterator;
 use ustr::Ustr;
 
-use crate::{component::error_alert::ErrorAlert, entity::DataEntities, icon::PandoraIcon, interface_config::{InstanceContentSortKey, InterfaceConfig}, png_render_cache};
+use crate::{component::{error_alert::ErrorAlert, pixel::display_font}, entity::DataEntities, icon::PandoraIcon, interface_config::{InstanceContentSortKey, InterfaceConfig}, png_render_cache};
 
 #[derive(Clone)]
 struct ContentEntryChild {
@@ -66,6 +66,15 @@ enum SummaryOrChild {
     Child(ContentEntryChild),
 }
 
+/// The mods of one group, under its name.
+struct Section {
+    /// An index in the groups, or their number for the mods without a group.
+    group: usize,
+    mods: usize,
+    /// The mods, and the files of modpacks that a search found.
+    rows: usize,
+}
+
 pub struct ContentListDelegate {
     id: InstanceID,
     for_loader: Loader,
@@ -86,7 +95,13 @@ pub struct ContentListDelegate {
     selected_range: FxHashSet<u64>,
     last_clicked_non_range: Option<u64>,
     /// Only shows these mods, if set.
-    pub only: Option<std::collections::BTreeSet<String>>,
+    only: Option<std::collections::BTreeSet<String>>,
+    /// Shows the mods under the names of these groups, if there are any.
+    groups: Vec<ModGroup>,
+    /// For each of `content`, its group as in [`Section::group`].
+    content_groups: Vec<usize>,
+    /// The groups that have something to show. Empty when not showing mods by group.
+    sections: Vec<Section>,
 }
 
 impl ContentListDelegate {
@@ -119,7 +134,19 @@ impl ContentListDelegate {
             selected_range: FxHashSet::default(),
             last_clicked_non_range: None,
             only: None,
+            groups: Vec::new(),
+            content_groups: Vec::new(),
+            sections: Vec::new(),
         }
+    }
+
+    /// Shows only the mods in `only`, if set, under the names of `groups`, if there are any.
+    /// Takes effect with the next [`Self::set_content`].
+    pub fn show_groups(&mut self, only: Option<std::collections::BTreeSet<String>>, groups: Vec<ModGroup>) {
+        self.only = only;
+        self.groups = groups;
+        // This is an index, and the order changes.
+        self.expanded.store(0, Ordering::Relaxed);
     }
 
     pub fn set_sort_options(&mut self, sort_key: InstanceContentSortKey, enabled_first: bool) {
@@ -551,6 +578,7 @@ impl ContentListDelegate {
         let last_mods_len = self.content.len();
 
         struct Item {
+            group: usize,
             modification: InstanceContentSummary,
             children: Vec<ContentEntryChild>,
         }
@@ -558,9 +586,11 @@ impl ContentListDelegate {
         let mut items = Vec::with_capacity(new_content.len());
 
         for modification in new_content.iter() {
-            if self.only.as_ref().is_some_and(|only| !only.contains(&crate::pages::instance::content_subpage::groups::key(modification))) {
+            let key = crate::pages::instance::content_subpage::groups::key(modification);
+            if self.only.as_ref().is_some_and(|only| !only.contains(&key)) {
                 continue;
             }
+            let group = self.groups.iter().position(|group| group.mods.contains(&key)).unwrap_or(self.groups.len());
 
             let mut inner_children = Vec::new();
 
@@ -649,6 +679,7 @@ impl ContentListDelegate {
             }
 
             items.push(Item {
+                group,
                 modification: modification.clone(),
                 children: inner_children,
             });
@@ -658,7 +689,7 @@ impl ContentListDelegate {
         let sort_key = self.sort_key;
 
         items.sort_by(|a, b| {
-            let ordering = a.children.len().cmp(&b.children.len()).reverse();
+            let ordering = a.group.cmp(&b.group).then(a.children.len().cmp(&b.children.len()).reverse());
             if ordering != std::cmp::Ordering::Equal {
                 return ordering;
             }
@@ -712,6 +743,7 @@ impl ContentListDelegate {
             });
         }
 
+        self.content_groups = items.iter().map(|i| i.group).collect();
         let mods: Vec<_> = items.iter().map(|i| i.modification.clone()).collect();
         let children: Vec<_> = items.into_iter().map(|i| i.children).collect();
 
@@ -741,6 +773,7 @@ impl ContentListDelegate {
         if query.is_empty() {
             self.last_query = SharedString::new_static("");
             self.searched = None;
+            self.sections = self.make_sections(self.content_groups.iter().map(|group| (*group, 1)));
             return;
         }
 
@@ -749,9 +782,11 @@ impl ContentListDelegate {
         let query = query.to_lowercase();
 
         let mut searched = Vec::new();
+        let mut found = Vec::new();
 
-        for (m, children) in self.content.iter().zip(self.children.iter()) {
+        for ((m, children), group) in self.content.iter().zip(self.children.iter()).zip(self.content_groups.iter()) {
             let mut parent_added = false;
+            let before = searched.len();
 
             if m.lowercase_search_keys.iter().any(|f| f.contains(&query)) {
                 parent_added = true;
@@ -768,9 +803,44 @@ impl ContentListDelegate {
                     searched.push(SummaryOrChild::Child(child.clone()));
                 }
             }
+
+            if searched.len() > before {
+                found.push((*group, searched.len() - before));
+            }
         }
 
+        self.sections = self.make_sections(found.into_iter());
         self.searched = Some(searched);
+    }
+
+    /// Makes the sections from the group and the number of rows of each mod, in the order they're shown.
+    fn make_sections(&self, mods: impl Iterator<Item = (usize, usize)>) -> Vec<Section> {
+        let mut sections: Vec<Section> = Vec::new();
+        if self.groups.is_empty() {
+            return sections;
+        }
+        for (group, rows) in mods {
+            match sections.last_mut() {
+                Some(section) if section.group == group => {
+                    section.mods += 1;
+                    section.rows += rows;
+                },
+                _ => sections.push(Section { group, mods: 1, rows }),
+            }
+        }
+        sections
+    }
+
+    /// The number of rows in a section, with the files of the modpack that is expanded.
+    fn section_rows(&self, section: usize) -> usize {
+        let Some(rows) = self.sections.get(section).map(|section| section.rows) else {
+            return 0;
+        };
+        let expanded = self.expanded.load(Ordering::Relaxed);
+        if self.searched.is_some() || expanded == 0 || self.content_groups[expanded - 1] != self.sections[section].group {
+            return rows;
+        }
+        rows + self.children[expanded - 1].len()
     }
 
     fn is_selected(&self, element_id: u64) -> bool {
@@ -808,7 +878,24 @@ impl ContentListDelegate {
 impl ListDelegate for ContentListDelegate {
     type Item = ListItem;
 
-    fn items_count(&self, _section: usize, _cx: &App) -> usize {
+    fn sections_count(&self, _cx: &App) -> usize {
+        self.sections.len().max(1)
+    }
+
+    fn render_section_header(&mut self, section: usize, _window: &mut Window, cx: &mut Context<ListState<Self>>) -> Option<impl IntoElement> {
+        let section = self.sections.get(section)?;
+        let name = self.groups.get(section.group).map_or(t::mod_groups::no_group().into(), |group| SharedString::from(group.name.clone()));
+        Some(h_flex().h(px(36.0)).px_2().pt_2().gap_2()
+            .font_family(display_font(cx)).font_weight(FontWeight::MEDIUM)
+            .child(name)
+            .child(div().text_color(cx.theme().muted_foreground).child(section.mods.to_string())))
+    }
+
+    fn items_count(&self, section: usize, _cx: &App) -> usize {
+        if !self.sections.is_empty() {
+            return self.section_rows(section);
+        }
+
         if let Some(searched) = &self.searched {
             return searched.len();
         }
@@ -839,7 +926,7 @@ impl ListDelegate for ContentListDelegate {
     }
 
     fn render_item(&mut self, ix: IndexPath, _window: &mut Window, cx: &mut Context<ListState<Self>>) -> Option<Self::Item> {
-        let mut index = ix.row;
+        let mut index = ix.row + (0..ix.section).map(|section| self.section_rows(section)).sum::<usize>();
 
         if let Some(searched) = &self.searched {
             let item = searched.get(index)?;
