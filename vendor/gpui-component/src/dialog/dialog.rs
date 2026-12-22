@@ -485,6 +485,12 @@ impl RenderOnce for Dialog {
 
         let layer_ix = self.layer_ix;
         let selection_scope = self.selection_scope;
+
+        // Closing goes through the focused element, so take the focus back when that element is gone.
+        if layer_ix + 1 == Root::read(window, cx).active_dialogs.len() && window.focused(cx).is_none() {
+            self.focus_handle.focus(window, cx);
+        }
+
         let on_close = self.button_props.on_close.clone();
         let on_ok = self.button_props.on_ok.clone();
         let on_cancel = self.button_props.on_cancel.clone();

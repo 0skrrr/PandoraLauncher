@@ -22,10 +22,23 @@ index 5842e069..5924977f 100644
  [dependencies.gpui_macros]
  version = "0.1.0"
 diff --git a/vendor/gpui-component/src/dialog/dialog.rs b/vendor/gpui-component/src/dialog/dialog.rs
-index ada5e8de..9bbfa3c6 100644
+index ada5e8de..6d3af93a 100644
 --- a/vendor/gpui-component/src/dialog/dialog.rs
 +++ b/vendor/gpui-component/src/dialog/dialog.rs
-@@ -678,7 +678,8 @@ impl RenderOnce for Dialog {
+@@ -485,6 +485,12 @@ impl RenderOnce for Dialog {
+ 
+         let layer_ix = self.layer_ix;
+         let selection_scope = self.selection_scope;
++
++        // Closing goes through the focused element, so take the focus back when that element is gone.
++        if layer_ix + 1 == Root::read(window, cx).active_dialogs.len() && window.focused(cx).is_none() {
++            self.focus_handle.focus(window, cx);
++        }
++
+         let on_close = self.button_props.on_close.clone();
+         let on_ok = self.button_props.on_ok.clone();
+         let on_cancel = self.button_props.on_cancel.clone();
+@@ -678,7 +684,8 @@ impl RenderOnce for Dialog {
                                                      inset: false,
                                                  },
                                              ];

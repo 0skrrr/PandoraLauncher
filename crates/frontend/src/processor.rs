@@ -133,6 +133,9 @@ impl Processor {
                     crate::modals::crash::open(id, report, processor.data.clone(), window, cx);
                 });
             },
+            MessageToFrontend::ModSearchUpdated { id, status } => {
+                crate::modals::find_broken_mod::set_status(id, status, cx);
+            },
             MessageToFrontend::InstancePlaytimeUpdated { id, playtime } => {
                 InstanceEntries::set_playtime(&self.data.instances, id, playtime, cx);
             },

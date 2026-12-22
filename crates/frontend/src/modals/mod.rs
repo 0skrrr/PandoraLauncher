@@ -6,6 +6,7 @@ pub mod curseforge_install;
 pub mod delete_instance;
 pub mod duplicate_instance;
 pub mod export_instance;
+pub mod find_broken_mod;
 pub mod generic;
 pub mod manual_curseforge_downloads;
 pub mod modrinth_install;

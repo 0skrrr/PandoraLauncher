@@ -5290,3 +5290,38 @@ en = "Open crash report"
 en = "Open log"
 [crash.play_again]
 en = "Play again"
+
+[mod_search.title]
+en = "Find the broken mod"
+[mod_search.intro]
+en = "Pandora turns off half of your mods, you play and say if the problem is still there, and it repeats that until one mod is left."
+[mod_search.intro_restore]
+en = "Mods that need each other stay together. When it's done, or when you stop, your mods are turned back on."
+[mod_search.start]
+en = "Start"
+[mod_search.attempt]
+en = "Try ${attempt: usize} of about ${attempts: usize}. ${on: usize} of ${total: usize} mods are on."
+[mod_search.question]
+en = "Play, and check if the problem is still there. Then close the game."
+[mod_search.crashed]
+en = "The game crashed. If that's the problem you're looking for, it's still there."
+[mod_search.still_broken]
+en = "Still broken"
+[mod_search.works]
+en = "It works now"
+[mod_search.stop]
+en = "Stop looking"
+[mod_search.found]
+en = "It's ${name: &str}."
+[mod_search.found_together]
+en = "These mods don't work together: ${names: &str}"
+[mod_search.turned_off]
+en = "Turned off: ${names: &str}. All other mods are back on."
+[mod_search.not_mods]
+en = "The problem is there without any mods too, so it isn't one of them. All mods are back on. Look at resource packs, settings or the world instead."
+[mod_search.done]
+en = "Done"
+[mod_search.notice]
+en = "Looking for the broken mod: ${on: usize} of ${total: usize} mods are on."
+[mod_search.continue_]
+en = "Continue"

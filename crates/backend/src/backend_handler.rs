@@ -1986,6 +1986,9 @@ impl BackendState {
                     }
                 });
             },
+            MessageToBackend::StartModSearch { id } => crate::mod_search::start(self, id),
+            MessageToBackend::AnswerModSearch { id, still_broken } => crate::mod_search::answer(self, id, still_broken),
+            MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
             MessageToBackend::RestoreDeletedInstance { entry } => {
                 crate::recently_deleted::restore_instance(self, &entry);
             }

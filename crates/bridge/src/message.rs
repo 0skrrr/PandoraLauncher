@@ -347,6 +347,10 @@ pub enum MessageToBackend {
     /// Sets the folder instances are synced with other computers through, and syncs with it.
     SetInstanceSyncFolder(std::path::PathBuf),
     SyncInstances,
+    /// Starts looking for the mod that breaks an instance.
+    StartModSearch { id: InstanceID },
+    AnswerModSearch { id: InstanceID, still_broken: bool },
+    StopModSearch { id: InstanceID },
     /// Moves an entry of the Recently deleted folder back into the instances folder.
     RestoreDeletedInstance {
         entry: Arc<str>,
@@ -383,6 +387,10 @@ pub enum MessageToFrontend {
     InstanceCrashed {
         id: InstanceID,
         report: crate::crash::CrashReport,
+    },
+    ModSearchUpdated {
+        id: InstanceID,
+        status: Option<crate::mod_search::ModSearchStatus>,
     },
     InstancePlaytimeUpdated {
         id: InstanceID,

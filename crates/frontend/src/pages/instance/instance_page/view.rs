@@ -119,6 +119,7 @@ impl InstancePage {
                         .pt(token_px("space-5", 24.0, cx))
                         .gap(token_px("space-4", 16.0, cx))
                         .child(header)
+                        .children(crate::modals::find_broken_mod::notice(&entry, &self.data, cx))
                         .child(tabs)
                         .when_some(views, |this, views| this.child(h_flex().pb_1().child(views))),
                 )
@@ -203,6 +204,9 @@ impl InstancePage {
                 let dot_minecraft = dot_minecraft.clone();
                 let menu = menu.item(PopupMenuItem::new(t::instance::open_folder()).on_click(move |_, window, cx| {
                     crate::open_folder(&dot_minecraft, window, cx);
+                })).item(PopupMenuItem::new(t::mod_search::title()).on_click({
+                    let data = data.clone();
+                    move |_, window, cx| crate::modals::find_broken_mod::open(id, data.clone(), window, cx)
                 }));
                 if running {
                     let (name, data) = (name.clone(), data.clone());

@@ -443,6 +443,7 @@ impl BackendState {
                 }),
             };
             self.send.send(message);
+            crate::mod_search::send_unfinished(self, instance);
 
             instance.id
         };

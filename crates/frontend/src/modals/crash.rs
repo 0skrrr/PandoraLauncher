@@ -182,6 +182,9 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
     let Some(entry) = data.instances.read(cx).entries.get(&id).cloned() else {
         return;
     };
+    if crate::modals::find_broken_mod::game_crashed(id, &data, window, cx) {
+        return;
+    }
     let title: SharedString = t::crash::title(&entry.read(cx).name).into();
 
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -214,6 +217,14 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
                 .children(causes)
                 .when_some(report.description.clone(), |this, description| {
                     this.child(div().text_sm().text_color(muted).child(SharedString::from(description)))
+                })
+                // Turning off half of the mods at a time finds what the log doesn't tell.
+                .when(matches!(report.causes.first(), None | Some(CrashCause::ModInvolved(_))), |this| {
+                    let data = data.clone();
+                    this.child(h_flex().child(PxButton::new("crash-find-mod").label(t::mod_search::title()).on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        crate::modals::find_broken_mod::open(id, data.clone(), window, cx);
+                    })))
                 })
                 .child(h_flex().w_full().gap_2().justify_end()
                     .when_some(report.file.clone(), |this, file| this.child(open_report(file)))
