@@ -1,4 +1,4 @@
-use image::{GenericImageView, ImageFormat, Pixel, RgbaImage};
+use image::{GenericImage, GenericImageView, ImageFormat, Pixel, RgbaImage};
 use schema::minecraft_profile::SkinVariant;
 
 #[derive(Clone, Copy, Debug)]
@@ -871,7 +871,7 @@ pub fn render_skin_3d(
     y_offset: f64,
     zoom: f64,
 ) -> Option<RgbaImage> {
-    let skin = image::load_from_memory_with_format(skin_png_bytes, ImageFormat::Png).ok()?;
+    let mut skin = image::load_from_memory_with_format(skin_png_bytes, ImageFormat::Png).ok()?;
     let cape = cape_png_bytes.map(|cape| image::load_from_memory_with_format(cape, ImageFormat::Png).ok()).flatten();
 
     let is_legacy = skin.height() == 32;
@@ -880,6 +880,12 @@ pub fn render_skin_3d(
     }
     if skin.height() != 64 && !is_legacy {
         return None;
+    }
+    // Old skins without transparency have a solid colour where the hat is. Minecraft leaves that hat out too.
+    if is_legacy && (32..64).all(|x| (0..32).all(|y| skin.get_pixel(x, y)[3] >= 128)) {
+        for (x, y) in (32..64).flat_map(|x| (0..16).map(move |y| (x, y))) {
+            skin.put_pixel(x, y, image::Rgba([0; 4]));
+        }
     }
     let is_slim = match variant {
         SkinVariant::Classic => false,

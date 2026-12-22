@@ -587,7 +587,9 @@ impl BackendState {
             }
             let mut played = Duration::ZERO;
             if killed {
-                played = Duration::from_secs(instance.playtime().current_session_secs);
+                // The stop button ends the session before the game is closed, so this goes by when it started.
+                let started = instance.playtime().last_played_unix_ms.and_then(|started| SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(started as u64)));
+                played = started.and_then(|started| started.elapsed().ok()).unwrap_or_default();
                 instance.update_session();
                 self.send.send(instance.create_modify_message());
             } else if let Some(launch_keepalive) = &instance.launch_keepalive && !launch_keepalive.is_alive() {

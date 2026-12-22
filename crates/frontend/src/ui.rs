@@ -39,7 +39,6 @@ pub const MAX_SIDEBAR_WIDTH: f32 = 225.0;
 #[derive(Default, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Hash, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum PageType {
-    #[default]
     Quickplay,
     Instances,
     Skins,
@@ -56,6 +55,7 @@ pub enum PageType {
     SkinsMet,
     Bedrock,
     BedrockBrowse,
+    #[default]
     Home,
     ModrinthProject {
         project_id: SharedString,

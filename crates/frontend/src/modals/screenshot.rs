@@ -144,8 +144,9 @@ impl Render for ScreenshotViewer {
             .child(PxButton::new("next-screenshot").icon(PandoraIcon::ChevronRight).disabled(self.index + 1 == self.screenshots.len())
                 .on_click(cx.listener(|view, _, window, cx| view.step(true, window, cx))))
             .child(div().flex_1().min_w_0().truncate().text_color(theme.muted_foreground).child(shot.date()))
-            .child(PxButton::new("copy-screenshot").icon(PandoraIcon::Copy).label(t::screenshots::copy())
-                .on_click(cx.listener(|view, _, window, cx| view.copy(window, cx))))
+            // GPUI can't put pictures on the clipboard on Linux.
+            .when(!cfg!(target_os = "linux"), |this| this.child(PxButton::new("copy-screenshot").icon(PandoraIcon::Copy).label(t::screenshots::copy())
+                .on_click(cx.listener(|view, _, window, cx| view.copy(window, cx)))))
             .child(PxButton::new("reveal-screenshot").icon(PandoraIcon::Folder).label(t::screenshots::reveal())
                 .on_click(move |_, _, cx| cx.reveal_path(&path)))
             .child(PxButton::new("delete-screenshot").ghost().icon(PandoraIcon::Trash2)
