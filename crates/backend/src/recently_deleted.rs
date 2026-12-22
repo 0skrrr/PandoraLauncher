@@ -2,12 +2,12 @@
 //! after [`KEEP_DAYS`] days. Restoring moves an instance back into the instances folder,
 //! where the folder watcher picks it up like any new instance.
 
-use std::{io, path::{Path, PathBuf}};
+use std::{io, path::{Path, PathBuf}, sync::Arc};
 
-use bridge::recently_deleted::{DATE_FORMAT, FOLDER, KEEP_DAYS, split_entry_name};
+use bridge::{instance::InstanceID, recently_deleted::{DATE_FORMAT, FOLDER, KEEP_DAYS, split_entry_name}};
 use chrono::{Local, NaiveDateTime, TimeDelta};
 
-use crate::directories::LauncherDirectories;
+use crate::{BackendState, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, instance_sync::InstanceSyncContext, mod_search::is_in_use};
 
 pub fn folder(directories: &LauncherDirectories) -> PathBuf {
     directories.root_launcher_dir.join(FOLDER)
@@ -25,6 +25,24 @@ pub fn move_in_as(directories: &LauncherDirectories, path: &Path, name: &str) ->
     let dest = new_entry(directories, name)?;
     crate::fs::rename_with_fallback_across_devices(path, &dest)?;
     Ok(dest)
+}
+
+/// Deletes an instance for the frontend.
+pub async fn delete_instance(backend: Arc<BackendState>, id: InstanceID) {
+    // A sync would make the folder again.
+    let _guard = SYNC_LOCK.lock().await;
+    let mut instance_state = backend.instance_state.write();
+    let Some(instance) = instance_state.instances.get_mut(id) else {
+        return;
+    };
+    if is_in_use(instance) {
+        backend.send.send_error("Close the game before you delete the instance");
+        return;
+    }
+    match move_in(&backend.directories, &instance.root_path) {
+        Ok(_) => InstanceSyncContext::new(&backend).deleted_or_renamed(&instance.root_path),
+        Err(err) => backend.send.send_error(format!("Unable to delete instance folder: {err}")),
+    }
 }
 
 /// Copies a file into Recently deleted, before it's changed.
@@ -67,6 +85,16 @@ impl<'a> FileBatch<'a> {
         if !path.exists() {
             return Ok(());
         }
+        let dest = self.dest(path.strip_prefix(self.root).map_err(io::Error::other)?)?;
+        crate::fs::rename_with_fallback_across_devices(path, &dest)
+    }
+
+    /// Keeps a copy of `file`, which isn't in the folder but belongs at `relative` in it.
+    pub fn copy_in(&self, file: &Path, relative: &str) -> io::Result<()> {
+        std::fs::copy(file, self.dest(Path::new(relative))?).map(|_| ())
+    }
+
+    fn dest(&self, relative: &Path) -> io::Result<PathBuf> {
         let entry = match self.entry.get() {
             Some(entry) => entry,
             None => {
@@ -74,11 +102,11 @@ impl<'a> FileBatch<'a> {
                 self.entry.get_or_init(|| entry)
             },
         };
-        let dest = entry.join(path.strip_prefix(self.root).map_err(io::Error::other)?);
+        let dest = entry.join(relative);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        crate::fs::rename_with_fallback_across_devices(path, &dest)
+        Ok(dest)
     }
 }
 
