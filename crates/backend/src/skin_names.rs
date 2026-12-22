@@ -55,7 +55,10 @@ pub async fn find(client: reqwest::Client, directories: Arc<LauncherDirectories>
     let mut found = 0;
     for names in names.chunks(AT_ONCE) {
         let mut wearing = Vec::new();
-        for player in players(&client, names).await? {
+        let players = players(&client, names).await?;
+        // Also if none of them are players, or it would ask for the next names right away.
+        tokio::time::sleep(PAUSE).await;
+        for player in players {
             wearing.extend(skin_files(&client, &player.id).await?.into_iter().flatten()
                 .filter(|file| skins.contains(file)).map(|file| (file, player.name.clone())));
             tokio::time::sleep(PAUSE).await;
@@ -154,7 +157,10 @@ fn name_in_line(line: &str) -> Option<String> {
     static DID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\W*([A-Za-z0-9_]{3,16})\s+(?:joined|left|was|fell|drowned|died|burned|blew|has|whispers)\b").unwrap());
     static SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^:>»➜→]{0,60}?\b([A-Za-z0-9_]{3,16})[^\w:>»➜→]*[:>»➜→]").unwrap());
     if let Some((_, user)) = line.split_once("Setting user: ") {
-        return Some(user.trim().to_owned()).filter(|user| (3..=16).contains(&user.len()));
+        return Some(user.trim().to_owned()).filter(|user| {
+            // One name that Mojang doesn't allow makes it refuse the others too.
+            (3..=16).contains(&user.len()) && user.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        });
     }
     let (_, chat) = line.split_once("[CHAT] ")?;
     let chat = AROUND.replace_all(chat, "");
@@ -185,6 +191,7 @@ mod tests {
             assert_eq!(name(line).as_deref(), Some("Alex_1"), "{line}");
         }
         assert_eq!(name("Loaded: 5 mods"), None);
+        assert_eq!(name("Setting user: Not-A-Player"), None);
         assert_eq!(name("[CHAT] Welcome to the server"), None);
     }
 
