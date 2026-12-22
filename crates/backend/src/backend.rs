@@ -508,6 +508,7 @@ impl BackendState {
         self.meta.expire();
         self.mod_metadata_manager.write_changes();
         self.check_child_processes();
+        crate::discord_activity::tick(self);
     }
 
     fn check_child_processes(&self) {

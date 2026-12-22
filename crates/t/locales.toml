@@ -5669,3 +5669,8 @@ en = "Delete ${size: &str}"
 en = "Deleting"
 [unused_files.deleted]
 en = "Freed ${size: &str}"
+
+[settings.general.privacy.discord_activity]
+en = "Show what you play on Discord"
+[settings.general.privacy.discord_activity_desc]
+en = "Friends see the Minecraft version, the mod loader and for how long. Not the server or the instance's name"

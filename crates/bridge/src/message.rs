@@ -113,6 +113,9 @@ pub enum MessageToBackend {
         id: InstanceID,
         disable_file_syncing: bool,
     },
+    SetDiscordActivity {
+        on: bool,
+    },
     /// Looks for files that Pandora downloaded and that no instance uses.
     FindUnusedFiles {
         channel: tokio::sync::oneshot::Sender<crate::unused_files::UnusedFiles>,

@@ -161,6 +161,7 @@ impl BackendState {
                 }
                 self.apply_syncing_to_instance(id);
             },
+            MessageToBackend::SetDiscordActivity { on } => self.config.lock().modify(|config| config.discord_activity = on),
             MessageToBackend::FindUnusedFiles { channel } => {
                 let backend = self.clone();
                 tokio::task::spawn(async move { channel.send(crate::unused_files::find(&backend).await) });

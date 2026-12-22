@@ -13,6 +13,7 @@ mod cloud_sync;
 mod crash_helper;
 mod curseforge_manual_download;
 mod directories;
+mod discord_activity;
 mod duplicate;
 mod export;
 mod fs;

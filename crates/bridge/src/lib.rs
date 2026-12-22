@@ -1,6 +1,7 @@
 pub mod account;
 pub mod bedrock;
 pub mod crash;
+pub mod discord;
 pub mod game_output;
 pub mod folder_import;
 pub mod handle;

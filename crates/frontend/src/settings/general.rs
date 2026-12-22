@@ -1,10 +1,11 @@
 use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
+use bridge::message::MessageToBackend;
 use gpui::*;
 use gpui_component::select::{Select, SelectEvent};
 
-use crate::{component::named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem, SearchableNamedDropdown}, interface_config::{InterfaceConfig, LiveGameOutputDisplay}, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
+use crate::{component::pixel_toggle::PxToggle, component::named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem, SearchableNamedDropdown}, interface_config::{InterfaceConfig, LiveGameOutputDisplay}, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
 
 pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
     SettingPage {
@@ -62,12 +63,28 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         ..Default::default()
                     },
                     // todo: Only hide when OBS is open
-                ].into(),
+                ].into_iter().chain(discord_activity()).collect(),
                 searched_items: None
             }
         ].into(),
         searched_groups: None
     }
+}
+
+/// Off until the user turns it on, and only in builds that have an application on Discord.
+fn discord_activity() -> Option<SettingItem> {
+    bridge::discord::APP_ID?;
+    Some(SettingItem {
+        title: t::settings::general::privacy::discord_activity,
+        description: t::settings::general::privacy::discord_activity_desc,
+        widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
+            PxToggle::new("discord-activity").checked(backend.discord_activity).on_click(cx.listener(|root, on, _, cx| {
+                root.backend_handle.send(MessageToBackend::SetDiscordActivity { on: *on });
+                root.update_backend_configuration(cx);
+            })).into_any_element()
+        })),
+        ..Default::default()
+    })
 }
 
 fn create_language_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWidget {
