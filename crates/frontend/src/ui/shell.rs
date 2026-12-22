@@ -139,7 +139,7 @@ impl LauncherUI {
                         .size(size_px).min_w(size_px).min_h(size_px).into_any_element()
                 } else {
                     let icon_path = instance.configuration.instance_fallback_icon.map(|s| s.as_str()).unwrap_or("icons/box.svg");
-                    Icon::default().path(icon_path).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                    Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
                 };
                 let running = matches!(instance.status, InstanceStatus::Running | InstanceStatus::Launching);
                 let dot = running.then(|| {

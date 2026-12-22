@@ -167,7 +167,7 @@ impl InstancePage {
                 .bg(token_color("bg-active", cx).unwrap_or(theme.muted))
                 .text_color(token_color("text-muted", cx).unwrap_or(theme.muted_foreground))
                 .when(!is_pixel(cx), |this| this.rounded(theme.radius))
-                .child(Icon::default().path(icon_path).size(px(32.0)))
+                .child(Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(px(32.0)))
                 .into_any_element()
         };
 

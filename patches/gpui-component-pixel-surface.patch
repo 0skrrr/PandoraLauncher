@@ -112,3 +112,38 @@ index cd019337..4b4a8c85 100644
      let ink = hsla(0., 0., 0., SURFACE_SHADOW_INK * strength.clamp(0., 1.));
      vec![
          BoxShadow::new(px(0.), px(10.), ink)
+diff --git a/vendor/gpui-component/src/button/button.rs b/vendor/gpui-component/src/button/button.rs
+index cb8b9e6a..8231d195 100644
+--- a/vendor/gpui-component/src/button/button.rs
++++ b/vendor/gpui-component/src/button/button.rs
+@@ -635,7 +635,7 @@ impl RenderOnce for Button {
+                         .overflow_hidden()
+                         .whitespace_nowrap()
+                         .truncate()
+-                        .line_height(relative(1.))
++                        .line_height(relative(1.25))
+                         .child(label),
+                 )
+             })
+diff --git a/vendor/gpui-component/src/checkbox.rs b/vendor/gpui-component/src/checkbox.rs
+index d686da2e..aec54e6b 100644
+--- a/vendor/gpui-component/src/checkbox.rs
++++ b/vendor/gpui-component/src/checkbox.rs
+@@ -248,7 +248,7 @@ impl RenderOnce for Checkbox {
+             })
+             .h_flex()
+             .gap_2()
+-            .items_start()
++            .when_else(children.is_empty(), |this| this.items_center(), |this| this.items_start())
+             .line_height(relative(1.))
+             .text_color(cx.theme().foreground)
+             .map(|this| match self.size {
+@@ -320,7 +320,7 @@ impl RenderOnce for Checkbox {
+                                         .when(self.disabled, |this| {
+                                             this.text_color(cx.theme().muted_foreground)
+                                         })
+-                                        .line_height(relative(1.))
++                                        .line_height(relative(1.25))
+                                         .child(label),
+                                 )
+                             } else {

@@ -486,7 +486,7 @@ impl ChangeVersionDialog {
 
     fn render_version_select(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(items) = self.items.as_ref() else {
-            return Skeleton::new().w_full().min_h_8().max_h_8().rounded_md().into_any_element();
+            return Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius).into_any_element();
         };
 
         let state = if let Some(state) = self.version_select_state.clone() {

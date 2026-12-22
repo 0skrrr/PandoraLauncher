@@ -250,7 +250,7 @@ impl InstanceList {
             let icon_path = item.configuration.instance_fallback_icon
                 .map(|s| s.as_str())
                 .unwrap_or("icons/box.svg");
-            Icon::default().path(icon_path).size_16().min_w_16().min_h_16().into_any_element()
+            Icon::default().path(crate::icon::themed_icon_path(icon_path)).size_16().min_w_16().min_h_16().into_any_element()
         };
 
         let play_button = render_play_button(item, index, self.data.clone());

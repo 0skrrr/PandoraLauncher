@@ -248,7 +248,7 @@ impl RenderOnce for Checkbox {
             })
             .h_flex()
             .gap_2()
-            .items_start()
+            .when_else(children.is_empty(), |this| this.items_center(), |this| this.items_start())
             .line_height(relative(1.))
             .text_color(cx.theme().foreground)
             .map(|this| match self.size {
@@ -320,7 +320,7 @@ impl RenderOnce for Checkbox {
                                         .when(self.disabled, |this| {
                                             this.text_color(cx.theme().muted_foreground)
                                         })
-                                        .line_height(relative(1.))
+                                        .line_height(relative(1.25))
                                         .child(label),
                                 )
                             } else {

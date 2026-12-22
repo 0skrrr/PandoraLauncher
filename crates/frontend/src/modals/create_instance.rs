@@ -237,8 +237,8 @@ impl CreateInstanceModalState {
                 .disabled(true)
                 .placeholder(t::instance::versions_loading::game_versions())
                 .search_placeholder(t::common::search());
-            show_snapshots_button = Skeleton::new().w_full().min_h_4().max_h_4().rounded_md().into_any_element();
-            loader_button_group = Skeleton::new().w_full().min_h_8().max_h_8().rounded_md().into_any_element();
+            show_snapshots_button = Skeleton::new().w_full().min_h_4().max_h_4().rounded(cx.theme().radius).into_any_element();
+            loader_button_group = Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius).into_any_element();
         } else {
             version_dropdown = Select::new(&self.minecraft_version_dropdown)
                 .title_prefix(format!("{}: ", t::instance::mc_version()))
@@ -288,7 +288,7 @@ impl CreateInstanceModalState {
             }).pixel(PxButtonKind::Secondary)).when_some(self.icon.clone(), |this, icon| {
                 let icon = match icon {
                     EmbeddedOrRaw::Embedded(path) => {
-                        Icon::default().path(path).size_8().min_w_8().min_h_8().into_any_element()
+                        Icon::default().path(crate::icon::themed_icon_path(&path)).size_8().min_w_8().min_h_8().into_any_element()
                     },
                     EmbeddedOrRaw::Raw(data) => {
                         let transform = png_render_cache::ImageTransformation::Resize { width: 32, height: 32 };

@@ -29,6 +29,7 @@ fn generate_icons() {
     let mut variants = String::new();
     let mut line_paths = String::new();
     let mut pixel_paths = String::new();
+    let mut drawings = String::new();
     for name in &names {
         let variant = pascal_case(name);
         writeln!(variants, "    {variant},").unwrap();
@@ -38,6 +39,7 @@ fn generate_icons() {
         } else {
             format!("icons/{name}.svg")
         };
+        writeln!(drawings, "        \"icons/{name}.svg\" => Some(\"{pixel}\"),").unwrap();
         writeln!(pixel_paths, "            Self::{variant} => \"{pixel}\",").unwrap();
     }
 
@@ -50,7 +52,10 @@ fn generate_icons() {
          \x20       match self {{\n{line_paths}        }}\n    }}\n\n\
          \x20   /// Path of the pixel drawing, or the line drawing when there's no pixel one.\n\
          \x20   pub fn pixel_path(self) -> &'static str {{\n\
-         \x20       match self {{\n{pixel_paths}        }}\n    }}\n}}\n"
+         \x20       match self {{\n{pixel_paths}        }}\n    }}\n}}\n\n\
+         /// The pixel drawing that goes with the path of a line drawing.\n\
+         fn pixel_drawing(path: &str) -> Option<&'static str> {{\n\
+         \x20   match path {{\n{drawings}        _ => None,\n    }}\n}}\n"
     );
     let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("icons.rs");
     std::fs::write(out, code).unwrap();

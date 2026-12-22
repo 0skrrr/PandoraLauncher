@@ -9,12 +9,12 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::{
     component::pixel::{Frame, FrameColors, display_font, parse_color_text, token_color},
-    interface_config::InterfaceConfig,
+    interface_config::{DEFAULT_FONT, InterfaceConfig},
     settings::SettingItemWidget,
     theme_file::{FileThemes, ThemeExtras},
 };
 
-const CARD_WIDTH: f32 = 200.0;
+const CARD_WIDTH: f32 = 240.0;
 
 pub(super) fn widget() -> SettingItemWidget {
     SettingItemWidget::Any(Rc::new(|_, cx| {
@@ -22,14 +22,19 @@ pub(super) fn widget() -> SettingItemWidget {
         let mut themes: Vec<(SharedString, ThemeExtras)> = FileThemes::get(cx).themes.iter()
             .map(|(name, theme)| (name.clone(), theme.extras.clone()))
             .collect();
-        // Pandora's own themes first, Dark before Light; then the rest by name.
-        themes.sort_by_key(|(name, _)| (!name.starts_with("Pandora"), name.contains("Light"), name.clone()));
+        // Pandora's own themes first, then its clean ones, Dark before Light; then the rest by name.
+        themes.sort_by_key(|(name, _)| (!name.starts_with("Pandora"), name.contains("Clean"), name.contains("Light"), name.clone()));
 
+        // Two to a row, so the dark and light version of a theme are side by side.
         // Wider than the label column, so the settings row puts the cards under the title.
-        h_flex()
-            .flex_wrap()
-            .gap_3()
-            .children(themes.into_iter().enumerate().map(|(index, (name, extras))| card(index, name.clone(), &extras, name == active, cx)))
+        let mut cards = themes.into_iter().enumerate()
+            .map(|(index, (name, extras))| card(index, name.clone(), &extras, name == active, cx))
+            .collect::<Vec<_>>().into_iter();
+        let mut rows = v_flex().gap_3();
+        while cards.len() > 0 {
+            rows = rows.child(h_flex().gap_3().children(cards.by_ref().take(2)));
+        }
+        rows
             .into_any_element()
     }))
 }
@@ -49,7 +54,7 @@ fn card(index: usize, name: SharedString, extras: &ThemeExtras, in_use: bool, cx
         .child(
             h_flex()
                 .gap_2()
-                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_color(text).child(name.clone()))
+                .child(div().flex_1().min_w_0().truncate().line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).text_color(text).child(name.clone()))
                 .when(in_use, |this| this.child(
                     div().font_family(display_font(cx)).text_size(px(12.0)).text_color(muted).child(t::shell::in_use()),
                 )),
@@ -84,7 +89,7 @@ fn preview(extras: &ThemeExtras) -> Div {
     let accent_text = color("accent-text", 0x101010);
     let text = color("text", 0xf0f0f0);
     let radius = px(extras.token("radius").and_then(|v| v.trim().trim_end_matches("px").parse().ok()).unwrap_or(0.0));
-    let font = extras.font_display.clone().unwrap_or_else(|| "Inter".into());
+    let font = extras.font_display.clone().unwrap_or(SharedString::new_static(DEFAULT_FONT));
 
     let pill = |fill: Hsla, fg: Hsla, label: &'static str| {
         div().px(px(10.0)).h(px(24.0)).flex().items_center().bg(fill).text_color(fg).rounded(radius)

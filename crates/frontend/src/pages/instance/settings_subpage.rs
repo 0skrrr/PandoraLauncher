@@ -761,7 +761,7 @@ impl Render for InstanceSettingsSubpage {
 
         let icon_element: Option<AnyElement> = self.icon.clone().map(|icon| match icon {
             EmbeddedOrRaw::Embedded(path) => {
-                Icon::default().path(path).size_8().min_w_8().min_h_8().into_any_element()
+                Icon::default().path(crate::icon::themed_icon_path(&path)).size_8().min_w_8().min_h_8().into_any_element()
             },
             EmbeddedOrRaw::Raw(data) => {
                 let radius = theme_radius;
@@ -832,7 +832,7 @@ impl Render for InstanceSettingsSubpage {
 
         match self.version_state {
             TypelessFrontendMetadataResult::Loading => {
-                version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded_md());
+                version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius));
             },
             TypelessFrontendMetadataResult::Loaded => {
                 version_content = version_content.child(
@@ -855,7 +855,7 @@ impl Render for InstanceSettingsSubpage {
         if self.loader != Loader::Vanilla {
             match self.loader_versions_state {
                 TypelessFrontendMetadataResult::Loading => {
-                    version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded_md())
+                    version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius))
                 },
                 TypelessFrontendMetadataResult::Loaded => {
                     version_content = version_content.child(

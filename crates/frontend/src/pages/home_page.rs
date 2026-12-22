@@ -64,7 +64,7 @@ pub(crate) fn art(entry: &InstanceEntry, size: u32, cx: &mut App) -> AnyElement 
         .bg(token_color("bg-active", cx).unwrap_or(cx.theme().muted))
         .text_color(token_color("text-muted", cx).unwrap_or(cx.theme().muted_foreground))
         .when(!is_pixel(cx), |this| this.rounded(cx.theme().radius))
-        .child(Icon::default().path(icon_path).size(size_px * 0.55))
+        .child(Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(size_px * 0.55))
         .into_any_element()
 }
 

@@ -21,7 +21,7 @@ pub fn open_select_icon(
     window.open_dialog(cx, move |dialog, _, cx| {
         let icons = ICONS.iter().enumerate().map(|(index, icon)| {
             let icon = *icon;
-            Button::new(index).success().icon(Icon::default().path(icon)).with_size(px(64.0)).on_click({
+            Button::new(index).success().icon(Icon::default().path(crate::icon::themed_icon_path(icon))).with_size(px(64.0)).on_click({
                 let selected = selected.clone();
                 move |_, window, cx| {
                     if let Some(selected) = selected.write().take() {

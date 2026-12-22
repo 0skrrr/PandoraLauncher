@@ -11,6 +11,16 @@ pub fn set_pixel_icons(pixel: bool) {
     PIXEL_ICONS.store(pixel, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The drawing of a saved icon path, such as `icons/carrot.svg`, in the active theme's icon set.
+/// Saved paths always name the line drawing.
+pub fn themed_icon_path(path: &str) -> SharedString {
+    if PIXEL_ICONS.load(std::sync::atomic::Ordering::Relaxed) {
+        pixel_drawing(path).unwrap_or(path).to_string().into()
+    } else {
+        path.to_string().into()
+    }
+}
+
 impl IconNamed for PandoraIcon {
     fn path(self) -> SharedString {
         if PIXEL_ICONS.load(std::sync::atomic::Ordering::Relaxed) {

@@ -495,15 +495,16 @@ impl ModrinthSearchPage {
                         return div()
                             .pl_3()
                             .pt_3()
-                            .child(Skeleton::new().w_full().h(px(28.0 * 4.0)).rounded_lg());
+                            .child(Skeleton::new().w_full().h(px(28.0 * 4.0)).rounded(cx.theme().radius_lg));
                     }
                 };
 
+                let radius_lg = theme.radius_lg;
                 let image = if let Some(icon_url) = &hit.icon_url
                     && !icon_url.is_empty()
                 {
                     gpui::img(SharedUri::from(icon_url))
-                        .with_fallback(|| Skeleton::new().rounded_lg().size_16().into_any_element())
+                        .with_fallback(move || Skeleton::new().rounded(radius_lg).size_16().into_any_element())
                 } else {
                     gpui::img(ImageSource::Resource(Resource::Embedded(
                         "images/default_mod.png".into(),
@@ -539,16 +540,16 @@ impl ModrinthSearchPage {
                         }
 
                         let icon = icon_for(category).unwrap_or("icons/diamond.svg");
-                        let icon = Icon::empty().path(icon);
+                        let icon = Icon::empty().path(crate::icon::themed_icon_path(icon));
                         let translated_category = t::modrinth::category::get(category, false)
                             .unwrap_or("missing_translation");
                         Some(h_flex().gap_1().child(icon).child(translated_category))
                     })
                 });
 
-                let downloads = h_flex()
-                    .gap_1()
-                    .child(PandoraIcon::Download)
+                let downloads = div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
                     .child(format_downloads(hit.downloads));
 
                 let open_project_page = {
@@ -612,7 +613,7 @@ impl ModrinthSearchPage {
                     }).pixel(install_kind);
 
                 let item = h_flex()
-                    .rounded_lg()
+                    .rounded(cx.theme().radius_lg)
                     .px_4()
                     .py_2()
                     .gap_4()
@@ -621,12 +622,13 @@ impl ModrinthSearchPage {
                     .border_color(theme.border)
                     .border_1()
                     .size_full()
-                    .child(image.rounded_lg().size_16().min_w_16().min_h_16())
+                    .child(image.rounded(cx.theme().radius_lg).size_16().min_w_16().min_h_16())
                     .child(
                         v_flex()
                             .id(("open-project", index))
                             .h(px(104.0))
-                            .flex_grow(1.0)
+                            .flex_1()
+                            .min_w_0()
                             .gap_1()
                             .overflow_hidden()
                             .cursor_pointer()
@@ -652,6 +654,7 @@ impl ModrinthSearchPage {
                                     .flex_auto()
                                     .line_height(px(20.0))
                                     .line_clamp(2)
+                                    .text_ellipsis()
                                     .child(description),
                             )
                             .child(
@@ -663,9 +666,10 @@ impl ModrinthSearchPage {
                                     .children(std::iter::once(environment).chain(categories)),
                             ),
                     )
-                    .child(v_flex().items_end().child(downloads).child(install_button));
+                    .child(v_flex().flex_none().items_end().gap_2().child(downloads).child(install_button));
 
-                div().pl_3().pt_3().child(item)
+                // Room on the right for the scrollbar, which is drawn over the list.
+                div().w_full().pl_3().pr_5().pt_3().child(item)
             })
             .collect();
 
@@ -875,7 +879,7 @@ impl Render for ModrinthSearchPage {
             .p_3()
             .pl_0()
             .child(top_bar)
-            .child(div().size_full().rounded_lg().border_1().border_color(theme.border).child(list));
+            .child(div().size_full().rounded(cx.theme().radius_lg).border_1().border_color(theme.border).child(list));
 
         let disabled_color = cx.theme().muted_foreground;
         let display_font = crate::component::pixel::display_font(cx);
@@ -960,7 +964,7 @@ impl Render for ModrinthSearchPage {
                         .child(
                             h_flex().w_full().justify_start().gap_2()
                             .when_some(icon_for(id), |this, icon| {
-                                this.child(Icon::empty().path(icon))
+                                this.child(Icon::empty().path(crate::icon::themed_icon_path(icon)))
                             })
                             .child(t::modrinth::category::get(id, true).unwrap_or("missing_translation")))
                 }))

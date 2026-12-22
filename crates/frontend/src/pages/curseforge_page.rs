@@ -474,14 +474,15 @@ impl CurseforgeSearchPage {
                         return div()
                             .pl_3()
                             .pt_3()
-                            .child(Skeleton::new().w_full().h(px(28.0 * 4.0)).rounded_lg());
+                            .child(Skeleton::new().w_full().h(px(28.0 * 4.0)).rounded(cx.theme().radius_lg));
                     }
                 };
 
 
+                let radius_lg = theme.radius_lg;
                 let image = if let Some(logo) = &hit.logo && !logo.thumbnail_url.is_empty() {
                     gpui::img(SharedUri::from(logo.thumbnail_url.clone()))
-                        .with_fallback(|| Skeleton::new().rounded_lg().size_16().into_any_element())
+                        .with_fallback(move || Skeleton::new().rounded(radius_lg).size_16().into_any_element())
                 } else {
                     gpui::img(ImageSource::Resource(Resource::Embedded(
                         "images/default_mod.png".into(),
@@ -521,9 +522,9 @@ impl CurseforgeSearchPage {
                 let categories = itertools::Itertools::intersperse_with(categories,
                     || div().flex_shrink_0().child(tag_separator.clone()).into_any_element());
 
-                let downloads = h_flex()
-                    .gap_1()
-                    .child(PandoraIcon::Download)
+                let downloads = div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
                     .child(format_downloads(hit.download_count));
 
                 let primary_action = self.get_primary_action(hit.id, cx);
@@ -624,7 +625,7 @@ impl CurseforgeSearchPage {
                     }).pixel(install_kind);
 
                 let item = h_flex()
-                    .rounded_lg()
+                    .rounded(cx.theme().radius_lg)
                     .px_4()
                     .py_2()
                     .gap_4()
@@ -633,11 +634,12 @@ impl CurseforgeSearchPage {
                     .border_color(theme.border)
                     .border_1()
                     .size_full()
-                    .child(image.rounded_lg().size_16().min_w_16().min_h_16())
+                    .child(image.rounded(cx.theme().radius_lg).size_16().min_w_16().min_h_16())
                     .child(
                         v_flex()
                             .h(px(104.0))
-                            .flex_grow(1.0)
+                            .flex_1()
+                            .min_w_0()
                             .gap_1()
                             .overflow_hidden()
                             .child(
@@ -654,6 +656,7 @@ impl CurseforgeSearchPage {
                                     .flex_auto()
                                     .line_height(px(20.0))
                                     .line_clamp(2)
+                                    .text_ellipsis()
                                     .child(description),
                             )
                             .child(
@@ -665,9 +668,10 @@ impl CurseforgeSearchPage {
                                     .children(categories),
                             ),
                     )
-                    .child(v_flex().items_end().child(downloads).child(install_button));
+                    .child(v_flex().flex_none().items_end().gap_2().child(downloads).child(install_button));
 
-                div().pl_3().pt_3().child(item)
+                // Room on the right for the scrollbar, which is drawn over the list.
+                div().w_full().pl_3().pr_5().pt_3().child(item)
             })
             .collect();
 
@@ -801,7 +805,7 @@ impl Render for CurseforgeSearchPage {
             .p_3()
             .pl_0()
             .child(top_bar)
-            .child(div().size_full().rounded_lg().border_1().border_color(theme.border).child(list));
+            .child(div().size_full().rounded(cx.theme().radius_lg).border_1().border_color(theme.border).child(list));
 
         let disabled_color = cx.theme().muted_foreground;
         let display_font = crate::component::pixel::display_font(cx);

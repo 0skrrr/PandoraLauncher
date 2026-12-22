@@ -31,7 +31,10 @@ use gpui_component::{ThemeConfig, ThemeMode};
 
 /// Theme files that ship with Pandora, always available.
 /// A file in the themes folder with the same theme name replaces them.
-const BUILT_IN: &[&str] = &[include_str!("../../../assets/themes/pandora.md")];
+const BUILT_IN: &[&str] = &[
+    include_str!("../../../assets/themes/pandora.md"),
+    include_str!("../../../assets/themes/pandora-clean.md"),
+];
 
 /// Which icon drawings the theme uses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -402,7 +405,7 @@ mod tests {
             .flat_map(|source| parse_theme_file(source, "x"))
             .map(|t| t.config.name.to_string())
             .collect();
-        assert_eq!(names, ["Pandora Dark", "Pandora Light"]);
+        assert_eq!(names, ["Pandora Dark", "Pandora Light", "Pandora Clean Dark", "Pandora Clean Light"]);
         assert!(names.iter().any(|name| name == crate::interface_config::DEFAULT_THEME));
 
         let dark = &parse_theme_file(BUILT_IN[0], "x")[0];
@@ -410,5 +413,10 @@ mod tests {
         assert_eq!(dark.config.colors.list_hover.as_deref(), Some("#ffffff0d"));
         assert_eq!(dark.config.radius, Some(0));
         assert_eq!(dark.extras.border_width, 2.0);
+
+        let clean = &parse_theme_file(BUILT_IN[1], "x")[0];
+        assert_eq!(clean.extras.pixel_step, 0.0);
+        assert_eq!(clean.extras.icon_set, IconSet::Line);
+        assert_eq!(clean.config.colors.background, dark.config.colors.background);
     }
 }

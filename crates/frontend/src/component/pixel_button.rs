@@ -7,6 +7,7 @@ use gpui_component::{ActiveTheme, Icon, Selectable, button::{Button, ButtonCusto
 use crate::{
     component::pixel::{Frame, FrameColors, display_font, is_pixel, keyboard_focus, move_layout, token_color, token_px},
     icon::PandoraIcon,
+    theme_file::ThemeExtras,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -93,7 +94,9 @@ fn frames(kind: PxButtonKind, cx: &App) -> (Frame, Hsla) {
             let accent = color("accent", theme.primary);
             let normal = FrameColors { fill: Some(accent), border: None, bevel_top: Some(bevel_light), bevel_bottom: Some(color("accent-shade", theme.primary_active)) };
             let hover = FrameColors { fill: Some(color("accent-hover", accent)), ..normal };
-            (Frame::new(normal).hover(hover).pressed(FrameColors { fill: Some(accent), ..pressed_bevel }), color("accent-text", theme.primary_foreground))
+            // The bevel shows a press in pixel themes; a flat button needs a darker fill.
+            let pressed = if is_pixel(cx) { accent } else { color("accent-shade", theme.primary_active) };
+            (Frame::new(normal).hover(hover).pressed(FrameColors { fill: Some(pressed), ..pressed_bevel }), color("accent-text", theme.primary_foreground))
         },
         PxButtonKind::Secondary => {
             let normal = FrameColors {
@@ -127,16 +130,23 @@ impl RenderOnce for PxButton {
         let aria_label = self.label.clone();
         let group: SharedString = format!("px-button-{:?}", self.id).into();
 
+        // Smooth frames add their border around the content, so take it off the height.
+        let border = if frame.normal.border.is_some() { px(ThemeExtras::get(cx).border_width) } else { px(0.0) };
         let icon_size = if pixel { px(24.0) } else { px(16.0) };
         let base = if pixel { frame.clone().decorate(group.clone(), h_flex_center(), cx) } else { h_flex_center() };
         let content = base
             .id("content")
-            .h(height)
+            .h(if pixel { height } else { height - border * 2.0 })
             .when(!icon_only, |this| this.px(padding))
             .when(icon_only, |this| this.w(height))
-            .gap(token_px("space-2", 8.0, cx))
+            // Pixel icons have empty space around the drawing already.
+            .gap(if pixel { px(2.0) } else { token_px("space-2", 8.0, cx) })
             .font_family(display_font(cx))
-            .text_size(if self.large { px(17.0) } else { px(15.0) })
+            .text_size(match (pixel, self.large) {
+                (true, true) => px(17.0),
+                (true, false) | (false, true) => px(15.0),
+                (false, false) => px(14.0),
+            })
             .font_weight(FontWeight::MEDIUM)
             .text_color(text_color)
             .whitespace_nowrap()
@@ -179,8 +189,8 @@ impl From<ButtonVariant> for PxButtonKind {
 
 /// Draws a gpui-component [`Button`] the way [`PxButton`] looks, for buttons that need what only
 /// that widget has (tooltips, loading, popovers). In pixel themes the button keeps its behaviour
-/// but loses its own fill and border, and sits in the frame of `kind`; other themes get it
-/// unchanged.
+/// but loses its own fill and border, and sits in the frame of `kind`; themes without pixel
+/// corners only change its colours.
 pub trait PixelButton: Sized {
     fn pixel(self, kind: impl Into<PxButtonKind>) -> FramedButton {
         self.pixel_if(true, kind)
@@ -220,7 +230,22 @@ impl RenderOnce for FramedButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { mut button, enabled, kind } = self;
         if !is_pixel(cx) {
-            return button.into_any_element();
+            // Themes with design tokens get the colours of PxButton, so both kinds match.
+            // The rest keep gpui-component's own look.
+            if !enabled || button.is_selected() || token_color("accent", cx).is_none() {
+                return button.into_any_element();
+            }
+            let (frame, text_color) = frames(kind, cx);
+            let normal = frame.normal.fill.unwrap_or(transparent_black());
+            let hover = frame.hover.and_then(|c| c.fill).unwrap_or(normal);
+            let pressed = frame.pressed.and_then(|c| c.fill).unwrap_or(hover);
+            let variant = ButtonCustomVariant::new(cx).color(normal).foreground(text_color).hover(hover).active(pressed).shadow(false);
+            // A custom variant fades its resting colour, so set that one directly.
+            let button = button.custom(variant).bg(normal).font_weight(FontWeight::MEDIUM);
+            return match frame.normal.border {
+                Some(border) => button.border_1().border_color(border).into_any_element(),
+                None => button.into_any_element(),
+            };
         }
         // The chosen button of a set is filled with the accent.
         let kind = if button.is_selected() { PxButtonKind::Primary } else { kind };
