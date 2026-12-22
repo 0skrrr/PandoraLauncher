@@ -21,10 +21,11 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    hash::{Hash, Hasher},
     io,
     path::{Path, PathBuf},
     sync::{Arc, atomic::{AtomicUsize, Ordering}},
-    time::UNIX_EPOCH,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -88,9 +89,19 @@ const TEMP_SUFFIX: &str = ".pandora-sync-tmp";
 /// other computers, which this leaves room for.
 const MAX_CLOUD_PATH: usize = 350;
 
+/// The folder in the cloud folder with a [`UnitList`] for every world and database.
+const LISTS: &str = ".pandora_sync";
+
+/// How long the files in the cloud must stay different from their list, without any change, before
+/// it's no download anymore, for the computer that wrote the list. Then something that writes no
+/// lists changed them, like an older Pandora, or two computers synced at the same time.
+const TAKE_AFTER_SECS: u64 = 10 * 60;
+/// The same for other computers, in case the one that wrote the list is gone for good.
+const GIVE_UP_AFTER_SECS: u64 = 24 * 60 * 60;
+
 const STATE_FILE: &str = "cloud_sync_state.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FileStamp {
     pub size: u64,
     /// Seconds since the Unix epoch.
@@ -115,6 +126,75 @@ impl FileStamp {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct SyncState {
     pub files: BTreeMap<String, FileStamp>,
+    /// Starts the [`UnitList::id`] of every list written by this computer.
+    #[serde(default)]
+    origin: String,
+    /// The version of each world and database that this computer has, see [`UnitList::id`].
+    #[serde(default)]
+    versions: BTreeMap<String, String>,
+    /// Worlds and databases that are still arriving: how they looked, and since when.
+    #[serde(default)]
+    pub waiting: BTreeMap<String, (u64, u64)>,
+}
+
+impl SyncState {
+    pub fn new(files: BTreeMap<String, FileStamp>) -> Self {
+        Self { files, ..Default::default() }
+    }
+}
+
+/// What a world or database in the cloud consists of. A cloud drive brings its files one by one,
+/// and when two computers sync at the same time it mixes theirs, so this tells when it's whole.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct UnitList {
+    name: String,
+    /// Every version has its own.
+    id: String,
+    /// The versions that this one is based on.
+    known: Vec<String>,
+    /// By lowercase path, because cloud drives don't always pass on another case.
+    files: BTreeMap<String, FileStamp>,
+}
+
+impl UnitList {
+    fn path(cloud: &Path, unit: &str) -> PathBuf {
+        cloud.join(LISTS).join(format!("{}.json", unit.to_lowercase()))
+    }
+
+    fn matches(&self, files: &BTreeMap<String, FileStamp>) -> bool {
+        files.len() == self.files.len()
+            && files.iter().all(|(path, stamp)| self.files.get(path).is_some_and(|listed| listed.same_as(stamp)))
+    }
+
+    /// Whether `files`, by lowercase path, have copies that a cloud drive made because two computers
+    /// uploaded the same file: "level-NAME OF THE COMPUTER.dat" next to "level.dat".
+    fn is_mixed(&self, files: &BTreeMap<String, FileStamp>) -> bool {
+        files.keys().filter(|path| !self.files.contains_key(*path)).any(|path| {
+            let (stem, extension) = path.rsplit_once('.').unwrap_or((path, ""));
+            stem.match_indices('-').any(|(end, _)| {
+                self.files.contains_key(&if extension.is_empty() { stem[..end].to_string() } else { format!("{}.{extension}", &stem[..end]) })
+            })
+        })
+    }
+
+    /// Every list in the cloud folder, by lowercase name. The second ones are copies that a cloud
+    /// drive made, under another file name, because two computers wrote the list at the same time.
+    fn read_all(cloud: &Path) -> (BTreeMap<String, UnitList>, Vec<(PathBuf, UnitList)>) {
+        let (mut lists, mut copies) = (BTreeMap::new(), Vec::new());
+        let normalizer = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
+        for entry in walkdir::WalkDir::new(cloud.join(LISTS)).into_iter().flatten().filter(|entry| entry.file_type().is_file()) {
+            let Some(list) = std::fs::read(entry.path()).ok().and_then(|json| serde_json::from_slice::<UnitList>(&json).ok()) else {
+                continue;
+            };
+            let path = entry.path().strip_prefix(cloud).unwrap_or(entry.path()).to_string_lossy();
+            if Self::path(Path::new(""), &list.name) == Path::new(&*normalizer.normalize(&path)) {
+                lists.insert(list.name.to_lowercase(), list);
+            } else {
+                copies.push((entry.into_path(), list));
+            }
+        }
+        (lists, copies)
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -127,6 +207,8 @@ pub struct SyncSummary {
     pub failed: Vec<String>,
     /// Worlds and databases that changed on both sides, with the new name of the older one.
     pub conflicts: Vec<(String, String)>,
+    /// Worlds and databases that haven't arrived completely, and weren't synced.
+    pub waiting: Vec<String>,
 }
 
 impl SyncSummary {
@@ -136,6 +218,13 @@ impl SyncSummary {
         Some(match self.failed.len() {
             1 => format!("Unable to sync {first}"),
             count => format!("Unable to sync {count} files or worlds. The first one is {first}"),
+        })
+    }
+
+    /// What to tell the user about `waiting`.
+    pub fn waiting_message(&self) -> Option<String> {
+        (!self.waiting.is_empty()).then(|| {
+            format!("Still arriving from your other computer: {}. Wait until it's there before you play it", self.waiting.join(", "))
         })
     }
 
@@ -183,7 +272,9 @@ pub fn scan(root: &Path) -> io::Result<Scan> {
     let mut scan = Scan::default();
     // The instance sync folder can be inside the cloud folder. Those instances aren't synced files.
     let entries = walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|entry| {
-        entry.depth() == 0 || !entry.file_type().is_dir() || !entry.path().join(crate::instance_sync::ID_FILE).is_file()
+        let is_lists = entry.depth() == 1 && entry.file_name() == LISTS;
+        let is_instance = entry.depth() > 0 && entry.file_type().is_dir() && entry.path().join(crate::instance_sync::ID_FILE).is_file();
+        !is_lists && !is_instance
     });
     for entry in entries {
         let entry = entry.map_err(io::Error::other)?;
@@ -338,6 +429,13 @@ struct TwoWaySync<'a> {
     summary: SyncSummary,
     /// Files and folders that something went wrong with, which are left alone.
     blocked: BTreeSet<String>,
+    lists: BTreeMap<String, UnitList>,
+    list_copies: Vec<(PathBuf, UnitList)>,
+    origin: String,
+    versions: BTreeMap<String, String>,
+    waiting: BTreeMap<String, (u64, u64)>,
+    /// Worlds and databases that were damaged in the cloud, which get the files of this computer.
+    repair: BTreeSet<String>,
 }
 
 /// What to do with a file.
@@ -348,7 +446,8 @@ enum Step {
     /// With `keep_other`, the file that is replaced goes to Recently deleted.
     CopyUp { stamp: FileStamp, keep_other: bool },
     DeleteHere,
-    DeleteInCloud,
+    /// With `keep`, the file goes to Recently deleted.
+    DeleteInCloud { keep: bool },
 }
 
 impl TwoWaySync<'_> {
@@ -403,10 +502,88 @@ impl TwoWaySync<'_> {
 
     /// The folders with a database, whose files only work together.
     fn databases(&self) -> BTreeSet<String> {
+        let listed = self.lists.values().map(|list| list.name.clone()).filter(|name| unit_of(&format!("{name}/_"), &BTreeSet::new()).is_none());
         self.here.scan.files.keys().chain(self.there.scan.files.keys())
             .filter(|path| is_protected(path) && path.ends_with("/CURRENT")
                 || path.ends_with(".sqlite") && path.split('/').any(|part| part == "Distant_Horizons_server_data"))
-            .map(|path| folder_of(path).to_string()).collect()
+            .map(|path| folder_of(path).to_string()).chain(listed).collect()
+    }
+
+    /// Leaves worlds and databases alone that haven't arrived completely, and finds those that two
+    /// computers synced at the same time.
+    fn check_lists(&mut self, databases: &BTreeSet<String>) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| now.as_secs());
+        // By lowercase name: how it's spelled, the files in the cloud, and whether it's here.
+        let mut units: BTreeMap<String, (BTreeSet<String>, BTreeMap<String, FileStamp>, bool)> = BTreeMap::new();
+        let paths = self.here.scan.files.keys().map(|path| (path, None, true))
+            .chain(self.there.scan.files.iter().map(|(path, stamp)| (path, Some(*stamp), false)))
+            .chain(self.before.keys().map(|path| (path, None, false)));
+        for (path, there, here) in paths {
+            if let Some(unit) = unit_of(path, databases).filter(|_| !self.is_left_alone(path) && !self.is_blocked(path)) {
+                let (spelled, files, is_here) = units.entry(unit.to_lowercase()).or_default();
+                spelled.insert(unit.to_string());
+                files.extend(there.map(|stamp| (path.to_lowercase(), stamp)));
+                *is_here |= here;
+            }
+        }
+        for list in self.lists.values() {
+            units.entry(list.name.to_lowercase()).or_insert_with(|| (BTreeSet::from([list.name.clone()]), BTreeMap::new(), false));
+        }
+
+        let mut waiting = BTreeMap::new();
+        for (unit, (spelled, files, is_here)) in units {
+            let Some(list) = self.lists.get(&unit) else {
+                continue;
+            };
+            let version = self.versions.get(&unit);
+            let is_ours = version == Some(&list.id) || list.id.starts_with(&self.origin);
+            let is_whole = list.matches(&files);
+            // If all of it is gone, somebody deleted it.
+            if !is_whole && !(is_ours && files.is_empty()) {
+                let mut hasher = std::hash::DefaultHasher::new();
+                (&list.id, &files).hash(&mut hasher);
+                let looks = hasher.finish();
+                let since = self.waiting.get(&unit).filter(|(before, since)| *before == looks || (is_ours && *since == 0)).map_or(now, |(_, since)| *since);
+                let limit = if is_ours { TAKE_AFTER_SECS } else { GIVE_UP_AFTER_SECS };
+                if now.saturating_sub(since) < limit {
+                    log::info!("{:?} hasn't arrived completely in the cloud folder, leaving it alone", list.name);
+                    waiting.insert(unit, (looks, since));
+                    self.summary.waiting.push(list.name.clone());
+                    self.blocked.extend(spelled);
+                    continue;
+                }
+                if is_ours {
+                    if is_here && (list.is_mixed(&files) || self.list_copies.iter().any(|(_, copy)| copy.name.to_lowercase() == unit)) {
+                        log::warn!("The cloud drive mixed two versions of {:?}, restoring this computer's version there", list.name);
+                        self.repair.insert(unit);
+                    }
+                    continue;
+                }
+            } else if is_ours || version.is_none_or(|version| list.known.contains(version)) {
+                continue;
+            }
+            // The version of this computer was replaced by one that isn't based on it. As if it was
+            // never synced, both are kept.
+            self.before.retain(|path, _| !spelled.iter().any(|unit| is_in(path, unit)));
+        }
+        self.waiting = waiting;
+    }
+
+    /// Writes down what `unit` is about to consist of in the cloud. That's done before its files
+    /// are copied there, so that other computers wait for them.
+    fn write_list(&mut self, unit: &str, files: BTreeMap<String, FileStamp>) -> io::Result<()> {
+        let key = unit.to_lowercase();
+        let mut known = self.lists.get(&key).map(|list| [list.known.as_slice(), &[list.id.clone()]].concat()).unwrap_or_default();
+        known.extend(self.versions.get(&key).filter(|version| !known.contains(version)).cloned());
+        known.drain(..known.len().saturating_sub(50));
+        let list = UnitList { name: unit.to_string(), id: format!("{}-{:016x}", self.origin, rand::random::<u64>()), known, files };
+        let path = UnitList::path(self.there.root, unit);
+        std::fs::create_dir_all(path.parent().unwrap_or(self.there.root))?;
+        crate::fs::write_safe(&path, &serde_json::to_vec(&list).map_err(io::Error::other)?)?;
+        self.list_copies.retain(|(copy, list)| list.name.to_lowercase() != key || std::fs::remove_file(copy).is_err());
+        self.versions.insert(key.clone(), list.id.clone());
+        self.lists.insert(key, list);
+        Ok(())
     }
 
     /// Makes sure that worlds and databases are synced as a whole.
@@ -426,6 +603,9 @@ impl TwoWaySync<'_> {
         }
 
         for (unit, [here, there]) in units {
+            if self.repair.contains(&unit.to_lowercase()) {
+                continue;
+            }
             if here.exists && there.exists && here.changed && there.changed {
                 let (folder, name) = unit.rsplit_once('/').unwrap_or(("", &unit));
                 let older = (2..).map(|n| format!("{name} ({n})")).find(|new| {
@@ -449,7 +629,7 @@ impl TwoWaySync<'_> {
         }
     }
 
-    fn step(&self, relative: &str, kept_folders: [&BTreeSet<&str>; 2]) -> Step {
+    fn step(&self, relative: &str, kept_folders: [&BTreeSet<&str>; 2], repair: bool) -> Step {
         let here = self.here.scan.files.get(relative).copied();
         let there = self.there.scan.files.get(relative).copied();
         let before = self.before.get(relative).copied();
@@ -458,6 +638,8 @@ impl TwoWaySync<'_> {
 
         match (here, there) {
             (Some(here), Some(there)) if here.same_as(&there) => Step::Leave(Some(here)),
+            (Some(here), there) if repair => Step::CopyUp { stamp: here, keep_other: there.is_some() },
+            (None, Some(_)) if repair && !is_protected(relative) => Step::DeleteInCloud { keep: true },
             (Some(here), Some(there)) => match (changed(here), changed(there)) {
                 (false, true) => Step::CopyDown(there),
                 (true, false) => Step::CopyUp { stamp: here, keep_other: false },
@@ -469,7 +651,7 @@ impl TwoWaySync<'_> {
             (None, Some(there)) if is_protected(relative) => {
                 if folders_here.contains(folder_of(relative)) { Step::Leave(before) } else { Step::CopyDown(there) }
             },
-            (None, Some(_)) => Step::DeleteInCloud,
+            (None, Some(_)) => Step::DeleteInCloud { keep: false },
             (Some(here), None) if changed(here) => Step::CopyUp { stamp: here, keep_other: false },
             (Some(here), None) if is_protected(relative) => {
                 if folders_there.contains(folder_of(relative)) { Step::Leave(before) } else { Step::CopyUp { stamp: here, keep_other: false } }
@@ -493,6 +675,7 @@ impl TwoWaySync<'_> {
                 }
                 copy_to_temp(&here, &there).map(Some)
             },
+            Step::DeleteInCloud { keep: true } => self.trash.copy_in(&there, relative).map(|()| None),
             _ => Ok(None),
         }
     }
@@ -518,7 +701,7 @@ impl TwoWaySync<'_> {
                 self.trash.move_in(&here)?;
                 self.summary.deleted_here += 1;
             },
-            Step::DeleteInCloud => {
+            Step::DeleteInCloud { .. } => {
                 std::fs::remove_file(&there)?;
                 self.summary.deleted_in_cloud += 1;
             },
@@ -529,6 +712,7 @@ impl TwoWaySync<'_> {
     fn run(&mut self) -> BTreeMap<String, FileStamp> {
         self.follow_case_renames();
         let databases = self.databases();
+        self.check_lists(&databases);
         self.keep_units_whole(&databases);
 
         // The files of a world or database together, and every other file by itself.
@@ -553,7 +737,8 @@ impl TwoWaySync<'_> {
                     continue;
                 }
                 let group = unit_of(path, &databases).unwrap_or(path).to_string();
-                groups.entry(group).or_default().insert(path.clone(), self.step(path, kept));
+                let repair = self.repair.contains(&group.to_lowercase());
+                groups.entry(group).or_default().insert(path.clone(), self.step(path, kept, repair));
             }
         }
 
@@ -571,6 +756,25 @@ impl TwoWaySync<'_> {
                 now.extend(steps.into_keys().filter_map(|path| self.before.get(&path).map(|before| (path.clone(), *before))));
                 continue;
             }
+            let is_unit = steps.keys().next().is_some_and(|path| unit_of(path, &databases).is_some());
+            if is_unit {
+                let in_cloud: BTreeMap<_, _> = steps.iter().filter_map(|(path, step)| Some((path.to_lowercase(), match step {
+                    Step::Leave(_) => self.there.scan.files.get(path).copied()?,
+                    Step::CopyDown(stamp) | Step::CopyUp { stamp, .. } => *stamp,
+                    Step::DeleteHere | Step::DeleteInCloud { .. } => return None,
+                }))).collect();
+                let changes_cloud = steps.values().any(|step| matches!(step, Step::CopyUp { .. } | Step::DeleteInCloud { .. }))
+                    || self.summary.conflicts.iter().any(|(_, older)| *older == group);
+                let list = self.lists.get(&group.to_lowercase());
+                if changes_cloud || list.is_some_and(|list| !list.matches(&in_cloud)) {
+                    if let Err(err) = self.write_list(&group, in_cloud) {
+                        log::warn!("Unable to write the file list of {group:?}: {err}");
+                    }
+                } else if let Some(list) = list {
+                    self.versions.insert(group.to_lowercase(), list.id.clone());
+                }
+            }
+            let mut worked = true;
             for (path, step) in steps {
                 let temp = temps.get(&path);
                 match self.finish(&path, &step, temp.map(PathBuf::as_path)) {
@@ -579,8 +783,13 @@ impl TwoWaySync<'_> {
                         temp.map(std::fs::remove_file);
                         self.block(&path, &err);
                         now.extend(self.before.get(&path).map(|before| (path.clone(), *before)));
+                        worked = false;
                     },
                 }
+            }
+            if is_unit && !worked {
+                // Some of it is missing in the cloud, which the next sync makes up for right away.
+                self.waiting.insert(group.to_lowercase(), (0, 0));
             }
         }
         now
@@ -599,6 +808,10 @@ fn unit_of<'a>(relative: &'a str, databases: &BTreeSet<String>) -> Option<&'a st
 /// Syncs `local` and `cloud` both ways. Local files that are replaced or deleted go to `trash`.
 /// Files that `skip` picks, and files behind a link on either side, are left alone.
 pub fn two_way_sync(local: &Path, cloud: &Path, state: &mut SyncState, skip: &dyn Fn(&str) -> bool, trash: &FileBatch) -> io::Result<SyncSummary> {
+    if state.origin.is_empty() {
+        state.origin = format!("{:016x}", rand::random::<u64>());
+    }
+    let (lists, list_copies) = UnitList::read_all(cloud);
     if !cloud.is_dir() {
         return Err(io::Error::other(format!("The cloud folder {cloud:?} isn't there")));
     }
@@ -616,8 +829,16 @@ pub fn two_way_sync(local: &Path, cloud: &Path, state: &mut SyncState, skip: &dy
         before: std::mem::take(&mut state.files),
         summary: SyncSummary::default(),
         blocked: BTreeSet::new(),
+        lists,
+        list_copies,
+        origin: state.origin.clone(),
+        versions: std::mem::take(&mut state.versions),
+        waiting: std::mem::take(&mut state.waiting),
+        repair: BTreeSet::new(),
     };
     state.files = sync.run();
+    state.versions = std::mem::take(&mut sync.versions);
+    state.waiting = std::mem::take(&mut sync.waiting);
     for (side, deleted) in [(&sync.here, sync.summary.deleted_here), (&sync.there, sync.summary.deleted_in_cloud)] {
         if deleted > 0 {
             remove_empty_worlds(side);
@@ -749,7 +970,7 @@ impl SyncContext {
                         summary.deleted_here
                     ));
                 }
-                summary.conflict_messages().for_each(|message| self.send.send_warning(message));
+                summary.conflict_messages().chain(summary.waiting_message()).for_each(|message| self.send.send_warning(message));
                 if let Some(error) = summary.error() {
                     self.send.send_error(error);
                 }
@@ -837,7 +1058,13 @@ mod tests {
     /// Every file in a folder with its text.
     fn texts(root: &Path) -> BTreeMap<String, String> {
         walkdir::WalkDir::new(root).into_iter().flatten().filter(|entry| entry.file_type().is_file())
+            .filter(|entry| !entry.path().starts_with(root.join(LISTS)))
             .map(|entry| (entry.path().strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/"), read(entry.path().into()).unwrap())).collect()
+    }
+
+    /// A change in the cloud folder by a Pandora that doesn't write lists.
+    fn forget_lists(dir: &TempDir) {
+        _ = std::fs::remove_dir_all(dir.cloud().join(LISTS));
     }
 
     fn map(files: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -1004,6 +1231,7 @@ mod tests {
         for file in ["config/a.toml", "options.txt", "saves/World/level.dat", "saves/World/region/r.mca"] {
             write(dir.cloud().join(file), "newer", 100);
         }
+        forget_lists(&dir);
         let blocks = [block_copy_to(dir.local().join("config/a.toml")), block_copy_to(dir.local().join("saves/World/region/r.mca"))];
 
         let failed = try_run(&dir, &mut state).map(|summary| summary.failed.len());
@@ -1083,6 +1311,7 @@ mod tests {
             // Each computer changed other chunks.
             write(dir.local().join("saves/World/region/a.mca"), "here", 500);
             write(dir.local().join("saves/World/level.dat"), "here", if newer_here { 10 } else { 400 });
+            forget_lists(&dir);
             write(dir.cloud().join("saves/World/region/b.mca"), "there", 200);
             write(dir.cloud().join("saves/World/level.dat"), "there", 200);
             let summary = run(&dir, &mut state);
@@ -1109,6 +1338,7 @@ mod tests {
         let mut state = SyncState::default();
         run(&dir, &mut state);
         std::fs::remove_dir_all(dir.local().join("saves/World")).unwrap();
+        forget_lists(&dir);
         write(dir.cloud().join("saves/World/level.dat"), "played", 10);
         run(&dir, &mut state);
         let world = map(&[("level.dat", "played"), ("region/a.mca", "base"), ("region/b.mca", "base")]);
@@ -1134,11 +1364,13 @@ mod tests {
         assert!(db(dir.cloud()).join("1.sst").exists());
 
         // Used by another computer only: no conflict, although 1.sst is still missing here.
+        forget_lists(&dir);
         write(db(dir.cloud()).join("CURRENT"), "there", 400);
         assert_eq!(run(&dir, &mut state), SyncSummary { copied_down: 1, ..Default::default() });
 
         // Used on both.
         write(db(dir.local()).join("4.sst"), "here", 300);
+        forget_lists(&dir);
         write(db(dir.cloud()).join("4.sst"), "there", 200);
         let summary = run(&dir, &mut state);
         assert_eq!(summary.conflicts.len(), 1);
@@ -1157,6 +1389,171 @@ mod tests {
         std::fs::remove_dir_all(dir.cloud().join("saves/World")).unwrap();
         assert_eq!(run(&dir, &mut state).deleted_here, 1);
         assert!(!dir.local().join("saves/World").exists());
+    }
+
+    /// Two computers, each with its own copy of the cloud folder.
+    struct Computers([(TempDir, SyncState); 2]);
+
+    impl Computers {
+        /// Both have the same world.
+        fn new(test: &str) -> Self {
+            let mut computers = Self(["a", "b"].map(|name| (TempDir::new(&format!("{test}-{name}")), SyncState::default())));
+            for file in ["level.dat", "region/a.mca", "region/b.mca"] {
+                write(computers.0[0].0.local().join("saves/World").join(file), "base", 1000);
+            }
+            computers.sync(0);
+            computers.deliver(0, |_| true);
+            assert_eq!(computers.sync(1), SyncSummary { copied_down: 3, ..Default::default() });
+            computers
+        }
+
+        fn sync(&mut self, computer: usize) -> SyncSummary {
+            let (dir, state) = &mut self.0[computer];
+            run(dir, state)
+        }
+
+        fn play(&self, computer: usize, files: &[&str], text: &str, seconds_ago: u64) {
+            files.iter().for_each(|file| write(self.0[computer].0.local().join("saves/World").join(file), text, seconds_ago));
+        }
+
+        fn world(&self, computer: usize, name: &str) -> BTreeMap<String, String> {
+            texts(&self.0[computer].0.local().join("saves").join(name))
+        }
+
+        /// The cloud drive brings the files of one computer that match to the other one.
+        fn deliver(&self, from: usize, matches: impl Fn(&str) -> bool) {
+            let (from, to) = (self.0[from].0.cloud(), self.0[1 - from].0.cloud());
+            let files = |root: &Path| -> Vec<String> {
+                walkdir::WalkDir::new(root).into_iter().flatten().filter(|entry| entry.file_type().is_file())
+                    .map(|entry| entry.path().strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/"))
+                    .filter(|file| matches(file)).collect()
+            };
+            files(&to).iter().filter(|file| !from.join(file).exists()).for_each(|file| std::fs::remove_file(to.join(file)).unwrap());
+            for file in files(&from) {
+                std::fs::create_dir_all(to.join(&file).parent().unwrap()).unwrap();
+                std::fs::copy(from.join(&file), to.join(&file)).unwrap();
+                let modified = std::fs::metadata(from.join(&file)).unwrap().modified().unwrap();
+                std::fs::File::options().write(true).open(to.join(&file)).unwrap().set_modified(modified).unwrap();
+            }
+        }
+
+        /// As if the computer has been waiting for `seconds` longer.
+        fn wait(&mut self, computer: usize, seconds: u64) {
+            self.0[computer].1.waiting.values_mut().for_each(|(_, since)| *since -= seconds);
+        }
+    }
+
+    #[test]
+    fn a_world_is_synced_once_all_of_it_arrived() {
+        let order = [".pandora_sync/saves/world.json", "saves/World/level.dat", "saves/World/region/a.mca"];
+        for reversed in [false, true] {
+            let mut computers = Computers::new("arriving");
+            let base = computers.world(1, "World");
+            computers.play(0, &["level.dat", "region/a.mca"], "played", 100);
+            assert_eq!(computers.sync(0).copied_up, 2);
+            let mut order = order;
+            if reversed {
+                order.reverse();
+            }
+            for file in &order[..2] {
+                computers.deliver(0, |path| path == *file);
+                let summary = computers.sync(1);
+                assert_eq!(summary, SyncSummary { waiting: vec!["saves/World".into()], ..Default::default() });
+                assert_eq!(computers.world(1, "World"), base);
+            }
+            computers.deliver(0, |path| path == order[2]);
+            assert_eq!(computers.sync(1), SyncSummary { copied_down: 2, ..Default::default() });
+            assert_eq!(computers.world(1, "World"), computers.world(0, "World"));
+            assert_eq!(computers.sync(1), SyncSummary::default());
+        }
+    }
+
+    #[test]
+    fn a_new_world_is_not_synced_half() {
+        let mut computers = Computers::new("new-world");
+        for file in ["level.dat", "region/a.mca"] {
+            write(computers.0[0].0.local().join("saves/New").join(file), "new", 100);
+        }
+        computers.sync(0);
+        computers.deliver(0, |path| path != "saves/New/region/a.mca");
+        assert_eq!(computers.sync(1).waiting, ["saves/New"]);
+        assert!(computers.world(1, "New").is_empty());
+        computers.deliver(0, |_| true);
+        assert_eq!(computers.sync(1).copied_down, 2);
+    }
+
+    #[test]
+    fn a_deleted_world_is_deleted_everywhere() {
+        let mut computers = Computers::new("deleted-world");
+        std::fs::remove_dir_all(computers.0[0].0.local().join("saves/World")).unwrap();
+        write(computers.0[0].0.local().join("options.txt"), "o", 100);
+        assert_eq!(computers.sync(0).deleted_in_cloud, 3);
+        computers.deliver(0, |path| path != "saves/World/level.dat");
+        assert_eq!(computers.sync(1).waiting, ["saves/World"]);
+        computers.deliver(0, |_| true);
+        assert_eq!(computers.sync(1).deleted_here, 3);
+        assert_eq!(computers.sync(1), SyncSummary::default());
+    }
+
+    /// The cloud drive keeps one version of each file, and the other one under another name if both
+    /// changed it.
+    #[test]
+    fn a_world_synced_by_two_computers_at_the_same_time_is_kept_twice() {
+        for both_changed_the_same_files in [true, false] {
+            let mut computers = Computers::new("same-time");
+            computers.play(0, &["level.dat", "region/a.mca"], "played on a", 100);
+            computers.play(1, if both_changed_the_same_files { &["level.dat", "region/a.mca"] } else { &["region/b.mca"] }, "played on b!", 50);
+            let played = [computers.world(0, "World"), computers.world(1, "World")];
+            computers.sync(0);
+            computers.sync(1);
+
+            // The list and region/a.mca of b, but level.dat of a.
+            let cloud = computers.0[1].0.cloud();
+            let copy = |file: &str, to: &str| {
+                std::fs::copy(computers.0[0].0.cloud().join(file), cloud.join(to)).unwrap();
+            };
+            copy(".pandora_sync/saves/world.json", ".pandora_sync/saves/world-Mac.json");
+            if both_changed_the_same_files {
+                copy("saves/World/region/a.mca", "saves/World/region/a-Mac.mca");
+            } else {
+                computers.deliver(0, |path| path == "saves/World/region/a.mca");
+            }
+            computers.deliver(0, |path| path == "saves/World/level.dat");
+            computers.deliver(1, |_| true);
+
+            for computer in [0, 1] {
+                assert_eq!(computers.sync(computer).waiting, ["saves/World"]);
+                assert_eq!(computers.world(computer, "World"), played[computer]);
+            }
+            // b wrote the list, so it puts its version back.
+            computers.wait(1, TAKE_AFTER_SECS);
+            computers.wait(0, TAKE_AFTER_SECS);
+            assert_eq!(computers.sync(0).waiting, ["saves/World"]);
+            assert!(computers.sync(1).waiting.is_empty());
+            assert_eq!(texts(&computers.0[1].0.cloud().join("saves/World")), played[1]);
+            computers.deliver(1, |_| true);
+
+            assert_eq!(computers.sync(0).conflicts.len(), 1);
+            computers.deliver(0, |_| true);
+            assert_eq!(computers.sync(1).conflicts, []);
+            for computer in [0, 1] {
+                assert_eq!(computers.world(computer, "World"), played[1]);
+                assert_eq!(computers.world(computer, "World (2)"), played[0]);
+                assert_eq!(computers.sync(computer), SyncSummary::default());
+            }
+        }
+    }
+
+    /// A Pandora without lists, or somebody by hand.
+    #[test]
+    fn a_world_changed_without_its_list_is_taken_after_a_while() {
+        let mut computers = Computers::new("no-list");
+        write(computers.0[0].0.cloud().join("saves/World/level.dat"), "by hand", 10);
+        assert_eq!(computers.sync(0).waiting, ["saves/World"]);
+        computers.wait(0, TAKE_AFTER_SECS);
+        assert_eq!(computers.sync(0), SyncSummary { copied_down: 1, ..Default::default() });
+        computers.deliver(0, |_| true);
+        assert_eq!(computers.sync(1), SyncSummary { copied_down: 1, ..Default::default() });
     }
 
     /// The instance sync folder can be inside the cloud folder.
