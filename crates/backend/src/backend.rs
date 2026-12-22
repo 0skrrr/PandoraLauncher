@@ -515,6 +515,7 @@ impl BackendState {
         let mut instance_state = self.instance_state.write();
         for instance in instance_state.instances.iter_mut() {
             let mut killed = false;
+            let mut crashed = false;
 
             instance.processes.retain_mut(|process| {
                 match process.try_wait() {
@@ -522,6 +523,7 @@ impl BackendState {
                     Ok(Some(status)) => {
                         log::info!("Child process {} is no longer alive: {}", process.id(), status);
                         killed = true;
+                        crashed |= status.is_crash();
                         false
                     }
                     Err(err) => {
@@ -561,6 +563,9 @@ impl BackendState {
                 }
             }
 
+            if crashed {
+                crate::crash_helper::check_exit(self, instance);
+            }
             if killed {
                 instance.update_session();
                 self.send.send(instance.create_modify_message());

@@ -127,6 +127,12 @@ impl Processor {
                     cx,
                 );
             },
+            MessageToFrontend::InstanceCrashed { .. } => {
+                self.with_main_window(message, cx, |processor, message, window, cx| {
+                    let MessageToFrontend::InstanceCrashed { id, report } = message else { unreachable!() };
+                    crate::modals::crash::open(id, report, processor.data.clone(), window, cx);
+                });
+            },
             MessageToFrontend::InstancePlaytimeUpdated { id, playtime } => {
                 InstanceEntries::set_playtime(&self.data.instances, id, playtime, cx);
             },

@@ -126,6 +126,7 @@ impl ModrinthSearchPage {
                 .placeholder(t::instance::content::search::mod_())
                 .clean_on_escape()
         });
+        let last_search = crate::modals::crash::take_mod_search(&search_state, window, cx);
 
         let mut can_install_latest = false;
         let mut specific_installed_content_by_project: enum_map::EnumMap<ContentFolder, FxHashMap<Arc<str>, Vec<InstalledContent>>> = Default::default();
@@ -222,7 +223,7 @@ impl ModrinthSearchPage {
             can_install_latest,
             specific_installed_content_by_project,
             all_installed_content_by_project,
-            last_search: Arc::from(""),
+            last_search,
             scroll_handle: UniformListScrollHandle::new(),
             search_error: None,
             image_cache: RetainAllImageCache::new(cx),

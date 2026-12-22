@@ -10,6 +10,7 @@ mod backend_handler;
 mod account;
 mod arcfactory;
 mod cloud_sync;
+mod crash_helper;
 mod curseforge_manual_download;
 mod directories;
 mod duplicate;

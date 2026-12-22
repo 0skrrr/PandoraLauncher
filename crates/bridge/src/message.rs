@@ -380,6 +380,10 @@ pub enum MessageToFrontend {
         playtime: InstancePlaytime,
         status: InstanceStatus,
     },
+    InstanceCrashed {
+        id: InstanceID,
+        report: crate::crash::CrashReport,
+    },
     InstancePlaytimeUpdated {
         id: InstanceID,
         playtime: InstancePlaytime,

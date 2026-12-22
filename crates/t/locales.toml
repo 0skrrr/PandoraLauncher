@@ -5245,3 +5245,48 @@ en = "Play a ready-made pack without setting up an instance."
 en = "No instances yet"
 [shell.no_instances_desc]
 en = "Make one to start playing. You can also import from another launcher in Library."
+
+[crash.title]
+en = "${name: &str} crashed"
+[crash.subtitle_certain]
+en = "This is most likely why:"
+[crash.subtitle_involved]
+en = "These mods show up in the crash. Turning one off is a good way to check."
+[crash.unknown]
+en = "Pandora couldn't find the cause."
+[crash.out_of_memory]
+en = "The game ran out of memory."
+[crash.java_too_old]
+en = "It needs Java ${needs: u32}, but it ran with Java ${has: u32}."
+[crash.missing_mod]
+en = "${by: &str} needs ${needs: &str}, which isn't installed."
+[crash.wrong_version]
+en = "${by: &str} needs ${range: &str} of ${needs: &str}. This instance has ${has: &str}."
+[crash.incompatible]
+en = "${a: &str} and ${b: &str} don't work together."
+[crash.duplicate]
+en = "${name: &str} is installed more than once: ${files: &str}"
+[crash.broken_file]
+en = "${file: &str} is damaged or made for another mod loader."
+[crash.mod_failed]
+en = "${name: &str} crashed while starting."
+[crash.graphics_driver]
+en = "The graphics driver crashed. Update it on the website of your graphics card's maker, then try again."
+[crash.use_memory]
+en = "Use ${gb: u32} GB"
+[crash.open_settings]
+en = "Open settings"
+[crash.use_pandora_java]
+en = "Use Pandora's Java"
+[crash.get_mod]
+en = "Get ${name: &str}"
+[crash.turn_off]
+en = "Turn off ${name: &str}"
+[crash.turned_off]
+en = "${name: &str} is off"
+[crash.open_report]
+en = "Open crash report"
+[crash.open_log]
+en = "Open log"
+[crash.play_again]
+en = "Play again"
