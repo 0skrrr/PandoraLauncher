@@ -17,3 +17,4 @@ pub mod select_icon;
 pub mod unzip_modpack;
 pub mod unused_mods;
 pub mod update_prompt;
+pub mod world;

@@ -5395,3 +5395,43 @@ en = "Not found (${count: usize}):"
 en = "Back"
 [mod_list.add]
 en = "Add ${count: usize}"
+[world.details]
+en = "Backups and size"
+[world.scanning]
+en = "Looking through the world"
+[world.size]
+en = "${size: &str}, ${chunks: usize} chunks"
+[world.mods]
+en = "Mods in this world"
+[world.no_mods]
+en = "None. It only has blocks, items and creatures from Minecraft."
+[world.not_installed]
+en = "Not in this instance"
+[world.unexplored]
+en = "Unexplored chunks"
+[world.nothing_unexplored]
+en = "None. Players spent time in every chunk."
+[world.unexplored_hint]
+en = "In ${count: usize} of ${chunks: usize} chunks, players spent less than a minute. Removing them frees ${size: &str}. Minecraft makes them again when you go there."
+[world.trim]
+en = "Back up and remove"
+[world.trimming]
+en = "Backing up and removing chunks"
+[world.backups]
+en = "Backups"
+[world.no_backups]
+en = "None yet. Backups you make in Minecraft show up here too."
+[world.backups_hint]
+en = "Restoring one moves the world as it is now to Recently deleted."
+[world.back_up]
+en = "Back up now"
+[world.backing_up]
+en = "Backing up"
+[world.restore]
+en = "Restore"
+[world.restoring]
+en = "Restoring"
+[world.deleting]
+en = "Moving to Recently deleted"
+[world.running]
+en = "Close the game to change this world."

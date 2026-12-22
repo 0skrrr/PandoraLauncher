@@ -2002,6 +2002,27 @@ impl BackendState {
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
             MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
             MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
+            MessageToBackend::ListWorldBackups { id, world, channel } => _ = channel.send(crate::worlds::backups(self, id, &world)),
+            MessageToBackend::ScanWorld { id, world, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let channel = Arc::new(channel);
+                    let result = crate::worlds::scan(backend, id, world, { let channel = channel.clone(); move || channel.is_closed() }).await;
+                    if let Some(channel) = Arc::into_inner(channel) {
+                        _ = channel.send(result.map_err(|err| err.to_string()));
+                    }
+                });
+            },
+            MessageToBackend::ChangeWorld { id, world, change, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let result = crate::worlds::change(backend.clone(), id, world, change).await.map_err(|err| err.to_string());
+                    // Nobody is looking at the window any more.
+                    if let Err(Err(err)) = channel.send(result) {
+                        backend.send.send_error(format!("Unable to change the world: {err}"));
+                    }
+                });
+            },
             MessageToBackend::FindListedContent { id, text, channel } => {
                 let backend = self.clone();
                 tokio::spawn(async move {

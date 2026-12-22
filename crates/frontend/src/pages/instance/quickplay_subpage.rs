@@ -280,7 +280,8 @@ impl ListDelegate for WorldsListDelegate {
                 .gap_1()
                 .child(
                     div()
-                        .child(Button::new(ix).success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
+                        .flex_none()
+                        .child(Button::new(ix).w_8().success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
                             root::start_instance(
                                 id,
                                 name.clone(),
@@ -293,7 +294,12 @@ impl ListDelegate for WorldsListDelegate {
                         .px_2(),
                 )
                 .child(icon.size_16().min_w_16().min_h_16())
-                .child(description),
+                .child(description.flex_1().min_w_0())
+                .children(self.data.instances.read(cx).entries.get(&id).cloned().map(|instance| {
+                    let (summary, backend_handle) = (summary.clone(), self.data.backend_handle.clone());
+                    Button::new(("world-details", ix.row)).ghost().icon(PandoraIcon::Ellipsis).tooltip(t::world::details())
+                        .on_click(move |_, window, cx| crate::modals::world::open(instance.clone(), &summary, backend_handle.clone(), window, cx))
+                })),
         );
 
         Some(item)
@@ -468,7 +474,7 @@ impl ListDelegate for ServersListDelegate {
                     .gap_1()
                     .child(
                         div()
-                            .child(Button::new(ix).success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
+                            .child(Button::new(ix).w_8().success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
                                 root::start_instance(
                                     id,
                                     name.clone(),

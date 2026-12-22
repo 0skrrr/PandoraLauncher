@@ -1,0 +1,264 @@
+//! Backing up, restoring and trimming the worlds of an instance.
+//!
+//! Backups are zip files in `.minecraft/backups`, made the way Minecraft's own Make Backup button
+//! makes them, so either can use the other's.
+
+use std::{fs::File, io::{self, BufReader, BufWriter}, path::{Path, PathBuf}, sync::Arc};
+
+use bridge::{
+    instance::{ContentFolder, InstanceID},
+    safe_path::SafePath,
+    worlds::{NeededMod, WorldBackup, WorldChange, WorldScan},
+};
+use chrono::NaiveDateTime;
+use walkdir::WalkDir;
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+use crate::{BackendState, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, instance::Instance, recently_deleted, world_scan};
+
+const DATE_FORMAT: &str = "%Y-%m-%d_%H-%M-%S";
+const DATE_LEN: usize = "2026-12-22_01-30-00".len();
+/// Minecraft keeps this file open while the world is.
+const LOCK_FILE: &str = "session.lock";
+
+struct World {
+    path: PathBuf,
+    folder: String,
+    backups: PathBuf,
+}
+
+impl World {
+    fn new(dot_minecraft: &Path, saves: &Path, world: &SafePath) -> io::Result<Self> {
+        let folder = world.file_name().ok_or_else(|| io::Error::other("Not a world"))?.to_string();
+        Ok(Self { path: world.to_path(saves), folder, backups: dot_minecraft.join("backups") })
+    }
+
+    fn of(instance: &Instance, world: &SafePath) -> io::Result<Self> {
+        Self::new(&instance.dot_minecraft_path, &instance.saves_path, world)
+    }
+
+    /// The date in the name of a backup of this world.
+    fn backup_date(&self, filename: &str) -> Option<NaiveDateTime> {
+        let name = filename.strip_suffix(".zip")?;
+        let date = name.get(..DATE_LEN)?;
+        // Minecraft adds a number if the name is taken.
+        let folder = name[DATE_LEN..].strip_prefix('_')?.strip_prefix(&self.folder)?;
+        let is_number = |text: &str| text.strip_prefix("_(").and_then(|text| text.strip_suffix(')')).is_some_and(|n| n.parse::<u32>().is_ok());
+        (folder.is_empty() || is_number(folder)).then(|| NaiveDateTime::parse_from_str(date, DATE_FORMAT).ok())?
+    }
+
+    /// Newest first.
+    fn backups(&self) -> Vec<WorldBackup> {
+        let entries = std::fs::read_dir(&self.backups).into_iter().flatten().flatten();
+        let mut backups: Vec<_> = entries.filter_map(|entry| {
+            let filename = entry.file_name().into_string().ok()?;
+            let date = self.backup_date(&filename)?;
+            let size = entry.metadata().ok()?.len();
+            Some((date, WorldBackup { filename: filename.into(), date: date.format("%Y-%m-%d %H:%M").to_string(), size }))
+        }).collect();
+        backups.sort_by(|(a, _), (b, _)| b.cmp(a));
+        backups.into_iter().map(|(_, backup)| backup).collect()
+    }
+
+    fn backup_path(&self, filename: &str) -> io::Result<PathBuf> {
+        // This also makes sure that it's a name and not a path to somewhere else.
+        let path = SafePath::new(filename).filter(|path| path.file_name() == Some(filename));
+        match path {
+            Some(path) if self.backup_date(filename).is_some() => Ok(path.to_path(&self.backups)),
+            _ => Err(io::Error::other("Not a backup of this world")),
+        }
+    }
+
+    fn back_up(&self) -> io::Result<()> {
+        std::fs::create_dir_all(&self.backups)?;
+        let path = self.backups.join(format!("{}_{}.zip", chrono::Local::now().format(DATE_FORMAT), self.folder));
+        if path.exists() {
+            return Err(io::Error::other("There is a backup from this second already"));
+        }
+        let unfinished = path.with_added_extension("unfinished");
+        let result = self.write_zip(&unfinished).and_then(|()| std::fs::rename(&unfinished, &path));
+        if result.is_err() {
+            _ = std::fs::remove_file(&unfinished);
+        }
+        result
+    }
+
+    fn write_zip(&self, path: &Path) -> io::Result<()> {
+        let mut zip = ZipWriter::new(BufWriter::new(File::create(path)?));
+        for entry in WalkDir::new(&self.path) {
+            let entry = entry?;
+            if !entry.file_type().is_file() || entry.file_name() == LOCK_FILE {
+                continue;
+            }
+            let relative = entry.path().strip_prefix(&self.path).map_err(io::Error::other)?;
+            let name = relative.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/");
+            let size = entry.metadata()?.len();
+            // Chunks are compressed already, so trying harder is a waste of time.
+            let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1))
+                .large_file(size >= u32::MAX as u64);
+            zip.start_file(format!("{}/{name}", self.folder), options)?;
+            io::copy(&mut File::open(entry.path())?, &mut zip)?;
+        }
+        zip.finish()?.into_inner().map_err(|err| err.into_error())?.sync_all()
+    }
+
+    /// The world that the backup replaces moves to Recently deleted.
+    fn restore(&self, backup: &str, directories: &LauncherDirectories, instance: &str) -> io::Result<()> {
+        let backup = self.backup_path(backup)?;
+        // Next to the world, so that it can be moved in place at once.
+        let unfinished = self.path.with_file_name(format!(".restoring {}", self.folder));
+        _ = std::fs::remove_dir_all(&unfinished);
+        let result = unzip(&backup, &unfinished).and_then(|()| {
+            if self.path.exists() {
+                recently_deleted::move_in_as(directories, &self.path, &format!("{instance} - {}", self.folder))?;
+            }
+            std::fs::rename(&unfinished, &self.path)
+        });
+        if result.is_err() {
+            _ = std::fs::remove_dir_all(&unfinished);
+        }
+        result
+    }
+}
+
+/// Unzips a backup without the folder that everything in it is in.
+fn unzip(backup: &Path, to: &Path) -> io::Result<()> {
+    let mut zip = ZipArchive::new(BufReader::new(File::open(backup)?))?;
+    for index in 0..zip.len() {
+        let mut file = zip.by_index(index)?;
+        let Some(path) = file.enclosed_name() else {
+            return Err(io::Error::other("The backup is damaged"));
+        };
+        let path = to.join(path.iter().skip(1).collect::<PathBuf>());
+        if file.is_dir() {
+            std::fs::create_dir_all(&path)?;
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        io::copy(&mut file, &mut File::create(&path)?)?;
+    }
+    if to.join("level.dat").is_file() { Ok(()) } else { Err(io::Error::other("The backup has no world in it")) }
+}
+
+pub fn backups(backend: &BackendState, id: InstanceID, world: &SafePath) -> Vec<WorldBackup> {
+    let world = backend.instance_state.write().instances.get_mut(id).map(|instance| World::of(instance, world));
+    world.and_then(Result::ok).map(|world| world.backups()).unwrap_or_default()
+}
+
+/// Reads the whole world, which can take a while. Stops when `cancelled`.
+pub async fn scan(backend: Arc<BackendState>, id: InstanceID, world: SafePath, cancelled: impl Fn() -> bool + Send + Sync + 'static) -> io::Result<WorldScan> {
+    let world = backend.instance_state.write().instances.get_mut(id).map(|instance| World::of(instance, &world))
+        .ok_or_else(|| io::Error::other("The instance is gone"))??;
+    let mods = Instance::load_content(backend, id, ContentFolder::Mods).await.unwrap_or_default();
+    tokio::task::spawn_blocking(move || {
+        let size = WalkDir::new(&world.path).into_iter().flatten().filter_map(|entry| entry.metadata().ok())
+            .filter(|metadata| metadata.is_file()).map(|metadata| metadata.len()).sum();
+        let scan = world_scan::scan(&world.path, &cancelled)?;
+        let mut mods: Vec<_> = scan.namespaces.into_iter().map(|id| {
+            let installed = mods.iter().find(|summary| summary.content_summary.id.as_deref() == Some(&id));
+            NeededMod { installed: installed.map(|summary| summary.content_summary.name.clone().unwrap_or_else(|| id.as_str().into())), id }
+        }).collect();
+        // The missing ones first.
+        mods.sort_by_key(|needed| (needed.installed.is_some(), needed.id.clone()));
+        Ok(WorldScan { size, chunks: scan.chunks, unvisited: scan.unvisited, unvisited_size: scan.unvisited_size, mods })
+    }).await.map_err(io::Error::other)?
+}
+
+pub async fn change(backend: Arc<BackendState>, id: InstanceID, world: SafePath, change: WorldChange) -> io::Result<()> {
+    // Launches wait for this lock, so the game can't open the world halfway, and sync doesn't
+    // copy half a world.
+    let _guard = SYNC_LOCK.lock().await;
+    let (world, name) = {
+        let mut instance_state = backend.instance_state.write();
+        let instance = instance_state.instances.get_mut(id).ok_or_else(|| io::Error::other("The instance is gone"))?;
+        if crate::mod_search::is_in_use(instance) {
+            return Err(io::Error::other("Close the game first"));
+        }
+        (World::of(instance, &world)?, instance.name)
+    };
+    tokio::task::spawn_blocking(move || match change {
+        WorldChange::BackUp => world.back_up(),
+        WorldChange::Restore { backup } => world.restore(&backup, &backend.directories, &name),
+        WorldChange::DeleteBackup { backup } => {
+            recently_deleted::move_in(&backend.directories, &world.backup_path(&backup)?).map(|_| ())
+        },
+        WorldChange::Trim => {
+            world.back_up()?;
+            world_scan::trim(&world.path)
+        },
+    }).await.map_err(io::Error::other)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world_scan::tests::{TempDir, make_world};
+
+    fn world(dot_minecraft: &Path) -> World {
+        let world = World::new(dot_minecraft, &dot_minecraft.join("saves"), &SafePath::new("New World").unwrap()).unwrap();
+        make_world(&world.path);
+        std::fs::write(world.path.join("level.dat"), "1").unwrap();
+        std::fs::write(world.path.join(LOCK_FILE), "").unwrap();
+        world
+    }
+
+    fn files(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files: Vec<_> = WalkDir::new(folder).into_iter().flatten().filter(|entry| entry.file_type().is_file())
+            .map(|entry| (entry.path().strip_prefix(folder).unwrap().to_path_buf(), std::fs::read(entry.path()).unwrap())).collect();
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn backs_up_and_restores() {
+        let temp = TempDir::new(line!());
+        let world = world(&temp.path().join("instances/Survival/.minecraft"));
+        let directories = LauncherDirectories::new(temp.path().into());
+        world.back_up().unwrap();
+        let backups = world.backups();
+        assert_eq!(backups.len(), 1);
+
+        let mut before = files(&world.path);
+        std::fs::write(world.path.join("level.dat"), "2").unwrap();
+        std::fs::write(world.path.join("new.dat"), "").unwrap();
+        world.restore(&backups[0].filename, &directories, "Survival").unwrap();
+        before.retain(|(path, _)| path != Path::new(LOCK_FILE));
+        assert_eq!(files(&world.path), before);
+
+        let deleted: Vec<_> = std::fs::read_dir(recently_deleted::folder(&directories)).unwrap().flatten().map(|entry| entry.path()).collect();
+        assert_eq!(deleted.len(), 1);
+        assert!(deleted[0].to_str().unwrap().ends_with("Survival - New World"));
+        assert_eq!(std::fs::read(deleted[0].join("level.dat")).unwrap(), b"2");
+        assert_eq!(std::fs::read_dir(world.path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_damaged_backup_changes_nothing() {
+        let temp = TempDir::new(line!());
+        let world = world(&temp.path().join(".minecraft"));
+        let before = files(&world.path);
+        std::fs::create_dir_all(&world.backups).unwrap();
+        std::fs::write(world.backups.join("2026-01-01_10-00-00_New World.zip"), "no zip").unwrap();
+        assert!(world.restore("2026-01-01_10-00-00_New World.zip", &LauncherDirectories::new(temp.path().into()), "Survival").is_err());
+        assert_eq!(files(&world.path), before);
+        assert_eq!(std::fs::read_dir(world.path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn knows_the_backups_of_a_world() {
+        let world = World::new(Path::new("a"), Path::new("a/saves"), &SafePath::new("New World").unwrap()).unwrap();
+        for (filename, is_backup) in [
+            ("2026-12-22_01-30-00_New World.zip", true),
+            ("2026-12-22_01-30-00_New World_(1).zip", true),
+            ("2026-12-22_01-30-00_New World (1).zip", false),
+            ("2026-12-22_01-30-00_New World 2.zip", false),
+            ("2026-12-22_01-30-00_New World.zip.unfinished", false),
+            ("New World.zip", false),
+            ("../2026-12-22_01-30-00_New World.zip", false),
+        ] {
+            assert_eq!(world.backup_path(filename).is_ok(), is_backup, "{filename}");
+        }
+    }
+}

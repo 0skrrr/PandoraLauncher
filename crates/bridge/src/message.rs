@@ -355,6 +355,23 @@ pub enum MessageToBackend {
     /// Answered with `ModGroupsChanged`.
     LoadModGroups { id: InstanceID },
     SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
+    ListWorldBackups {
+        id: InstanceID,
+        world: crate::safe_path::SafePath,
+        channel: tokio::sync::oneshot::Sender<Vec<crate::worlds::WorldBackup>>,
+    },
+    /// Stops when the other end of `channel` is dropped.
+    ScanWorld {
+        id: InstanceID,
+        world: crate::safe_path::SafePath,
+        channel: tokio::sync::oneshot::Sender<Result<crate::worlds::WorldScan, String>>,
+    },
+    ChangeWorld {
+        id: InstanceID,
+        world: crate::safe_path::SafePath,
+        change: crate::worlds::WorldChange,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
     /// Looks up what is in a pasted list. The answer is an error message if that fails.
     FindListedContent {
         id: InstanceID,

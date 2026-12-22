@@ -13,6 +13,7 @@ pub mod local_file;
 pub mod mod_list;
 pub mod mod_search;
 pub mod undo_update;
+pub mod worlds;
 pub mod modal_action;
 pub mod manual_download;
 pub mod notify_signal;
