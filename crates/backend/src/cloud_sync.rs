@@ -78,6 +78,10 @@ const TIME_TOLERANCE_SECS: u64 = 2;
 /// Folders whose files are never deleted by sync, only copied.
 const NEVER_DELETE: &[&str] = &[".voxy"];
 
+/// The folders with worlds. Everything in one of these is synced as a whole. Those of Bedrock Edition
+/// are here too, with its packs.
+const WHOLE_FOLDERS: &[&str] = &["saves", "minecraftWorlds", "behavior_packs", "resource_packs", "skin_packs"];
+
 /// Files the operating system leaves in folders someone looked at. Not worth syncing.
 const SYSTEM_FILES: &[&str] = &[".DS_Store", "desktop.ini", "Thumbs.db"];
 
@@ -817,8 +821,8 @@ impl TwoWaySync<'_> {
 /// The folder of the world or database that `relative` is in.
 fn unit_of<'a>(relative: &'a str, databases: &BTreeSet<String>) -> Option<&'a str> {
     let inner = relative.strip_prefix(".minecraft/").unwrap_or(relative);
-    if let Some((world, _)) = inner.strip_prefix("saves/").and_then(|rest| rest.split_once('/')) {
-        return Some(&relative[..relative.len() - inner.len() + "saves/".len() + world.len()]);
+    if let Some((folder, rest)) = inner.split_once('/') && WHOLE_FOLDERS.contains(&folder) && let Some((_, file)) = rest.split_once('/') {
+        return Some(&relative[..relative.len() - file.len() - 1]);
     }
     Some(folder_of(relative)).filter(|folder| databases.contains(*folder))
 }
@@ -867,7 +871,7 @@ pub fn two_way_sync(local: &Path, cloud: &Path, state: &mut SyncState, skip: &dy
 
 /// Removes the empty folders that deleted worlds leave behind, which would show up as broken worlds.
 fn remove_empty_worlds(side: &Side) {
-    for saves in ["saves", ".minecraft/saves"] {
+    for saves in WHOLE_FOLDERS.iter().copied().chain([".minecraft/saves"]) {
         if side.scan.is_behind_link(saves) {
             continue;
         }

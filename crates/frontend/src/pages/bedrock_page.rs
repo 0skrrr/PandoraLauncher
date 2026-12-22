@@ -1,43 +1,45 @@
-//! Minecraft Bedrock Edition: starting it, and its add-ons.
+//! Minecraft Bedrock Edition: starting it, and its worlds and add-ons.
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
 
-use bridge::{bedrock::{Bedrock, BedrockGame, BedrockMac, BedrockMacStep, BedrockPack, BedrockPackKind, BedrockTask}, message::MessageToBackend, modal_action::ModalAction};
+use bridge::{bedrock::{Bedrock, BedrockGame, BedrockMac, BedrockMacStep, BedrockPack, BedrockPackKind, BedrockSetup, BedrockTask, BedrockVersions, BedrockWorld, BedrockWorldChange}, message::MessageToBackend, modal_action::ModalAction};
+use chrono::{DateTime, Local};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, Icon, WindowExt, h_flex, notification::{Notification, NotificationType}, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, WindowExt, button::Button, h_flex, menu::{DropdownMenu, PopupMenuItem}, notification::{Notification, NotificationType}, v_flex};
 
 use crate::{
     component::{pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px}, pixel_button::PxButton},
     entity::DataEntities,
     icon::PandoraIcon,
-    modals::world::format_size,
+    modals::{bedrock as dialogs, world::format_size},
     pages::page::Page,
     png_render_cache,
     ui::PageType,
 };
 
-/// Starts Minecraft for Windows.
-const PLAY: &str = "minecraft://";
 const GET_WINDOWS: &str = "https://apps.microsoft.com/detail/9NBLGGH2JHXJ";
 const ROSETTA_LICENSE: &str = "https://www.apple.com/legal/sla/";
 /// How often to look again while something runs that this page didn't start.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
+/// What Blockintosh allows.
+const MAX_SETUP_NAME: usize = 40;
 
 pub struct BedrockPage {
     data: DataEntities,
     /// `None` while looking for it.
     bedrock: Option<Bedrock>,
     busy: bool,
-    /// A newer version for a Mac. On Windows the Microsoft Store has them.
-    update: Option<Arc<str>>,
+    changing_world: bool,
+    /// The versions for a Mac. On Windows the Microsoft Store has them.
+    versions: BedrockVersions,
     _look_again: Task<()>,
 }
 
 impl BedrockPage {
     pub fn new(data: &DataEntities, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut page = Self { data: data.clone(), bedrock: None, busy: false, update: None, _look_again: Task::ready(()) };
+        let mut page = Self { data: data.clone(), bedrock: None, busy: false, changing_world: false, versions: Default::default(), _look_again: Task::ready(()) };
         page.load(cx);
-        page.find_update(cx);
+        page.find_versions(cx);
         page
     }
 
@@ -47,7 +49,8 @@ impl BedrockPage {
         cx.spawn(async move |page, cx| {
             let Ok(bedrock) = bedrock.await else { return };
             _ = page.update(cx, |page, cx| {
-                if let BedrockGame::Mac(mac) = &bedrock.game && !page.busy && (mac.busy || mac.running) {
+                let is_busy = matches!(&bedrock.game, BedrockGame::Mac(mac) if mac.busy);
+                if !page.busy && (is_busy || bedrock.game.is_running()) {
                     page._look_again = cx.spawn(async move |page, cx| {
                         cx.background_executor().timer(LOOK_AGAIN).await;
                         _ = page.update(cx, |page, cx| page.load(cx));
@@ -59,32 +62,112 @@ impl BedrockPage {
         }).detach();
     }
 
-    fn find_update(&mut self, cx: &mut Context<Self>) {
+    fn find_versions(&mut self, cx: &mut Context<Self>) {
         if !cfg!(target_os = "macos") {
             return;
         }
-        let (channel, update) = tokio::sync::oneshot::channel();
-        self.data.backend_handle.send(MessageToBackend::FindBedrockUpdate { channel });
+        let (channel, versions) = tokio::sync::oneshot::channel();
+        self.data.backend_handle.send(MessageToBackend::FindBedrockVersions { channel });
         cx.spawn(async move |page, cx| {
-            let Ok(update) = update.await else { return };
+            let Ok(versions) = versions.await else { return };
             _ = page.update(cx, |page, cx| {
-                page.update = update.map(Into::into);
+                page.versions = versions;
                 cx.notify();
             });
         }).detach();
     }
 
-    fn run(&mut self, task: BedrockTask, window: &mut Window, cx: &mut Context<Self>) {
+    /// The versions that can be downloaded and aren't on this Mac.
+    pub fn missing_versions(&self) -> Vec<Arc<str>> {
+        let Some(Bedrock { game: BedrockGame::Mac(mac), .. }) = &self.bedrock else { return Vec::new() };
+        let is_here = |version: &Arc<str>| mac.version.as_ref() == Some(version) || mac.other_versions.iter().any(|(other, _)| other == version);
+        self.versions.all.iter().filter(|version| !is_here(version)).cloned().collect()
+    }
+
+    pub fn world(&self, path: &str) -> Option<&BedrockWorld> {
+        self.bedrock.as_ref()?.worlds.iter().find(|world| &*world.path == path)
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.bedrock.as_ref().is_some_and(|bedrock| bedrock.game.is_running())
+    }
+
+    pub fn is_changing_world(&self) -> bool {
+        self.changing_world
+    }
+
+    pub fn can_change_worlds(&self) -> bool {
+        !self.busy && !self.is_running()
+    }
+
+    pub fn change_world(&mut self, path: Arc<str>, change: BedrockWorldChange, window: &mut Window, cx: &mut Context<Self>) {
+        self.busy = true;
+        self.changing_world = true;
+        cx.notify();
+        let name = self.world(&path).map(|world| world.name.clone()).unwrap_or_default();
+        let done = match &change {
+            BedrockWorldChange::Export { .. } => Some(t::bedrock::exported(&name).to_string()),
+            BedrockWorldChange::Delete => Some(t::bedrock::deleted(&name).to_string()),
+            _ => None,
+        };
+        let (channel, changed) = tokio::sync::oneshot::channel();
+        self.data.backend_handle.send(MessageToBackend::ChangeBedrockWorld { path, change, channel });
+        cx.spawn_in(window, async move |page, cx| {
+            let Ok(changed) = changed.await else { return };
+            _ = page.update_in(cx, |page, window, cx| {
+                match (changed, done) {
+                    (Ok(()), Some(done)) => window.push_notification((NotificationType::Info, SharedString::from(done)), cx),
+                    (Ok(()), None) => {},
+                    (Err(err), _) => window.push_notification((NotificationType::Error, SharedString::from(err)), cx),
+                }
+                page.busy = false;
+                page.changing_world = false;
+                page.load(cx);
+            });
+        }).detach();
+    }
+
+    /// Syncs, and first changes the folder if `folder` is given.
+    fn sync(&mut self, folder: Option<Option<PathBuf>>, cx: &mut Context<Self>) {
+        self.busy = true;
+        cx.notify();
+        let (channel, synced) = tokio::sync::oneshot::channel();
+        self.data.backend_handle.send(match folder {
+            Some(folder) => MessageToBackend::SetBedrockSyncFolder { folder, channel },
+            None => MessageToBackend::SyncBedrock { channel },
+        });
+        cx.spawn(async move |page, cx| {
+            _ = synced.await;
+            _ = page.update(cx, |page, cx| {
+                page.busy = false;
+                page.load(cx);
+            });
+        }).detach();
+    }
+
+    fn pick_sync_folder(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        cx.spawn(async move |page, cx| {
+            let Ok(Ok(Some(mut folders))) = picked.await else { return };
+            _ = page.update(cx, |page, cx| page.sync(Some(folders.pop()), cx));
+        }).detach();
+    }
+
+    pub fn run(&mut self, task: BedrockTask, window: &mut Window, cx: &mut Context<Self>) {
         let modal_action = ModalAction::default();
         let (channel, finished) = tokio::sync::oneshot::channel();
         let (is_play, is_stop) = (task == BedrockTask::Play, task == BedrockTask::Stop);
+        let takes_long = matches!(task, BedrockTask::SetUp | BedrockTask::InstallRosetta | BedrockTask::SignIn | BedrockTask::Download { .. } | BedrockTask::CopySetup { .. });
         self.data.backend_handle.send(MessageToBackend::RunBedrockTask { task, modal_action: modal_action.clone(), channel });
         if !is_stop {
             self.busy = true;
         }
-        if is_play && let Some(Bedrock { game: BedrockGame::Mac(mac), .. }) = &mut self.bedrock {
-            mac.running = true;
-        } else if !is_stop {
+        if is_play && let Some(bedrock) = &mut self.bedrock {
+            match &mut bedrock.game {
+                BedrockGame::Mac(BedrockMac { running, .. }) | BedrockGame::Windows { running, .. } => *running = true,
+                BedrockGame::Missing | BedrockGame::Unavailable => {},
+            }
+        } else if takes_long {
             // Only shows the progress. The answer below says how it went.
             crate::modals::generic::show_notification(window, cx, t::bedrock::failed().into(), modal_action);
         }
@@ -104,7 +187,7 @@ impl BedrockPage {
                         page.busy = false;
                     }
                     page.load(cx);
-                    page.find_update(cx);
+                    page.find_versions(cx);
                 });
             });
         }).detach();
@@ -169,8 +252,126 @@ impl BedrockPage {
             .on_click(move |_, window, cx| crate::open_folder(&folder, window, cx))
     }
 
+    /// Chooses an instance, which has its own worlds and packs.
+    fn render_setups(&self, mac: &BedrockMac, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let page = cx.entity();
+        let (setups, used) = (mac.setups.clone(), mac.setup.clone());
+        let name = setups.iter().find(|setup| setup.id == used).map(|setup| setup.name.clone()).unwrap_or_default();
+        let is_default = &*used == BedrockSetup::DEFAULT;
+        let can_change = !self.busy && !mac.busy && !mac.running;
+        Button::new("bedrock-setups")
+            .font_family(display_font(cx)).font_weight(FontWeight::MEDIUM)
+            .label(SharedString::from(t::bedrock::instance(&name).to_string())).icon(PandoraIcon::ChevronDown)
+            .dropdown_menu(move |menu, window, _| {
+                let item = |label: SharedString, on_click: fn(&mut BedrockPage, Arc<str>, &mut Window, &mut Context<BedrockPage>), value: &Arc<str>| {
+                    let value = value.clone();
+                    PopupMenuItem::new(label).on_click(window.listener_for(&page, move |page, _, window, cx| on_click(page, value.clone(), window, cx)))
+                };
+                let menu = setups.iter().fold(menu, |menu, setup| menu.item(
+                    item(setup.name.clone().into(), |page, id, window, cx| page.run(BedrockTask::UseSetup { id }, window, cx), &setup.id)
+                        .checked(setup.id == used).disabled(!can_change)
+                )).separator()
+                    .item(item(t::bedrock::new_instance().into(), |_, _, window, cx| {
+                        ask_setup_name(t::bedrock::new_instance(), "", |name| BedrockTask::NewSetup { name }, window, cx);
+                    }, &name).disabled(!can_change))
+                    .item(item(t::bedrock::copy_instance().into(), |_, name, window, cx| {
+                        ask_setup_name(t::bedrock::copy_instance(), &t::bedrock::copy_of(&name).to_string(), |name| BedrockTask::CopySetup { name }, window, cx);
+                    }, &name).disabled(!can_change));
+                if is_default {
+                    return menu;
+                }
+                menu.item(item(t::bedrock::rename_instance().into(), |_, name, window, cx| {
+                    ask_setup_name(t::bedrock::rename_instance(), &name, |name| BedrockTask::RenameSetup { name }, window, cx);
+                }, &name).disabled(!can_change))
+                    .item(item(t::bedrock::remove_instance().into(), |_, name, window, cx| {
+                        let page = cx.entity();
+                        let title = t::bedrock::remove_title(&name).to_string().into();
+                        dialogs::confirm(title, t::bedrock::remove_text(), t::bedrock::remove_instance(), window, cx, move |window, cx| {
+                            page.update(cx, |page, cx| page.run(BedrockTask::RemoveSetup, window, cx));
+                        });
+                    }, &name).disabled(!can_change))
+            })
+    }
+
+    fn render_sync(&self, bedrock: &Bedrock, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let muted = token_color("text-muted", cx).unwrap_or(cx.theme().muted_foreground);
+        let folder = bedrock.sync_folder.as_ref().map(|folder| folder.to_string_lossy().into_owned());
+        let is_default = !matches!(&bedrock.game, BedrockGame::Mac(mac) if &*mac.setup != BedrockSetup::DEFAULT);
+        let about = match &folder {
+            Some(folder) => t::bedrock::synced_with(folder).to_string(),
+            None => t::bedrock::sync_about().to_string(),
+        };
+        let can_sync = self.can_change_worlds();
+        let pick = PxButton::new("bedrock-sync-folder").disabled(!can_sync).on_click(cx.listener(|page, _, _, cx| page.pick_sync_folder(cx)));
+        v_flex().gap(token_px("space-3", 12.0, cx)).child(self.heading(t::bedrock::sync(), cx))
+            .child(div().text_color(muted).child(about))
+            .when(!is_default, |this| this.child(div().text_color(muted).child(t::bedrock::only_default_synced())))
+            .child(match folder {
+                None => h_flex().child(pick.label(t::bedrock::choose_folder())),
+                Some(_) => h_flex().gap_2()
+                    .child(PxButton::new("bedrock-sync-now").label(t::bedrock::sync_now()).disabled(!can_sync || !is_default)
+                        .on_click(cx.listener(|page, _, _, cx| page.sync(None, cx))))
+                    .child(pick.ghost().label(t::bedrock::other_folder()))
+                    .child(PxButton::new("bedrock-sync-off").ghost().label(t::bedrock::sync_off()).disabled(!can_sync)
+                        .on_click(cx.listener(|page, _, _, cx| page.sync(Some(None), cx)))),
+            })
+    }
+
+    fn heading(&self, title: &'static str, cx: &App) -> Div {
+        div().pt(token_px("space-3", 12.0, cx)).font_family(display_font(cx)).text_size(px(18.0)).line_height(px(22.0)).font_weight(FontWeight::SEMIBOLD).child(title)
+    }
+
+    /// The worlds and packs, and what syncs them.
+    fn render_contents(&self, bedrock: &Bedrock, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
+        let colors = || FrameColors {
+            fill: Some(token_color("bg-elevated", cx).unwrap_or(theme.background)),
+            border: Some(token_color("border", cx).unwrap_or(theme.border)),
+            bevel_top: token_color("bevel-light", cx),
+            bevel_bottom: None,
+        };
+        let (world_colors, pack_colors) = (colors(), colors());
+        let (worlds, packs) = (&bedrock.worlds, &bedrock.packs);
+        let about = |text: &'static str| div().text_color(muted).child(text);
+        let world_rows = worlds.iter().enumerate().fold(v_flex(), |rows, (index, world)| rows.child(self.render_world(index, world, index + 1 == worlds.len(), cx)));
+        let pack_rows = packs.iter().enumerate().fold(v_flex(), |rows, (index, pack)| rows.child(self.render_pack(index, pack, index + 1 == packs.len(), cx)));
+
+        v_flex().gap(token_px("space-4", 16.0, cx))
+            .child(self.heading(t::bedrock::worlds(), cx))
+            .map(|this| if worlds.is_empty() { this.child(about(t::bedrock::no_worlds())) } else { this.child(Frame::new(world_colors).large().render("bedrock-worlds", world_rows, cx)) })
+            .child(self.heading(t::bedrock::addons(), cx))
+            .child(about(if packs.is_empty() { t::bedrock::none() } else { t::bedrock::turn_on() }))
+            .child(h_flex().gap_2().child(self.find_button()).child(self.add_button(cx)))
+            .when(!packs.is_empty(), |this| this.child(Frame::new(pack_colors).large().render("bedrock-packs", pack_rows, cx)))
+            .child(self.render_sync(bedrock, cx))
+    }
+
+    fn render_world(&self, index: usize, world: &BedrockWorld, is_last: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
+        let border = token_color("border", cx).unwrap_or(theme.border);
+        let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
+        let art = match world.icon.clone() {
+            Some(icon) => png_render_cache::render_with_transform(icon, png_render_cache::ImageTransformation::ResizeToWidth { width: 128 }, cx)
+                .w(px(64.0)).h(px(36.0)).object_fit(ObjectFit::Cover).into_any_element(),
+            None => Icon::new(PandoraIcon::Globe).size(if is_pixel(cx) { px(24.0) } else { px(16.0) }).into_any_element(),
+        };
+        let played = DateTime::from_timestamp(world.played, 0).map(|date| date.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string()).unwrap_or_default();
+        let opened = world.clone();
+        h_flex().w_full().gap(token_px("space-3", 12.0, cx)).px(px(14.0)).py(px(10.0))
+            .when(!is_last, |this| this.border_b(border_width).border_color(border))
+            .child(div().w(px(64.0)).h(px(36.0)).flex_none().flex().items_center().justify_center().overflow_hidden()
+                .bg(token_color("bg-active", cx).unwrap_or(cx.theme().muted)).text_color(muted).child(art))
+            .child(v_flex().flex_1().min_w_0()
+                .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(SharedString::from(world.name.clone())))
+                .child(div().truncate().text_sm().text_color(muted).child(format!("{played} · {}", format_size(world.size)))))
+            .child(PxButton::new(("open-world", index)).ghost().label(t::bedrock::manage())
+                .on_click(cx.listener(move |_, _, window, cx| dialogs::open_world(cx.entity(), &opened, window, cx))))
+    }
+
     /// Everything on a Mac, except for the title.
-    fn render_mac(&self, mac: &BedrockMac, packs: AnyElement, cx: &mut Context<Self>) -> Div {
+    fn render_mac(&self, mac: &BedrockMac, contents: Div, cx: &mut Context<Self>) -> Div {
         let muted = token_color("text-muted", cx).unwrap_or(cx.theme().muted_foreground);
         let about = |text: SharedString| div().text_color(muted).child(text);
         let busy = self.busy || mac.busy;
@@ -178,7 +379,8 @@ impl BedrockPage {
             PxButton::new(id).icon(icon).label(label).disabled(busy)
                 .on_click(cx.listener(move |page, _, window, cx| page.run(task.clone(), window, cx)))
         };
-        let content = v_flex().gap(token_px("space-4", 16.0, cx));
+        let content = v_flex().gap(token_px("space-4", 16.0, cx))
+            .when(mac.setups.len() > 1 || mac.step == BedrockMacStep::Ready, |this| this.child(h_flex().child(self.render_setups(mac, cx))));
 
         match &mac.step {
             BedrockMacStep::SetUp => content.child(about(t::bedrock::mac_set_up().into())).child(about(t::bedrock::mac_set_up_size().into()))
@@ -209,25 +411,29 @@ impl BedrockPage {
                 } else {
                     task("play-bedrock", PandoraIcon::Play, t::shell::play().into(), BedrockTask::Play, cx).primary()
                 };
-                let old_versions = mac.old_versions.iter().enumerate().map(|(index, (version, folder))| {
-                    let task = BedrockTask::DeleteVersion { folder: folder.clone() };
-                    h_flex().gap_2().child(about(t::bedrock::old_version(version).to_string().into()))
-                        .child(PxButton::new(("delete-version", index)).ghost().icon(PandoraIcon::Trash2).label(t::bedrock::delete_version()).disabled(busy || mac.running)
-                            .on_click(cx.listener(move |page, _, window, cx| page.run(task.clone(), window, cx))))
+                let other_versions = mac.other_versions.iter().enumerate().map(|(index, (version, folder))| {
+                    let (used, deleted) = (BedrockTask::UseVersion { version: version.clone() }, BedrockTask::DeleteVersion { folder: folder.clone() });
+                    h_flex().gap_2().child(about(t::bedrock::version(version).to_string().into()))
+                        .child(PxButton::new(("use-version", index)).ghost().label(t::bedrock::use_version()).disabled(busy || mac.running)
+                            .on_click(cx.listener(move |page, _, window, cx| page.run(used.clone(), window, cx))))
+                        .child(PxButton::new(("delete-version", index)).ghost().icon(PandoraIcon::Trash2).label(t::bedrock::delete()).disabled(busy || mac.running)
+                            .on_click(cx.listener(move |page, _, window, cx| page.run(deleted.clone(), window, cx))))
                 }).collect::<Vec<_>>();
-                content.child(div().child(SharedString::from(version.to_string()))).child(about(t::bedrock::mac_ready().into()))
+                let is_first = self.bedrock.as_ref().is_some_and(|bedrock| bedrock.seconds_played == 0);
+                content.child(div().child(SharedString::from(version.to_string())))
+                    .when(is_first, |this| this.child(about(t::bedrock::mac_ready().into())))
                     .child(h_flex().flex_wrap().gap_2().child(play)
-                        .when_some(self.update.clone().filter(|_| !mac.running), |this, version| {
+                        .when_some(self.versions.update.clone().filter(|_| !mac.running), |this, version| {
                             let label = t::bedrock::update(&version).to_string().into();
                             this.child(task("bedrock-update", PandoraIcon::Download, label, BedrockTask::Download { version: Some(version) }, cx))
                         })
-                        .child(self.find_button())
-                        .child(self.add_button(cx))
+                        .when(!self.versions.all.is_empty(), |this| this.child(PxButton::new("other-versions").ghost().label(t::bedrock::other_versions()).disabled(busy || mac.running)
+                            .on_click(cx.listener(|_, _, window, cx| dialogs::open_versions(cx.entity(), window, cx)))))
                         .when_some(mac.packs.as_deref().filter(|folder| folder.is_dir()), |this, folder| this.child(self.folder_button(folder)))
                         .when_some(mac.app.clone(), |this, app| this.child(PxButton::new("open-blockintosh").ghost().icon(PandoraIcon::Settings).label(t::bedrock::open_blockintosh())
                             .on_click(move |_, window, cx| show_error(open::that_detached(&app), window, cx)))))
-                    .children(old_versions)
-                    .child(packs)
+                    .children(other_versions)
+                    .child(contents)
             },
         }
     }
@@ -259,6 +465,13 @@ impl BedrockPage {
     }
 }
 
+fn ask_setup_name(title: &'static str, name: &str, task: fn(Arc<str>) -> BedrockTask, window: &mut Window, cx: &mut Context<BedrockPage>) {
+    let page = cx.entity();
+    dialogs::ask_name(title, name, MAX_SETUP_NAME, window, cx, move |name, window, cx| {
+        page.update(cx, |page, cx| page.run(task(name), window, cx));
+    });
+}
+
 fn show_error(result: std::io::Result<()>, window: &mut Window, cx: &mut App) {
     if let Err(err) = result {
         window.push_notification((NotificationType::Error, SharedString::from(t::bedrock::error(&err.to_string()))), cx);
@@ -279,34 +492,27 @@ impl Render for BedrockPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
-        let colors = FrameColors {
-            fill: Some(token_color("bg-elevated", cx).unwrap_or(theme.background)),
-            border: Some(token_color("border", cx).unwrap_or(theme.border)),
-            bevel_top: token_color("bevel-light", cx),
-            bevel_bottom: None,
-        };
         let content = v_flex().p(token_px("space-6", 32.0, cx)).gap(token_px("space-4", 16.0, cx)).max_w(px(720.0))
             .child(div().font_family(display_font(cx)).text_size(px(26.0)).line_height(px(30.0)).font_weight(FontWeight::SEMIBOLD).child(t::bedrock::title()));
         let about = |text: &'static str| div().text_color(muted).child(text);
         let Some(bedrock) = &self.bedrock else { return content.child(about(t::bedrock::loading())) };
-        let packs = &bedrock.packs;
-        let rows = packs.iter().enumerate().fold(v_flex(), |rows, (index, pack)| rows.child(self.render_pack(index, pack, index + 1 == packs.len(), cx)));
-        let packs = if packs.is_empty() { about(t::bedrock::none()).into_any_element() } else { Frame::new(colors).large().render("bedrock-packs", rows, cx).into_any_element() };
+        let contents = self.render_contents(bedrock, cx);
+        let (hours, minutes) = (bedrock.seconds_played / 3600, bedrock.seconds_played / 60 % 60);
+        let content = content.when(hours + minutes > 0, |this| this.child(div().text_color(muted).child(t::bedrock::played(hours as usize, minutes as usize).to_string())));
 
         match &bedrock.game {
             BedrockGame::Unavailable => content.child(about(t::bedrock::unavailable())),
             BedrockGame::Missing => content.child(about(t::bedrock::windows_missing()))
                 .child(h_flex().child(PxButton::new("get-bedrock").primary().icon(PandoraIcon::ExternalLink).label(t::bedrock::get_windows())
                     .on_click(|_, _, cx| cx.open_url(GET_WINDOWS)))),
-            BedrockGame::Mac(mac) => content.child(self.render_mac(mac, packs, cx)),
-            BedrockGame::Windows { folder } => content.child(about(t::bedrock::windows()))
+            BedrockGame::Mac(mac) => content.child(self.render_mac(mac, contents, cx)),
+            BedrockGame::Windows { folder, running } => content
                 .child(h_flex().gap_2()
-                    .child(PxButton::new("play-bedrock").primary().icon(PandoraIcon::Play).label(t::shell::play())
-                        .on_click(|_, window, cx| show_error(open::that_detached(PLAY), window, cx)))
-                    .child(self.find_button())
-                    .child(self.add_button(cx))
+                    .child(PxButton::new("play-bedrock").primary().icon(PandoraIcon::Play).disabled(self.busy || *running)
+                        .label(if *running { t::bedrock::is_open() } else { t::shell::play() })
+                        .on_click(cx.listener(|page, _, window, cx| page.run(BedrockTask::Play, window, cx))))
                     .child(self.folder_button(folder)))
-                .child(packs),
+                .child(contents),
         }
     }
 }

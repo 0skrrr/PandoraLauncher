@@ -35,7 +35,7 @@ pub async fn install(backend: &BackendState, file: CurseforgeFile, modal_action:
 /// Adds files that the user picked.
 pub fn add_files(files: &[PathBuf], directories: &LauncherDirectories) -> Result<BedrockInstalled, String> {
     let game = bedrock::find_game(directories);
-    if let BedrockGame::Windows { folder } = &game {
+    if let BedrockGame::Windows { folder, .. } = &game {
         let packs = bedrock::add_to(folder, files, directories).map_err(|err| err.to_string())?;
         return Ok(BedrockInstalled { packs, ..Default::default() });
     }
@@ -180,7 +180,7 @@ mod tests {
         assert!(add(&BedrockGame::Mac(BedrockMac::default()), &downloads, &directories).is_err());
 
         let game = temp.path().join("com.mojang");
-        let windows = add(&BedrockGame::Windows { folder: game.clone() }, &downloads, &directories).unwrap();
+        let windows = add(&BedrockGame::Windows { folder: game.clone(), running: false }, &downloads, &directories).unwrap();
         assert_eq!((windows.packs, windows.others), (3, 0));
         assert_eq!(names(&windows.to_open), ["map v1.2.mcworld", "world.mcworld"]);
         assert_eq!(std::fs::read(&windows.to_open[0]).unwrap(), world);
@@ -191,7 +191,7 @@ mod tests {
     fn refuses_other_files() {
         let temp = TempDir::new(line!());
         let directories = LauncherDirectories::new(temp.path().join("pandora").into());
-        let game = BedrockGame::Windows { folder: temp.path().join("com.mojang") };
+        let game = BedrockGame::Windows { folder: temp.path().join("com.mojang"), running: false };
         for (name, content) in [
             ("java.zip", zip(&[("pack.mcmeta", b"{}")])),
             ("nested.zip", zip(&[("My world/level.dat", b"x"), ("My world/packs/manifest.json", b"{}")])),

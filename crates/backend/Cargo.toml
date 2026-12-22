@@ -20,6 +20,7 @@ futures.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
+open.workspace = true
 os_info.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true

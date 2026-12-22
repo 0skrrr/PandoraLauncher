@@ -6,15 +6,15 @@
 //! Microsoft, keeps the credentials, and gets the license that Microsoft gives to owners.
 
 use std::{
-    fs::File, io::{BufRead, BufReader, Read}, path::{Path, PathBuf}, process::{Command, Stdio},
+    collections::BTreeMap, fs::File, io::{BufRead, BufReader, Read}, path::{Path, PathBuf}, process::{Command, Stdio},
     sync::atomic::{AtomicBool, AtomicU32, Ordering}, time::Duration,
 };
 
-use bridge::{bedrock::{BedrockMac, BedrockMacStep, BedrockTask}, modal_action::{ModalAction, ProgressTracker, ProgressTrackerFinishType}};
+use bridge::{bedrock::{BedrockMac, BedrockMacStep, BedrockSetup, BedrockTask, BedrockVersions}, modal_action::{ModalAction, ProgressTracker, ProgressTrackerFinishType}};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::directories::LauncherDirectories;
+use crate::{bedrock::{Settings, own_folder}, bedrock_sync::{self, BedrockSync}, directories::LauncherDirectories};
 
 /// The first build with all the commands that are used here, and the one that's downloaded.
 const BUILD: u32 = 85;
@@ -53,6 +53,16 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 
 struct Blockintosh {
     app: PathBuf,
+    /// The profile that's used, which Pandora calls a setup.
+    setup: String,
+    /// The version that Play starts, if it isn't the newest one.
+    version: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Profile {
+    id: String,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -60,8 +70,8 @@ struct Blockintosh {
 struct Setup {
     store: Store,
     store_scope: String,
+    /// Its tokens can be too old, but Play gets new ones.
     xbox_linked: bool,
-    xbox_prepared: bool,
     rosetta: Rosetta,
 }
 
@@ -80,8 +90,11 @@ struct Rosetta {
 struct Status {
     installed: Vec<Build>,
     running: bool,
-    prefix: PathBuf,
+    /// The folder of the player who played last.
+    #[serde(rename = "contentPath")]
+    content_path: Option<PathBuf>,
     xbox: Xbox,
+    profiles: Vec<Profile>,
 }
 
 #[derive(Deserialize)]
@@ -105,10 +118,6 @@ enum Event {
     Failure { message: String },
 }
 
-fn own_folder(directories: &LauncherDirectories) -> PathBuf {
-    directories.root_launcher_dir.join("bedrock")
-}
-
 fn macos_version() -> u32 {
     match os_info::get().version() {
         os_info::Version::Semantic(major, ..) => *major as u32,
@@ -121,7 +130,13 @@ impl Blockintosh {
     fn find(directories: &LauncherDirectories) -> Option<Self> {
         let home = std::env::var_os("HOME").map(|home| Path::new(&home).join("Applications"));
         let folders = [Some(PathBuf::from("/Applications")), home, Some(own_folder(directories))];
-        folders.into_iter().flatten().map(|folder| Self { app: folder.join(DOWNLOAD.app) }).find(|app| app.build().is_some_and(|build| build >= BUILD))
+        folders.into_iter().flatten().map(|folder| Self::new(folder.join(DOWNLOAD.app), directories)).find(|app| app.build().is_some_and(|build| build >= BUILD))
+    }
+
+    fn new(app: PathBuf, directories: &LauncherDirectories) -> Self {
+        let mut settings = Settings::load(directories);
+        let setup = settings.setup.unwrap_or_else(|| BedrockSetup::DEFAULT.into());
+        Self { app, version: settings.versions.remove(&setup), setup }
     }
 
     fn backend(&self) -> PathBuf {
@@ -141,7 +156,7 @@ impl Blockintosh {
 
         let mut command = Command::new(python.join("bin/python3"));
         command.args(["-u", "-B"]).arg(backend.join("scripts/launcher_service.py"))
-            .args(["--profile", "default", "--runtime", runtime]).args(arguments)
+            .args(["--profile", &self.setup, "--runtime", runtime]).args(arguments)
             .current_dir(&backend)
             .env("PATH", format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", python.join("bin").display()))
             .env("PYTHONHOME", &python)
@@ -187,8 +202,21 @@ impl Blockintosh {
     fn status(&self) -> Result<Status, String> {
         let mut status: Status = self.ask(&["status"])?;
         status.installed.retain(|build| build.edition == "release");
-        status.installed.sort_by_cached_key(|build| std::cmp::Reverse(numbers(&build.version)));
+        // The one that's played comes first.
+        status.installed.sort_by_cached_key(|build| (self.version.as_ref() != Some(&build.version), std::cmp::Reverse(numbers(&build.version))));
         Ok(status)
+    }
+
+    fn versions(&self) -> Result<BedrockVersions, String> {
+        #[derive(Deserialize)]
+        struct Known { version: String }
+
+        // The same version can be there more than once.
+        let known: BTreeMap<_, _> = self.ask::<Vec<Known>>(&["catalogue", "--edition", "release"])?.into_iter()
+            .map(|build| (std::cmp::Reverse(numbers(&build.version)), build.version.into())).collect();
+        let newest_here = self.status()?.installed.iter().map(|build| numbers(&build.version)).max();
+        let update = known.first_key_value().filter(|(version, _)| newest_here.is_some_and(|here| here < version.0)).map(|(_, version)| std::sync::Arc::clone(version));
+        Ok(BedrockVersions { all: known.into_values().collect(), update })
     }
 
     fn step(&self) -> Result<BedrockMac, String> {
@@ -198,7 +226,7 @@ impl Blockintosh {
             return Ok(BedrockMac { app, step: BedrockMacStep::Rosetta, ..Default::default() });
         }
         let status = self.status()?;
-        let signed_in = setup.store.available && setup.store.saved && setup.xbox_linked && setup.xbox_prepared;
+        let signed_in = setup.store.available && setup.store.saved && setup.xbox_linked;
         let step = match (signed_in, status.installed.is_empty()) {
             (false, _) => BedrockMacStep::SignIn,
             (true, true) => BedrockMacStep::Download,
@@ -210,8 +238,10 @@ impl Blockintosh {
             step,
             account: status.xbox.gamertag.map(Into::into),
             version: versions.next().map(|(version, _)| version),
-            old_versions: versions.collect(),
-            packs: packs_folder(&status.prefix),
+            other_versions: versions.collect(),
+            setups: status.profiles.into_iter().map(|profile| BedrockSetup { id: profile.id.into(), name: profile.name.into() }).collect(),
+            setup: self.setup.as_str().into(),
+            packs: status.content_path.as_deref().and_then(packs_folder),
             running: status.running,
             busy: false,
         })
@@ -234,38 +264,40 @@ fn numbers(version: &str) -> Vec<u32> {
     version.split('.').map(|part| part.parse().unwrap_or(0)).collect()
 }
 
-/// The folder of Minecraft for Windows that has the packs, like the one on Windows. It's there
-/// once the first version of the game is downloaded.
-fn packs_folder(prefix: &Path) -> Option<PathBuf> {
-    let users: Vec<PathBuf> = std::fs::read_dir(prefix.join("drive_c/users")).ok()?.flatten().filter(|user| {
-        let name = user.file_name().to_string_lossy().to_lowercase();
-        user.path().is_dir() && !["public", "default", "default user"].contains(&name.as_str())
-    }).map(|user| user.path().join("AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang")).collect();
-    users.iter().find(|folder| folder.is_dir()).or(if let [only] = users.as_slice() { Some(only) } else { None }).cloned()
+/// The folder that has the packs, like the one on Windows. `player` is the folder of a player next to it.
+fn packs_folder(player: &Path) -> Option<PathBuf> {
+    Some(player.ancestors().nth(3)?.join("Shared/games/com.mojang"))
 }
 
 pub fn find(directories: &LauncherDirectories) -> BedrockMac {
     let Some(blockintosh) = Blockintosh::find(directories) else {
         return BedrockMac { busy: BUSY.load(Ordering::SeqCst), ..Default::default() };
     };
-    let mut found = blockintosh.step().unwrap_or_else(|err| BedrockMac {
+    let mut found = blockintosh.step().or_else(|err| {
+        // The setup can be removed in Blockintosh.
+        if blockintosh.setup == BedrockSetup::DEFAULT {
+            return Err(err);
+        }
+        let default = Blockintosh { app: blockintosh.app.clone(), setup: BedrockSetup::DEFAULT.into(), version: None };
+        let found = default.step()?;
+        if found.setups.is_empty() || found.setups.iter().any(|setup| *setup.id == blockintosh.setup) {
+            return Err(err);
+        }
+        _ = Settings::change(directories, |settings| settings.setup = None);
+        Ok(found)
+    }).unwrap_or_else(|err| BedrockMac {
         app: Some(blockintosh.app.clone()),
         step: BedrockMacStep::Failed(err.into()),
         ..Default::default()
     });
-    found.running |= PLAYING.load(Ordering::SeqCst) != 0;
+    found.running |= bedrock_sync::PLAYING.load(Ordering::SeqCst);
     found.busy = BUSY.load(Ordering::SeqCst);
     found
 }
 
-/// The newest version, if it's newer than the ones on this Mac.
-pub fn find_update(directories: &LauncherDirectories) -> Option<String> {
-    let blockintosh = Blockintosh::find(directories)?;
-    let versions: Vec<Build> = blockintosh.ask::<Vec<serde_json::Value>>(&["catalogue", "--edition", "release"]).ok()?.into_iter()
-        .filter_map(|build| Some(Build { path: PathBuf::new(), version: build["version"].as_str()?.to_string(), edition: String::new() })).collect();
-    let newest = versions.into_iter().map(|build| build.version).max_by_key(|version| numbers(version))?;
-    let installed = blockintosh.status().ok()?.installed;
-    installed.first().is_some_and(|build| numbers(&build.version) < numbers(&newest)).then_some(newest)
+/// The versions that can be downloaded.
+pub fn find_versions(directories: &LauncherDirectories) -> BedrockVersions {
+    Blockintosh::find(directories).and_then(|blockintosh| blockintosh.versions().ok()).unwrap_or_default()
 }
 
 /// Adds worlds and other files that aren't packs.
@@ -277,12 +309,16 @@ pub fn import(files: &[PathBuf], directories: &LauncherDirectories) -> Result<()
     blockintosh.run(&arguments, |_| {}).map(|_| ())
 }
 
-/// Ends when the task does. For `Play` that's when the game is closed.
+/// Does everything except for `Play`.
 pub async fn run(task: BedrockTask, client: reqwest::Client, directories: std::sync::Arc<LauncherDirectories>, modal_action: ModalAction) -> Result<(), String> {
-    if !matches!(task, BedrockTask::Stop) && BUSY.swap(true, Ordering::SeqCst) {
+    if matches!(task, BedrockTask::Stop) {
+        let blockintosh = Blockintosh::find(&directories).ok_or("Set up Bedrock Edition first")?;
+        return tokio::task::spawn_blocking(move || stop(&blockintosh)).await.map_err(|err| err.to_string())?;
+    }
+    if BUSY.swap(true, Ordering::SeqCst) {
         return Err("Wait until the other Bedrock task is finished".into());
     }
-    let _not_busy = scopeguard::guard(matches!(task, BedrockTask::Stop), |is_stop| if !is_stop { BUSY.store(false, Ordering::SeqCst) });
+    let _not_busy = scopeguard::guard((), |()| BUSY.store(false, Ordering::SeqCst));
     if matches!(task, BedrockTask::SetUp) {
         return set_up(client, &directories, &modal_action).await;
     }
@@ -294,27 +330,63 @@ pub async fn run(task: BedrockTask, client: reqwest::Client, directories: std::s
 
 fn run_blocking(blockintosh: &Blockintosh, task: BedrockTask, directories: &LauncherDirectories, modal_action: &ModalAction) -> Result<(), String> {
     match task {
-        BedrockTask::SetUp => Ok(()),
+        BedrockTask::SetUp | BedrockTask::Play | BedrockTask::Stop => Ok(()),
         BedrockTask::InstallRosetta => {
             let _tracker = modal_action.push_tracker("Installing Rosetta".into());
             blockintosh.run(&["install-rosetta", "--agree-to-license"], |_| {}).map(|_| ())
         },
         BedrockTask::SignIn => {
-            let _tracker = modal_action.push_tracker("Sign in in the window that opens".into());
+            let _tracker = modal_action.push_tracker("Sign in with the window that opens".into());
             let setup: Setup = blockintosh.ask(&["onboarding-status"])?;
             blockintosh.run(&["onboarding-login", "--expected-store-scope", &setup.store_scope], |_| {}).map(|_| ())
         },
         BedrockTask::Download { version } => {
             let tracker = modal_action.push_tracker("Asking Microsoft for Minecraft".into());
-            let version = version.as_deref().unwrap_or("latest");
-            blockintosh.run(&["download", "--edition", "release", "--version", version, "--side-by-side"], |line| show_progress(line, &tracker)).map(|_| ())
+            let id = version.as_deref().unwrap_or("latest");
+            blockintosh.run(&["download", "--edition", "release", "--version", id, "--side-by-side"], |line| show_progress(line, &tracker))?;
+            // Whoever downloads a version wants to play it.
+            use_version(version.as_deref(), blockintosh, directories)
+        },
+        BedrockTask::UseVersion { version } => use_version(Some(&version), blockintosh, directories),
+        BedrockTask::NewSetup { name } => {
+            let made: Profile = blockintosh.ask(&["profile-create", "--name", name.trim()])?;
+            use_setup(made.id, directories)
+        },
+        BedrockTask::CopySetup { name } => {
+            let _tracker = modal_action.push_tracker("Copying the worlds and add-ons".into());
+            let file = directories.temp_dir.join(format!("{}.bomprofile", uuid::Uuid::new_v4()));
+            let _clean_up = scopeguard::guard(&file, |file| _ = std::fs::remove_file(file));
+            let path = file.to_string_lossy();
+            blockintosh.run(&["profile-archive", "--destination", &path], |_| {})?;
+            let made: Profile = blockintosh.ask(&["profile-restore", "--source", &path, "--name", name.trim()])?;
+            if let Some(version) = &blockintosh.version {
+                Settings::change(directories, |settings| _ = settings.versions.insert(made.id.clone(), version.clone())).map_err(|err| err.to_string())?;
+            }
+            use_setup(made.id, directories)
+        },
+        BedrockTask::UseSetup { id } => use_setup(id.to_string(), directories),
+        BedrockTask::RenameSetup { name } => blockintosh.run(&["profile-rename", "--name", name.trim()], |_| {}).map(|_| ()),
+        BedrockTask::RemoveSetup => {
+            blockintosh.run(&["profile-remove"], |_| {})?;
+            use_setup(BedrockSetup::DEFAULT.into(), directories)
         },
         BedrockTask::DeleteVersion { folder } => {
             blockintosh.run(&["delete-build", "--game-dir", &folder.to_string_lossy()], |_| {}).map(|_| ())
         },
-        BedrockTask::Play => play(blockintosh, directories),
-        BedrockTask::Stop => stop(blockintosh),
     }
+}
+
+fn use_setup(id: String, directories: &LauncherDirectories) -> Result<(), String> {
+    Settings::change(directories, |settings| settings.setup = Some(id).filter(|id| id != BedrockSetup::DEFAULT)).map_err(|err| err.to_string())
+}
+
+/// Makes the setup start `version`, or the newest one.
+fn use_version(version: Option<&str>, blockintosh: &Blockintosh, directories: &LauncherDirectories) -> Result<(), String> {
+    let newest = blockintosh.status()?.installed.into_iter().map(|build| build.version).max_by_key(|version| numbers(version));
+    Settings::change(directories, |settings| match version.filter(|version| Some(*version) != newest.as_deref()) {
+        Some(version) => _ = settings.versions.insert(blockintosh.setup.clone(), version.into()),
+        None => _ = settings.versions.remove(&blockintosh.setup),
+    }).map_err(|err| err.to_string())
 }
 
 fn show_progress(line: &str, tracker: &ProgressTracker) {
@@ -331,7 +403,20 @@ fn show_progress(line: &str, tracker: &ProgressTracker) {
     }
 }
 
-fn play(blockintosh: &Blockintosh, directories: &LauncherDirectories) -> Result<(), String> {
+/// Ends when the game is closed.
+pub async fn play(sync: BedrockSync, directories: std::sync::Arc<LauncherDirectories>) -> Result<(), String> {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return Err("Wait until the other Bedrock task is finished".into());
+    }
+    let _not_busy = scopeguard::guard((), |()| BUSY.store(false, Ordering::SeqCst));
+    STOPPING.store(false, Ordering::SeqCst);
+    sync.play(move || {
+        let blockintosh = Blockintosh::find(&directories).ok_or("Set up Bedrock Edition first")?;
+        run_game(&blockintosh, &directories)
+    }).await
+}
+
+fn run_game(blockintosh: &Blockintosh, directories: &LauncherDirectories) -> Result<(), String> {
     let status = blockintosh.status()?;
     let build = status.installed.first().ok_or("Download Minecraft first")?;
     // A file and not a pipe, so that the game stays open when Pandora is closed.
@@ -340,7 +425,9 @@ fn play(blockintosh: &Blockintosh, directories: &LauncherDirectories) -> Result<
     let log = File::create(&path).and_then(|log| Ok((log.try_clone()?, log))).map_err(|err| err.to_string())?;
 
     let arguments = ["play", "--game-dir", &build.path.to_string_lossy()];
-    STOPPING.store(false, Ordering::SeqCst);
+    if STOPPING.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     let mut child = blockintosh.command(&arguments).stdout(log.0).stderr(log.1).spawn().map_err(|err| err.to_string())?;
     PLAYING.store(child.id(), Ordering::SeqCst);
     let ended = child.wait();
@@ -359,6 +446,10 @@ fn stop(blockintosh: &Blockintosh) -> Result<(), String> {
 
     STOPPING.store(true, Ordering::SeqCst);
     let first: Result<Stopped, String> = blockintosh.ask(&["stop-game"]);
+    if PLAYING.load(Ordering::SeqCst) == 0 && bedrock_sync::PLAYING.load(Ordering::SeqCst) {
+        // It's still syncing, and doesn't start after that.
+        return Ok(());
+    }
     if PLAYING.load(Ordering::SeqCst) == 0 {
         // Started by Blockintosh, or before Pandora was closed.
         return if first?.stopped.is_empty() { Err("The game was started in another profile of Blockintosh. Stop it there.".into()) } else { Ok(()) };
@@ -438,16 +529,17 @@ mod tests {
     /// A stand-in that answers like Blockintosh, with the state of it in files.
     const STAND_IN: &str = r#"#!/bin/sh
 state=$(dirname "$0")
+setup=$5
 shift 7
-echo "$@" >> "$state/commands"
+echo "$setup $@" >> "$state/commands"
 case "$1" in
 onboarding-status)
     [ -e "$state/signed-in" ] && is=true || is=false
-    echo '{"store": {"saved": '$is', "available": true}, "storeScope": "scope", "xodusAvailable": true, "xboxLinked": '$is', "xboxPrepared": '$is', "rosetta": {"ready": true, "message": null}}';;
+    echo '{"store": {"saved": '$is', "available": true}, "storeScope": "scope", "xodusAvailable": true, "xboxLinked": '$is', "xboxPrepared": false, "rosetta": {"ready": true, "message": null}}';;
 onboarding-login) touch "$state/signed-in"; echo '{}';;
 status)
     [ -e "$state/game" ] && builds='{"path": "/games/a", "version": "1.21.90.3", "edition": "release"}, {"path": "/games/b", "version": "1.21.120.4", "edition": "release"}, {"path": "/games/c", "version": "1.22.0.1", "edition": "preview"}'
-    echo '{"installed": ['$builds'], "running": false, "prefix": "'$state'/prefix", "xbox": {"linked": true, "gamertag": "Steve"}, "worlds": []}';;
+    echo '{"installed": ['$builds'], "running": false, "contentPath": "'$state'/Users/1/games/com.mojang", "profiles": [{"id": "default", "name": "Default"}, {"id": "new", "name": "New"}], "xbox": {"linked": true, "gamertag": "Steve"}, "worlds": []}';;
 catalogue) echo '[{"version": "1.21.130.1", "urls": []}, {"version": "1.21.120.4", "urls": []}]';;
 download)
     echo 'Downloading with up to 8 concurrent transfers.'
@@ -457,13 +549,15 @@ play)
     [ -e "$state/broken" ] && { echo '{"type": "failure", "class": "crash", "message": "It broke", "action": null, "detail": ""}'; echo 'more' >&2; exit 1; }
     while [ ! -e "$state/stopped" ]; do sleep 0.1; done
     exit 1;;
+profile-create) echo '{"id": "new", "name": "'$3'", "prefixes": {}, "managed": true}';;
+profile-remove) echo '{"id": "new", "name": "New"}';;
 stop-game) touch "$state/stopped"; echo '{"stopped": ["mcsoda-x64"]}';;
 *) echo "unknown" >&2; exit 2;;
 esac
 "#;
 
     fn stand_in(temp: &Path) -> (Blockintosh, PathBuf) {
-        let blockintosh = Blockintosh { app: temp.join("Blockintosh.app") };
+        let blockintosh = Blockintosh::new(temp.join("Blockintosh.app"), &LauncherDirectories::new(temp.join("pandora").into()));
         let bin = blockintosh.backend().join("python/Python.framework/Versions/Current/bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(blockintosh.backend().join("bundle.json"), r#"{"version": "0.7.1", "build": "85"}"#).unwrap();
@@ -479,51 +573,48 @@ esac
         let (blockintosh, state) = stand_in(temp.path());
         assert_eq!(blockintosh.build(), Some(85));
         let modal_action = ModalAction::default();
-        let run = |task| run_blocking(&blockintosh, task, &directories, &modal_action);
+        let run = |task| run_blocking(&Blockintosh::new(blockintosh.app.clone(), &directories), task, &directories, &modal_action);
+        let play = || run_game(&Blockintosh::new(blockintosh.app.clone(), &directories), &directories);
 
         assert_eq!(blockintosh.step().unwrap().step, BedrockMacStep::SignIn);
         run(BedrockTask::SignIn).unwrap();
         assert_eq!(blockintosh.step().unwrap().step, BedrockMacStep::Download);
-        assert!(run(BedrockTask::Play).is_err());
+        assert!(play().is_err());
         run(BedrockTask::Download { version: None }).unwrap();
         modal_action.write_trackers(|trackers| assert_eq!(trackers.last().unwrap().get(), (50, 200)));
 
         let ready = blockintosh.step().unwrap();
         assert_eq!((ready.step, ready.version.as_deref(), ready.account.as_deref()), (BedrockMacStep::Ready, Some("1.21.120.4"), Some("Steve")));
-        assert_eq!(ready.old_versions, [("1.21.90.3".into(), PathBuf::from("/games/a"))]);
+        assert_eq!(ready.other_versions, [("1.21.90.3".into(), PathBuf::from("/games/a"))]);
+        assert_eq!(ready.packs, Some(state.join("Users/Shared/games/com.mojang")));
+        assert_eq!(blockintosh.versions().unwrap().update, Some("1.21.130.1".into()));
 
         std::fs::write(state.join("broken"), "").unwrap();
-        assert_eq!(run(BedrockTask::Play), Err("It broke".into()));
+        assert_eq!(play(), Err("It broke".into()));
         std::fs::remove_file(state.join("broken")).unwrap();
         std::thread::scope(|scope| {
-            let playing = scope.spawn(|| run(BedrockTask::Play));
+            let playing = scope.spawn(play);
             while PLAYING.load(Ordering::SeqCst) == 0 {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            run(BedrockTask::Stop).unwrap();
+            stop(&blockintosh).unwrap();
             assert_eq!(playing.join().unwrap(), Ok(()));
         });
 
+        run(BedrockTask::NewSetup { name: "New".into() }).unwrap();
+        run(BedrockTask::UseVersion { version: "1.21.90.3".into() }).unwrap();
+        let step = || Blockintosh::new(blockintosh.app.clone(), &directories).step().unwrap();
+        assert_eq!((&*step().setup, step().version.as_deref()), ("new", Some("1.21.90.3")));
+        run(BedrockTask::UseVersion { version: "1.21.120.4".into() }).unwrap();
+        assert_eq!(step().version.as_deref(), Some("1.21.120.4"));
+        run(BedrockTask::RemoveSetup).unwrap();
+        assert_eq!(&*step().setup, "default");
+
         let commands = std::fs::read_to_string(state.join("commands")).unwrap();
-        assert!(commands.contains("onboarding-login --expected-store-scope scope\n"));
+        assert!(commands.contains("new profile-remove\n"));
+        assert!(commands.contains("default onboarding-login --expected-store-scope scope\n"));
         assert!(commands.contains("download --edition release --version latest --side-by-side\n"));
         assert!(commands.contains("play --game-dir /games/b\n"));
         assert_eq!(blockintosh.run(&["nonsense"], |_| {}), Err("unknown".into()));
-    }
-
-    #[test]
-    fn finds_the_packs() {
-        let temp = TempDir::new(line!());
-        let users = temp.path().join("drive_c/users");
-        assert_eq!(packs_folder(temp.path()), None);
-        for user in ["Public", "steve"] {
-            std::fs::create_dir_all(users.join(user)).unwrap();
-        }
-        let packs = |user: &str| users.join(user).join("AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang");
-        assert_eq!(packs_folder(temp.path()), Some(packs("steve")));
-        std::fs::create_dir_all(users.join("other")).unwrap();
-        assert_eq!(packs_folder(temp.path()), None);
-        std::fs::create_dir_all(packs("other")).unwrap();
-        assert_eq!(packs_folder(temp.path()), Some(packs("other")));
     }
 }

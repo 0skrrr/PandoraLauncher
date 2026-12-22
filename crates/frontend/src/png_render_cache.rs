@@ -107,7 +107,7 @@ impl PngRenderCache {
             return result.value.clone();
         }
 
-        let result = image::load_from_memory_with_format(&key.0, image::ImageFormat::Png).map(|mut image| {
+        let result = image::load_from_memory(&key.0).map(|mut image| {
             match transform {
                 ImageTransformation::None => {},
                 ImageTransformation::Resize { width, height } => {
@@ -155,7 +155,7 @@ impl PngRenderCache {
         let render_image = match result {
             Ok(render_image) => Some(Arc::new(render_image)),
             Err(error) => {
-                log::warn!("Error loading png: {error:?}");
+                log::warn!("Error loading image: {error:?}");
                 None
             },
         };
