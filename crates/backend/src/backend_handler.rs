@@ -162,6 +162,10 @@ impl BackendState {
                 self.apply_syncing_to_instance(id);
             },
             MessageToBackend::SetDiscordActivity { on } => self.config.lock().modify(|config| config.discord_activity = on),
+            MessageToBackend::FindSkinsMet { channel } => {
+                let backend = self.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::skins_met::list(&backend.directories)));
+            },
             MessageToBackend::FindUnusedFiles { channel } => {
                 let backend = self.clone();
                 tokio::task::spawn(async move { channel.send(crate::unused_files::find(&backend).await) });

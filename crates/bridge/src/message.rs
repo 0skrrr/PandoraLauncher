@@ -117,6 +117,10 @@ pub enum MessageToBackend {
         on: bool,
     },
     /// Looks for files that Pandora downloaded and that no instance uses.
+    /// The skins of players the game showed, newest first.
+    FindSkinsMet {
+        channel: tokio::sync::oneshot::Sender<Vec<crate::skins_met::SkinMet>>,
+    },
     FindUnusedFiles {
         channel: tokio::sync::oneshot::Sender<crate::unused_files::UnusedFiles>,
     },

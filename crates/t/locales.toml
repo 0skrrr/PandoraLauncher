@@ -5449,6 +5449,22 @@ en = "Find on Modrinth"
 en = "Changing"
 [world.off_in_game]
 en = "Off in the game"
+[skins_met.title]
+en = "Skins you met"
+[skins_met.description]
+en = "The skins of players the game showed while you played."
+[skins_met.count]
+en = "${count: usize} skins"
+[skins_met.looking]
+en = "Looking for skins"
+[skins_met.none]
+en = "No skins yet. Play on a server, and the skins of the players you meet show up here."
+[skins_met.unknown_instance]
+en = "Unknown instance"
+[skins_met.add]
+en = "Add to my skins"
+[skins_met.added]
+en = "In your skins"
 [screenshots.title]
 en = "Screenshots"
 [screenshots.description]

@@ -569,7 +569,9 @@ impl BackendState {
             if crashed {
                 crate::crash_helper::check_exit(self, instance);
             }
+            let mut played = Duration::ZERO;
             if killed {
+                played = Duration::from_secs(instance.playtime().current_session_secs);
                 instance.update_session();
                 self.send.send(instance.create_modify_message());
             } else if let Some(launch_keepalive) = &instance.launch_keepalive && !launch_keepalive.is_alive() {
@@ -584,6 +586,8 @@ impl BackendState {
             self.restore_mods_folder_if_stopped(instance);
             if killed && instance.processes.is_empty() && instance.closing_processes.is_empty() {
                 tokio::task::spawn(crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance.root_path.clone()));
+                let (directories, name) = (self.directories.clone(), instance.name);
+                tokio::task::spawn_blocking(move || crate::skins_met::collect(&directories, &name, played));
                 closed_any = true;
             }
             any_process_alive |= !instance.processes.is_empty() || !instance.closing_processes.is_empty();

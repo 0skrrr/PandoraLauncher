@@ -40,6 +40,7 @@ impl Render for LibraryPage {
         ];
         if !InterfaceConfig::get(cx).hide_skins {
             entries.push((PandoraIcon::FaceSlightlySmiling, t::skins::title(), t::shell::skins_desc(), PageType::Skins));
+            entries.push((PandoraIcon::User, t::skins_met::title(), t::skins_met::description(), PageType::SkinsMet));
         }
 
         // There's no Bedrock for Linux.

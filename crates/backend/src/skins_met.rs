@@ -1,0 +1,126 @@
+//! The skins of the players you met. The game keeps every skin it shows in `assets/skins`, one
+//! folder for all instances, so after a game what's new there is written down with the name of
+//! the instance. Whose skin it is isn't kept anywhere: the files are named after the picture.
+
+use std::{collections::BTreeMap, fs::DirEntry, path::Path, sync::Arc, time::{Duration, SystemTime}};
+
+use bridge::skins_met::SkinMet;
+use image::GenericImageView;
+use parking_lot::Mutex;
+use schema::unique_bytes::UniqueBytes;
+
+use crate::{directories::LauncherDirectories, skin_manager::SkinManager};
+
+/// File name of a skin to the instance that downloaded it.
+type Instances = BTreeMap<String, Arc<str>>;
+
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// The files in `assets/skins`, which are in folders named after the start of their name.
+fn files(directories: &LauncherDirectories) -> impl Iterator<Item = (String, DirEntry, SystemTime)> {
+    let folders = std::fs::read_dir(directories.assets_root_dir.join("skins")).into_iter().flatten().flatten();
+    folders.flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten()).filter_map(|file| {
+        let metadata = file.metadata().ok().filter(|metadata| metadata.is_file())?;
+        Some((file.file_name().into_string().ok()?, file, metadata.modified().ok()?))
+    })
+}
+
+fn load(path: &Path) -> Instances {
+    if !path.exists() {
+        return Instances::new();
+    }
+    crate::fs::read_json(path).inspect_err(|err| log::error!("Can't read {}: {err:?}", path.display())).unwrap_or_default()
+}
+
+/// Remembers that the skins downloaded in the last `played` are from this instance.
+pub fn collect(directories: &LauncherDirectories, instance: &str, played: Duration) {
+    // Some file systems only keep whole seconds, and so does the play time.
+    let Some(started) = SystemTime::now().checked_sub(played + Duration::from_secs(2)) else { return };
+    let _guard = WRITING.lock();
+    let path = directories.root_launcher_dir.join("skins_met.json");
+    let mut instances = load(&path);
+    let before = instances.len();
+    for (name, _, seen) in files(directories) {
+        if seen >= started {
+            instances.entry(name).or_insert_with(|| instance.into());
+        }
+    }
+    if instances.len() == before {
+        return;
+    }
+    log::info!("{instance} met {} new skins and capes", instances.len() - before);
+    let result = serde_json::to_vec(&instances).map_err(std::io::Error::other).and_then(|bytes| crate::fs::write_safe(&path, &bytes));
+    if let Err(err) = result {
+        log::error!("Can't write {}: {err}", path.display());
+    }
+}
+
+/// Every skin that is still there, newest first.
+pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
+    let instances = load(&directories.root_launcher_dir.join("skins_met.json"));
+    let mut skins: Vec<_> = files(directories).filter_map(|(name, file, seen)| {
+        let bytes = std::fs::read(file.path()).ok()?;
+        is_skin(&bytes).then(|| SkinMet {
+            skin: UniqueBytes::new(&bytes),
+            path: file.path().into(),
+            seen,
+            instance: instances.get(&name).cloned(),
+        })
+    }).collect();
+    skins.sort_by(|a, b| b.seen.cmp(&a.seen).then_with(|| a.path.cmp(&b.path)));
+    skins
+}
+
+/// Capes are in the same folder. They are as big as an old skin, but have nothing where the
+/// leg of a skin is.
+fn is_skin(bytes: &[u8]) -> bool {
+    image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .is_ok_and(|image| SkinManager::is_valid_size(&image) && (image.height() == 64 || image.get_pixel(5, 25)[3] > 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world_scan::tests::TempDir;
+
+    fn picture(height: u32, legs: bool, shade: u8) -> Vec<u8> {
+        let mut picture = image::RgbaImage::from_pixel(64, height, image::Rgba([shade, 0, 0, 255]));
+        if !legs {
+            image::imageops::replace(&mut picture, &image::RgbaImage::new(64, 15), 0, 17);
+        }
+        let mut bytes = Vec::new();
+        picture.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn new_skins_get_the_instance() {
+        let dir = TempDir::new(line!());
+        let directories = LauncherDirectories::new(dir.path().into());
+        let write = |name: &str, bytes: &[u8], age: u64| {
+            let folder = directories.assets_root_dir.join("skins").join(&name[..2]);
+            std::fs::create_dir_all(&folder).unwrap();
+            let path = folder.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+        };
+        let found = || list(&directories).into_iter().map(|met| {
+            (met.path.file_name().unwrap().to_str().unwrap().to_owned(), met.instance.as_deref().map(str::to_owned))
+        }).collect::<Vec<_>>();
+        assert!(found().is_empty());
+
+        write("aaold", &picture(64, true, 1), 5000);
+        write("aanew", &picture(64, true, 2), 50);
+        write("bbclassic", &picture(32, true, 3), 60);
+        write("bbcape", &picture(32, false, 4), 40);
+        write("cctext", b"not a picture", 30);
+        collect(&directories, "Survival", Duration::from_secs(100));
+        // A later game doesn't take them over.
+        write("ddlater", &picture(64, true, 5), 5);
+        collect(&directories, "Creative", Duration::from_secs(100));
+
+        let expected = [("ddlater", Some("Creative")), ("aanew", Some("Survival")), ("bbclassic", Some("Survival")), ("aaold", None)];
+        assert_eq!(found(), expected.map(|(name, instance)| (name.to_owned(), instance.map(str::to_owned))));
+    }
+}

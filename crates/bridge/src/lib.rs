@@ -26,3 +26,4 @@ pub mod recently_deleted;
 pub mod safe_path;
 pub mod serial;
 pub mod shared_pack;
+pub mod skins_met;

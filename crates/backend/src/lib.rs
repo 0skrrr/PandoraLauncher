@@ -49,6 +49,7 @@ mod shared_pack;
 mod shortcut;
 mod shortcut_icon;
 mod skin_manager;
+mod skins_met;
 mod syncing;
 mod update;
 mod world_scan;

@@ -12,5 +12,6 @@ pub mod modrinth_project_page;
 pub mod page;
 pub mod quickplay;
 pub mod screenshots_page;
+pub mod skins_met_page;
 pub mod skins_page;
 pub mod syncing_page;
