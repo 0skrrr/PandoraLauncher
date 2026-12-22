@@ -16,6 +16,8 @@ pub enum ListedState {
     Installed,
     /// It has no version for the instance's loader and Minecraft version.
     NoVersion,
+    /// The author only allows downloading it from CurseForge's own website.
+    Blocked,
 }
 
 #[derive(Debug, Clone, Default)]

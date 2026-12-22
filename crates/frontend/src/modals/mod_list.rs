@@ -124,6 +124,7 @@ impl Render for AddFromList {
                             }
                         }))),
                         ListedState::Installed => row.child(note(t::mod_list::installed())),
+                        ListedState::Blocked => row.child(note(t::mod_list::blocked())),
                         ListedState::NoVersion => row.child(note(t::mod_list::no_version())),
                     }
                 });

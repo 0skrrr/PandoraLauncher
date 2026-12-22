@@ -106,7 +106,8 @@ async fn fetch(backend: &BackendState, source: &str, known: Option<&Follows>, mo
             fetched.sha1 = tokio::task::spawn_blocking(copy).await.map_err(|err| err.to_string())?.map_err(|err| err.to_string())?;
         },
         Source::Link(url) => {
-            let mut request = backend.http_client_provider.redirecting().get(url);
+            let client = if url.scheme() == "https" { backend.http_client_provider.https_only() } else { backend.http_client_provider.redirecting() };
+            let mut request = client.get(url);
             if let Some(etag) = known.and_then(|known| known.etag.as_deref()) {
                 request = request.header(IF_NONE_MATCH, etag);
             }
@@ -361,10 +362,13 @@ async fn try_share(backend: &Arc<BackendState>, id: InstanceID, to: PathBuf, mod
         if crate::mod_search::is_in_use(instance) {
             return Err("Close the game first".into());
         }
+        if crate::mod_search::is_searching(instance) {
+            return Err("Pandora is looking for a broken mod in this instance, so some mods are off. Finish or stop that first.".into());
+        }
         (instance.root_path.clone(), instance.name)
     };
     let mods = Instance::load_content(backend.clone(), id, ContentFolder::Mods).await.unwrap_or_default();
-    no_modpacks(&mods)?;
+    no_modpacks(mods.iter())?;
 
     // Friends see this as the version, so it tells them how new it is.
     let version: Arc<str> = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string().into();
@@ -393,8 +397,8 @@ async fn try_share(backend: &Arc<BackendState>, id: InstanceID, to: PathBuf, mod
 }
 
 /// The mods of a modpack aren't in the mods folder, so they would be missing from an export.
-pub fn no_modpacks(mods: &[InstanceContentSummary]) -> Result<(), String> {
-    let Some(modpack) = mods.iter().find(|summary| summary.content_summary.extra.modpack_files().is_some()) else {
+pub fn no_modpacks<'a>(mut mods: impl Iterator<Item = &'a InstanceContentSummary>) -> Result<(), String> {
+    let Some(modpack) = mods.find(|summary| summary.content_summary.extra.modpack_files().is_some()) else {
         return Ok(());
     };
     let name = modpack.content_summary.name.as_deref().unwrap_or(modpack.relative_path.as_str());

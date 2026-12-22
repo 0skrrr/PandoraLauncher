@@ -186,12 +186,19 @@ fn read_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Option
     Some(bytes)
 }
 
+/// Reads a `fabric.mod.json`. Some mods have line breaks inside strings, which isn't valid JSON
+/// but works in the game.
+pub fn parse_fabric_json(mut bytes: Vec<u8>) -> Option<serde_json::Value> {
+    bytes.iter_mut().filter(|byte| byte.is_ascii_control()).for_each(|byte| *byte = b' ');
+    serde_json::from_slice(&bytes).ok()
+}
+
 pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut ModFile) {
     let Ok(mut archive) = ZipArchive::new(reader) else {
         return;
     };
 
-    if let Some(json) = read_entry(&mut archive, "fabric.mod.json").and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok()) {
+    if let Some(json) = read_entry(&mut archive, "fabric.mod.json").and_then(parse_fabric_json) {
         out.provides.extend(json["id"].as_str().map(str::to_string));
         out.provides.extend(json["provides"].as_array().into_iter().flatten().filter_map(|id| id.as_str()).map(str::to_string));
         out.needs.extend(json["depends"].as_object().into_iter().flatten().map(|(id, _)| id.clone()));
@@ -231,6 +238,16 @@ pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut Mo
     }
 }
 
+/// Whether this is a modpack that is on. The mods inside it can't be turned off one by one here.
+fn is_modpack(path: &Path) -> bool {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("mrpack") => true,
+        Some("zip") => std::fs::File::open(path).ok().and_then(|file| ZipArchive::new(io::BufReader::new(file)).ok())
+            .is_some_and(|archive| archive.index_for_name("manifest.json").is_some() || archive.index_for_name("modrinth.index.json").is_some()),
+        _ => false,
+    }
+}
+
 /// Reads the mods that are on, in an order where each mod comes after the mods it needs.
 fn read_mods(mods_folder: &Path) -> io::Result<Vec<SearchMod>> {
     let mut files = Vec::new();
@@ -239,6 +256,9 @@ fn read_mods(mods_folder: &Path) -> io::Result<Vec<SearchMod>> {
         let Ok(file) = entry.file_name().into_string() else {
             continue;
         };
+        if is_modpack(&entry.path()) {
+            return Err(io::Error::other(format!("{file} is a modpack, and the mods inside it can't be checked. Unzip it in the Content tab first, or turn it off.")));
+        }
         if file.to_ascii_lowercase().ends_with(".jar") && entry.path().is_file() {
             let mut mod_file = ModFile::default();
             read_mod_file(io::BufReader::new(std::fs::File::open(entry.path())?), false, &mut mod_file);
@@ -247,7 +267,13 @@ fn read_mods(mods_folder: &Path) -> io::Result<Vec<SearchMod>> {
     }
     files.sort_by_cached_key(|(file, _)| file.to_lowercase());
 
-    let mut by_id = HashMap::new();
+    // Other mods can have a copy of a library inside them, but the library itself comes first.
+    let mut by_id: HashMap<&str, usize> = HashMap::new();
+    for (index, (_, mod_file)) in files.iter().enumerate() {
+        if let Some(id) = &mod_file.id {
+            by_id.entry(id).or_insert(index);
+        }
+    }
     for (index, (_, mod_file)) in files.iter().enumerate() {
         for id in &mod_file.provides {
             by_id.entry(id.as_str()).or_insert(index);
@@ -290,14 +316,32 @@ fn load(file: &Path) -> io::Result<ModSearch> {
     crate::fs::read_json(file).map_err(io::Error::other)
 }
 
+/// Whether a search is going on, so some mods are off for now.
+pub fn is_searching(instance: &Instance) -> bool {
+    instance.root_path.join(FILE).exists()
+}
+
 pub fn start(backend: &BackendState, id: InstanceID) {
-    change(backend, id, |file, mods_folder| {
-        let mods = read_mods(mods_folder)?;
-        if mods.is_empty() {
-            return Err(io::Error::other("there are no mods turned on"));
+    change(backend, id, |file, mods_folder| begin(file, mods_folder).map(Some));
+}
+
+fn begin(file: &Path, mods_folder: &Path) -> io::Result<ModSearchStatus> {
+    // A search that came from another computer goes on. A new one would forget which mods are off.
+    if let Ok(search) = load(file) {
+        return search.advance(file, mods_folder);
+    }
+    let mods = read_mods(mods_folder)?;
+    if mods.is_empty() {
+        return Err(io::Error::other("there are no mods turned on"));
+    }
+    let search = ModSearch { mods, answers: Vec::new() };
+    search.advance(file, mods_folder).inspect_err(|_| {
+        // Nothing remembers which mods were turned off already, so they go back on.
+        if let Err(err) = search.apply(mods_folder, &(0..search.mods.len()).collect()) {
+            log::error!("Unable to turn the mods in {mods_folder:?} back on: {err}");
         }
-        ModSearch { mods, answers: Vec::new() }.advance(file, mods_folder).map(Some)
-    });
+        _ = std::fs::remove_file(file);
+    })
 }
 
 /// Continues with what the last attempt showed.
@@ -420,6 +464,65 @@ mod tests {
             writer.write_all(content).unwrap();
         }
         writer.finish().unwrap().into_inner()
+    }
+
+    /// A fresh instance folder with these files in its mods folder.
+    fn instance(test: &str, files: &[(&str, Vec<u8>)]) -> (PathBuf, PathBuf) {
+        let folder = std::env::temp_dir().join(format!("pandora-mod-search-{test}-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&folder);
+        let mods = folder.join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        for (file, content) in files {
+            std::fs::write(mods.join(file), content).unwrap();
+        }
+        (folder, mods)
+    }
+
+    #[test]
+    fn reads_what_the_game_reads() {
+        let bundled = jar(&[("fabric.mod.json", br#"{"id":"lib"}"#)]);
+        let (folder, mods) = instance("reads", &[
+            ("a.jar", jar(&[("fabric.mod.json", br#"{"id":"a"}"#), ("META-INF/jars/lib.jar", &bundled)])),
+            ("b.jar", jar(&[("fabric.mod.json", b"{\"id\":\"b\",\"description\":\"two\r\n\tlines\",\"depends\":{\"lib\":\"*\"}}")])),
+            ("lib.jar", jar(&[("fabric.mod.json", br#"{"id":"lib"}"#)])),
+        ]);
+        let read = read_mods(&mods).unwrap();
+        let b = read.iter().find(|m| m.file == "b.jar").unwrap();
+        assert_eq!(b.name, "b");
+        assert_eq!(b.needs.iter().map(|index| &*read[*index].file).collect::<Vec<_>>(), ["lib.jar"]);
+        _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn does_not_forget_the_mods_that_are_off() {
+        let (folder, mods) = instance("again", &[("a.jar", vec![]), ("b.jar", vec![]), ("c.jar", vec![]), ("d.jar", vec![])]);
+        let file = folder.join(FILE);
+        let first = begin(&file, &mods).unwrap();
+        assert_eq!(begin(&file, &mods).unwrap(), first);
+        assert_eq!(load(&file).unwrap().mods.len(), 4);
+        _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_search_that_cannot_start_changes_nothing() {
+        let (folder, mods) = instance("fails", &[("a.jar", vec![]), ("b.jar", vec![])]);
+        // Something is in the way of the file that remembers the search.
+        let file = folder.join(FILE);
+        std::fs::create_dir_all(file.join("x")).unwrap();
+        assert!(begin(&file, &mods).is_err());
+        assert!(mods.join("a.jar").exists() && mods.join("b.jar").exists());
+        _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn modpacks_have_to_be_unzipped_first() {
+        let (folder, mods) = instance("modpack", &[("a.jar", vec![]), ("pack.zip", jar(&[("manifest.json", b"{}")])), ("other.zip", jar(&[("x", b"")]))]);
+        assert!(read_mods(&mods).is_err());
+        std::fs::rename(mods.join("pack.zip"), mods.join("pack.zip.disabled")).unwrap();
+        assert_eq!(read_mods(&mods).unwrap().len(), 1);
+        std::fs::write(mods.join("shared-pack.mrpack"), "").unwrap();
+        assert!(read_mods(&mods).is_err());
+        _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

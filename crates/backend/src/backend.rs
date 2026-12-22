@@ -30,27 +30,30 @@ use crate::{
 #[derive(Clone)]
 pub struct HttpClientProvider {
     client: Arc<RwLock<reqwest::Client>>,
-    redirecting: Arc<RwLock<reqwest::Client>>
+    redirecting: Arc<RwLock<reqwest::Client>>,
+    https_only: Arc<RwLock<reqwest::Client>>,
 }
 
 impl HttpClientProvider {
     pub fn create(user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) -> Self {
-        let (client, redirecting) = Self::build(user_agent, proxy_config, proxy_password);
+        let (client, redirecting, https_only) = Self::build(user_agent, proxy_config, proxy_password);
 
         Self {
             client: Arc::new(RwLock::new(client)),
             redirecting: Arc::new(RwLock::new(redirecting)),
+            https_only: Arc::new(RwLock::new(https_only)),
         }
     }
 
     pub fn update(&self, user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) {
-        let (client, redirecting) = Self::build(user_agent, proxy_config, proxy_password);
+        let (client, redirecting, https_only) = Self::build(user_agent, proxy_config, proxy_password);
 
         *self.client.write() = client;
         *self.redirecting.write() = redirecting;
+        *self.https_only.write() = https_only;
     }
 
-    pub fn build(user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) -> (reqwest::Client, reqwest::Client) {
+    pub fn build(user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) -> (reqwest::Client, reqwest::Client, reqwest::Client) {
         let proxy_url = proxy_config.to_url(proxy_password);
 
         let base = || {
@@ -64,6 +67,7 @@ impl HttpClientProvider {
         const MAX_REDIRECT_COUNT: usize = 5;
 
         let mut redirecting_builder = (base)().redirect(Policy::limited(MAX_REDIRECT_COUNT));
+        let mut https_only_builder = (base)().redirect(Policy::limited(MAX_REDIRECT_COUNT)).https_only(true);
         let mut http_builder = (base)().redirect(Policy::custom(|attempt| {
             if attempt.previous().len() > MAX_REDIRECT_COUNT {
                 return attempt.error("Too many redirects");
@@ -85,7 +89,8 @@ impl HttpClientProvider {
             if let Ok(proxy) = reqwest::Proxy::all(proxy_url) {
                 let proxy = proxy.no_proxy(reqwest::NoProxy::from_env());
                 http_builder = http_builder.proxy(proxy.clone());
-                redirecting_builder = redirecting_builder.proxy(proxy);
+                redirecting_builder = redirecting_builder.proxy(proxy.clone());
+                https_only_builder = https_only_builder.proxy(proxy);
                 log::info!("Proxy configured: {}://{}:{}", proxy_config.protocol.scheme(), proxy_config.host, proxy_config.port);
             } else {
                 log::warn!("Failed to parse proxy URL, proceeding without proxy");
@@ -95,7 +100,9 @@ impl HttpClientProvider {
         let http_client = http_builder.build().expect("Failed to build HTTP client");
         let redirecting_http_client = redirecting_builder.build().expect("Failed to build redirecting HTTP client");
 
-        (http_client, redirecting_http_client)
+        let https_only_http_client = https_only_builder.build().expect("Failed to build https only HTTP client");
+
+        (http_client, redirecting_http_client, https_only_http_client)
     }
 
     pub fn client(&self) -> reqwest::Client {
@@ -104,6 +111,11 @@ impl HttpClientProvider {
 
     pub fn redirecting(&self) -> reqwest::Client {
         self.redirecting.read().clone()
+    }
+
+    /// Follows redirects, but never to a link that isn't https.
+    pub fn https_only(&self) -> reqwest::Client {
+        self.https_only.read().clone()
     }
 }
 

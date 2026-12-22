@@ -48,7 +48,8 @@ pub fn open(content: ContentInstall, old_versions: Vec<Option<OldVersion>>, back
                 window.close_dialog(cx);
                 let files = content.files.iter().zip(&*old_versions).zip(&*replace.borrow()).map(|((file, old), replace)| match old {
                     Some(old) if *replace => old.replacement.clone(),
-                    _ => file.clone(),
+                    Some(old) => old.addition.clone(),
+                    None => file.clone(),
                 }).collect();
                 crate::root::start_install(ContentInstall { files, ..content.clone() }, &backend_handle, window, cx);
             }))))

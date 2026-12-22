@@ -147,9 +147,11 @@ fn put_back(
         if !kept.is_file() {
             continue;
         }
+        // Copied first, so that a full disk doesn't leave the instance without the mod.
+        let copy = old.with_added_extension("undo");
+        crate::fs::fastcopy(&kept, &copy, true, true).inspect_err(|_| _ = std::fs::remove_file(&copy))?;
         replaced(&kept, &new, &old);
-        trash.move_in(&new)?;
-        crate::fs::fastcopy(&kept, &old, true, true)?;
+        trash.move_in(&new).and_then(|()| std::fs::rename(&copy, &old)).inspect_err(|_| _ = std::fs::remove_file(&copy))?;
         count += 1;
     }
     std::fs::remove_dir_all(entry)?;

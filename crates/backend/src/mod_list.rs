@@ -240,10 +240,11 @@ impl Finder {
                 release_types: None,
                 page_size: Some(1),
             })).await)?;
-            if files.is_some_and(|files| !files.data.is_empty()) {
-                ListedState::Available(ContentDownload::Curseforge { project_id: id, install_dependencies: true })
-            } else {
-                ListedState::NoVersion
+            match files.as_ref().and_then(|files| files.data.first()) {
+                // Trying to add it would fail, and nothing else in the list would be added either.
+                Some(file) if file.download_url.is_none() => ListedState::Blocked,
+                Some(_) => ListedState::Available(ContentDownload::Curseforge { project_id: id, install_dependencies: true }),
+                None => ListedState::NoVersion,
             }
         };
         Ok(Some((format!("curseforge {id}"), ListedContent { name: project.name.clone(), state })))

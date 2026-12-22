@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use bridge::{
     install::{ContentDownload, ContentInstall, ContentInstallFile, ContentInstallPath, InstallTarget},
-    instance::{ContentSummary, InstanceContentSummary},
+    instance::{ContentFolder, ContentSummary, InstanceContentSummary},
     local_file::OldVersion,
     message::MessageToFrontend,
+    safe_path::SafePath,
 };
 use schema::content::{ContentInstallReason, ContentSource};
 
@@ -78,6 +79,20 @@ fn replace(old: &InstanceContentSummary, file: &ContentInstallFile, filename: &s
     })
 }
 
+/// The new file under a name that no installed file has, whether that is on or off.
+fn add_next_to(installed: &[InstanceContentSummary], file: &ContentInstallFile, folder: ContentFolder, path: &SafePath) -> Option<ContentInstallFile> {
+    let taken: Vec<String> = installed.iter().map(|old| old.filename.trim_end_matches(".disabled").to_lowercase()).collect();
+    let path = path.with_file_name(&free_name(path.file_name()?, &taken))?;
+    Some(ContentInstallFile { path: ContentInstallPath::InContentFolder { folder: Some(folder), path: Some(path) }, ..file.clone() })
+}
+
+/// `filename`, or `name (1).jar` and so on if it's taken. `taken` is in lowercase.
+fn free_name(filename: &str, taken: &[String]) -> String {
+    let (stem, extension) = filename.rsplit_once('.').unwrap_or((filename, ""));
+    let numbered = (1..).map(|number| format!("{stem} ({number}).{extension}"));
+    std::iter::once(filename.to_string()).chain(numbered).find(|name| !taken.contains(&name.to_lowercase())).unwrap()
+}
+
 /// Tells the frontend, for each file in `content`, which old version it could replace.
 pub async fn find_old_versions(backend: Arc<BackendState>, content: ContentInstall) {
     let mut old_versions = Vec::with_capacity(content.files.len());
@@ -98,6 +113,7 @@ pub async fn find_old_versions(backend: Arc<BackendState>, content: ContentInsta
                 version: old.content_summary.version_str.clone(),
                 filename: old.filename.clone(),
                 replacement: replace(old, file, filename)?,
+                addition: add_next_to(&installed, file, *folder, path)?,
             })
         }.await;
         old_versions.push(old_version);
@@ -132,6 +148,13 @@ mod tests {
         ] {
             assert_eq!(name_in_filename(filename).as_deref(), name, "{filename}");
         }
+    }
+
+    #[test]
+    fn a_taken_name_gets_a_number() {
+        let taken = ["sodium.jar".to_string(), "sodium (1).jar".to_string()];
+        assert_eq!(free_name("Sodium.jar", &taken), "Sodium (2).jar");
+        assert_eq!(free_name("sodium-0.6.jar", &taken), "sodium-0.6.jar");
     }
 
     #[test]

@@ -12,4 +12,6 @@ pub struct OldVersion {
     pub filename: Arc<str>,
     /// Installs the new file in place of the old version.
     pub replacement: ContentInstallFile,
+    /// Installs the new file and keeps the old version, also if they have the same file name.
+    pub addition: ContentInstallFile,
 }
