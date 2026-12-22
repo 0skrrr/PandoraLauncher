@@ -122,7 +122,8 @@ pub fn scan(world: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> io::Result<S
                     }
                 }
             }
-        } else if path.extension().is_some_and(|extension| extension == "dat") && path.parent().is_some_and(|parent| parent.ends_with("playerdata")) {
+        // The folder has another name since Minecraft 26.1.
+        } else if path.extension().is_some_and(|extension| extension == "dat") && path.parent().is_some_and(|parent| parent.ends_with("playerdata") || parent.ends_with("players/data")) {
             let mut nbt = Vec::new();
             if flate2::read::GzDecoder::new(std::fs::File::open(&path)?).read_to_end(&mut nbt).is_ok() {
                 add_namespaces(&nbt, &mut scan.namespaces);
@@ -260,6 +261,10 @@ pub mod tests {
         ])).unwrap();
         std::fs::write(world.join("entities/r.0.0.mca"), region(&[(0, string("id", "minecraft:cow")), (1, string("id", "alexsmobs:bear"))])).unwrap();
         std::fs::write(world.join("DIM-1/region/r.-1.0.mca"), region(&[(5, chunk("minecraft:netherrack", 0, 10)), (6, chunk("minecraft:netherrack", 59, 10))])).unwrap();
+        std::fs::create_dir_all(world.join("players/data")).unwrap();
+        let mut player = flate2::write::GzEncoder::new(std::fs::File::create(world.join("players/data/a.dat")).unwrap(), flate2::Compression::fast());
+        player.write_all(&string("id", "waystones:warp_stone")).unwrap();
+        player.finish().unwrap();
         // Left behind by Minecraft.
         std::fs::write(world.join("region/r.1.0.mca"), []).unwrap();
     }
@@ -271,7 +276,7 @@ pub mod tests {
         let scan = scan(world.path(), &|| false).unwrap();
         assert_eq!((scan.chunks, scan.unvisited), (5, 3));
         assert_eq!(scan.unvisited_size, 4 * SECTOR as u64);
-        assert_eq!(scan.namespaces.into_iter().collect::<Vec<_>>(), ["alexsmobs", "create", "farmersdelight"]);
+        assert_eq!(scan.namespaces.into_iter().collect::<Vec<_>>(), ["alexsmobs", "create", "farmersdelight", "waystones"]);
         assert!(super::scan(world.path(), &|| true).is_err());
     }
 

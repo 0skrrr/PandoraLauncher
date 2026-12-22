@@ -37,14 +37,13 @@ impl World {
         Self::new(&instance.dot_minecraft_path, &instance.saves_path, world)
     }
 
-    /// The date in the name of a backup of this world.
+    /// The date in the name of a backup of this world. A number at the end is part of the name of
+    /// another world: Minecraft calls the second "New World" "New World (1)".
     fn backup_date(&self, filename: &str) -> Option<NaiveDateTime> {
         let name = filename.strip_suffix(".zip")?;
         let date = name.get(..DATE_LEN)?;
-        // Minecraft adds a number if the name is taken.
-        let folder = name[DATE_LEN..].strip_prefix('_')?.strip_prefix(&self.folder)?;
-        let is_number = |text: &str| text.strip_prefix("_(").and_then(|text| text.strip_suffix(')')).is_some_and(|n| n.parse::<u32>().is_ok());
-        (folder.is_empty() || is_number(folder)).then(|| NaiveDateTime::parse_from_str(date, DATE_FORMAT).ok())?
+        let is_this_world = name[DATE_LEN..].strip_prefix('_')? == self.folder;
+        is_this_world.then(|| NaiveDateTime::parse_from_str(date, DATE_FORMAT).ok())?
     }
 
     /// Newest first.
@@ -85,7 +84,8 @@ impl World {
 
     fn write_zip(&self, path: &Path) -> io::Result<()> {
         let mut zip = ZipWriter::new(BufWriter::new(File::create(path)?));
-        for entry in WalkDir::new(&self.path) {
+        // Files behind a link are part of the world too.
+        for entry in WalkDir::new(&self.path).follow_links(true) {
             let entry = entry?;
             if !entry.file_type().is_file() || entry.file_name() == LOCK_FILE {
                 continue;
@@ -109,16 +109,48 @@ impl World {
         let unfinished = self.path.with_file_name(format!(".restoring {}", self.folder));
         _ = std::fs::remove_dir_all(&unfinished);
         let result = unzip(&backup, &unfinished).and_then(|()| {
-            if self.path.exists() {
-                recently_deleted::move_in_as(directories, &self.path, &format!("{instance} - {}", self.folder))?;
-            }
-            std::fs::rename(&unfinished, &self.path)
+            let old = if self.path.exists() {
+                Some(recently_deleted::move_in_as(directories, &self.path, &format!("{instance} - {}", self.folder))?)
+            } else {
+                None
+            };
+            std::fs::rename(&unfinished, &self.path).inspect_err(|_| {
+                if let Some(old) = old && let Err(err) = crate::fs::rename_with_fallback_across_devices(&old, &self.path) {
+                    log::error!("Can't put {} back after restoring a backup failed: {err}", self.path.display());
+                }
+            })
         });
         if result.is_err() {
             _ = std::fs::remove_dir_all(&unfinished);
         }
         result
     }
+}
+
+/// Whether a program has the world open. Minecraft locks a file in it, so this also finds a game that
+/// another instance with the same worlds, another launcher or an earlier run of Pandora started.
+fn is_open(world: &Path) -> bool {
+    let Ok(file) = File::options().read(true).write(true).open(world.join(LOCK_FILE)) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // Java makes this kind of lock, which `File::try_lock` doesn't see.
+        let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+        lock.l_type = libc::F_WRLCK as _;
+        lock.l_whence = libc::SEEK_SET as _;
+        let result = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock) };
+        result == 0 && lock.l_type != libc::F_UNLCK as libc::c_short
+    }
+    #[cfg(not(unix))]
+    matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+}
+
+/// Whether a game that is running or starting uses this folder with worlds. Instances that sync their
+/// worlds share one.
+fn is_in_use(instances: &[(PathBuf, bool)], saves: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let saves = real(saves);
+    instances.iter().any(|(other, in_use)| *in_use && real(other) == saves)
 }
 
 /// Unzips a backup without the folder that everything in it is in.
@@ -163,7 +195,8 @@ pub async fn scan(backend: Arc<BackendState>, id: InstanceID, world: SafePath, c
             .filter(|metadata| metadata.is_file()).map(|metadata| metadata.len()).sum();
         let scan = world_scan::scan(&world.path, &cancelled)?;
         let mut mods: Vec<_> = scan.namespaces.into_iter().map(|id| {
-            let installed = mods.iter().find(|summary| summary.content_summary.id.as_deref() == Some(&id));
+            // The game doesn't load a mod that's off, and removes what it doesn't know from the world.
+            let installed = mods.iter().find(|summary| summary.enabled && summary.content_summary.id.as_deref() == Some(&id));
             NeededMod { installed: installed.map(|summary| summary.content_summary.name.clone().unwrap_or_else(|| id.as_str().into())), id }
         }).collect();
         // The missing ones first.
@@ -176,27 +209,31 @@ pub async fn change(backend: Arc<BackendState>, id: InstanceID, world: SafePath,
     // Launches wait for this lock, so the game can't open the world halfway, and sync doesn't
     // copy half a world.
     let _guard = SYNC_LOCK.lock().await;
-    let (world, name) = {
-        let mut instance_state = backend.instance_state.write();
-        let instance = instance_state.instances.get_mut(id).ok_or_else(|| io::Error::other("The instance is gone"))?;
-        if crate::mod_search::is_in_use(instance) {
-            return Err(io::Error::other("Close the game first"));
-        }
-        (World::of(instance, &world)?, instance.name)
+    let (world, name, saves, instances) = {
+        let instance_state = backend.instance_state.read();
+        let instance = instance_state.instances.get(id).ok_or_else(|| io::Error::other("The instance is gone"))?;
+        let instances: Vec<_> = instance_state.instances.iter()
+            .map(|instance| (instance.saves_path.to_path_buf(), crate::mod_search::is_in_use(instance))).collect();
+        (World::of(instance, &world)?, instance.name, instance.saves_path.clone(), instances)
     };
-    tokio::task::spawn_blocking(move || match change {
-        WorldChange::BackUp => world.back_up(),
-        WorldChange::Restore { backup } => world.restore(&backup, &backend.directories, &name),
-        WorldChange::DeleteBackup { backup } => {
-            recently_deleted::move_in(&backend.directories, &world.backup_path(&backup)?).map(|_| ())
-        },
-        WorldChange::Trim => {
-            world.back_up()?;
-            world_scan::trim(&world.path)
-        },
-        WorldChange::AddDataPacks { files } => data_packs::add(&world.path, &files),
-        WorldChange::SwitchDataPack { name } => data_packs::switch(&world.path, &name),
-        WorldChange::DeleteDataPack { name } => data_packs::delete(&world.path, &name, &backend.directories),
+    tokio::task::spawn_blocking(move || {
+        if is_in_use(&instances, &saves) || is_open(&world.path) {
+            return Err(io::Error::other("Close the game first, also if another instance with the same worlds is running"));
+        }
+        match change {
+            WorldChange::BackUp => world.back_up(),
+            WorldChange::Restore { backup } => world.restore(&backup, &backend.directories, &name),
+            WorldChange::DeleteBackup { backup } => {
+                recently_deleted::move_in(&backend.directories, &world.backup_path(&backup)?).map(|_| ())
+            },
+            WorldChange::Trim => {
+                world.back_up()?;
+                world_scan::trim(&world.path)
+            },
+            WorldChange::AddDataPacks { files } => data_packs::add(&world.path, &files),
+            WorldChange::SwitchDataPack { name } => data_packs::switch(&world.path, &name),
+            WorldChange::DeleteDataPack { name } => data_packs::delete(&world.path, &name, &backend.directories),
+        }
     }).await.map_err(io::Error::other)?
 }
 
@@ -218,6 +255,18 @@ mod tests {
             .map(|entry| (entry.path().strip_prefix(folder).unwrap().to_path_buf(), std::fs::read(entry.path()).unwrap())).collect();
         files.sort();
         files
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worlds_are_in_use_by_every_instance_that_shares_them() {
+        let temp = TempDir::new(line!());
+        let [shared, own, link] = ["shared", "own", "link"].map(|name| temp.path().join(name));
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::create_dir_all(&own).unwrap();
+        std::os::unix::fs::symlink(&shared, &link).unwrap();
+        assert!(is_in_use(&[(shared.clone(), true), (link.clone(), false)], &link));
+        assert!(!is_in_use(&[(shared.clone(), false), (own, true)], &link));
     }
 
     #[test]
@@ -260,7 +309,6 @@ mod tests {
         let world = World::new(Path::new("a"), Path::new("a/saves"), &SafePath::new("New World").unwrap()).unwrap();
         for (filename, is_backup) in [
             ("2026-12-22_01-30-00_New World.zip", true),
-            ("2026-12-22_01-30-00_New World_(1).zip", true),
             ("2026-12-22_01-30-00_New World (1).zip", false),
             ("2026-12-22_01-30-00_New World 2.zip", false),
             ("2026-12-22_01-30-00_New World.zip.unfinished", false),
@@ -269,5 +317,8 @@ mod tests {
         ] {
             assert_eq!(world.backup_path(filename).is_ok(), is_backup, "{filename}");
         }
+        let second = World::new(Path::new("a"), Path::new("a/saves"), &SafePath::new("New World (1)").unwrap()).unwrap();
+        assert!(second.backup_path("2026-12-22_01-30-00_New World (1).zip").is_ok());
+        assert!(second.backup_path("2026-12-22_01-30-00_New World.zip").is_err());
     }
 }
