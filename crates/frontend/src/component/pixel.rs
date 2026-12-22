@@ -7,7 +7,7 @@
 //! in the border colour with the fill's cross inset by `border-width` on top, which leaves the
 //! inner corner pixel in the border colour, so the stepped border stays continuous.
 //!
-//! A theme with `pixel-step: 0` (Graphite) gets plain rounded rectangles with soft shadows
+//! A theme with `pixel-step: 0` gets plain rounded rectangles with soft shadows
 //! instead, so every piece built from [`Frame`] follows the theme either way.
 
 use gpui::{prelude::FluentBuilder, *};

@@ -123,7 +123,7 @@ pub struct InterfaceConfig {
     pub quickplay_minecraft_version: Option<SharedString>,
 }
 
-pub const DEFAULT_THEME: &'static str = "Default Dark";
+pub const DEFAULT_THEME: &'static str = "Pandora Dark";
 
 #[cfg(windows)]
 pub const DEFAULT_FONT: &'static str = "Inter 24pt 24pt";
@@ -161,8 +161,12 @@ impl InterfaceConfig {
     }
 
     pub fn apply_theme(cx: &mut App, log: bool) {
-        let file_theme = InterfaceConfig::get(cx).active_theme.as_ref()
-            .and_then(|name| crate::theme_file::FileThemes::get(cx).themes.get(name).cloned());
+        let file_themes = &crate::theme_file::FileThemes::get(cx).themes;
+        let file_theme = match &InterfaceConfig::get(cx).active_theme {
+            Some(name) if file_themes.contains_key(name) || gpui_component::ThemeRegistry::global(cx).themes().contains_key(name) => file_themes.get(name),
+            // No theme chosen, or one that no longer exists.
+            _ => file_themes.get(DEFAULT_THEME),
+        }.cloned();
         let extras = file_theme.as_ref().map(|t| t.extras.clone()).unwrap_or_default();
         crate::icon::set_pixel_icons(extras.icon_set == crate::theme_file::IconSet::Pixel);
         cx.set_global(extras);

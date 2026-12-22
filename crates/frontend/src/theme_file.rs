@@ -31,10 +31,7 @@ use gpui_component::{ThemeConfig, ThemeMode};
 
 /// Theme files that ship with Pandora, always available.
 /// A file in the themes folder with the same theme name replaces them.
-const BUILT_IN: &[&str] = &[
-    include_str!("../../../assets/themes/pandora.md"),
-    include_str!("../../../assets/themes/graphite.md"),
-];
+const BUILT_IN: &[&str] = &[include_str!("../../../assets/themes/pandora.md")];
 
 /// Which icon drawings the theme uses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -405,7 +402,8 @@ mod tests {
             .flat_map(|source| parse_theme_file(source, "x"))
             .map(|t| t.config.name.to_string())
             .collect();
-        assert_eq!(names, ["Pandora Dark", "Pandora Light", "Graphite"]);
+        assert_eq!(names, ["Pandora Dark", "Pandora Light"]);
+        assert!(names.iter().any(|name| name == crate::interface_config::DEFAULT_THEME));
 
         let dark = &parse_theme_file(BUILT_IN[0], "x")[0];
         assert_eq!(dark.config.colors.background.as_deref(), Some("#121212"));
