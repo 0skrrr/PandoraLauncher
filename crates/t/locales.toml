@@ -4475,29 +4475,20 @@ en = "Synced Folder"
 [settings.files.synced_folder_desc]
 en = "Pick a cloud folder, such as one in OneDrive, to share synced files with other computers. Pandora copies changes to and from it only while no game is running, and before each launch.\nThe path shown is the local copy that instances use"
 
-[settings.files.instance_backup_folder]
-en = "Instance Backup Folder"
+[settings.files.instance_sync_folder]
+en = "Instance Sync Folder"
 
-[settings.files.instance_backup_folder_desc]
-en = "A folder to back up instances to, such as one in OneDrive. Instances are backed up after their game closes, and missing ones are restored when the launcher starts.\nPick a folder used only for backups, since instance folders in it get overwritten"
+[settings.files.instance_sync_folder_desc]
+en = "Pick a folder in a cloud drive, such as OneDrive, and pick the same one on your other computers. All instances then stay the same everywhere, including new, renamed and deleted ones. Running instances sync once they are closed"
 
-[settings.files.instance_backup]
-en = "Back Up Instances"
-
-[settings.files.instance_backup_desc]
-en = "Back up copies every instance that isn't running to the backup folder.\nRestore copies instances from the backup folder that are missing here, without overwriting any"
-
-[settings.files.backup_now]
-en = "Back up now"
-
-[settings.files.restore_missing]
-en = "Restore missing"
+[settings.files.sync_now]
+en = "Sync now"
 
 [settings.files.recently_deleted]
 en = "Recently Deleted"
 
 [settings.files.recently_deleted_desc]
-en = "Deleted instances stay here for 30 days before they are removed for good"
+en = "Deleted instances, and files that syncing replaced, stay here for 30 days before they are removed for good"
 
 [settings.files.recently_deleted_empty]
 en = "Nothing deleted in the last 30 days"

@@ -25,9 +25,9 @@ pub(super) fn render(cx: &mut Context<SettingsRoot>) -> AnyElement {
             continue;
         };
         let (name, date) = (SharedString::from(name.to_string()), SharedString::from(date.replace('.', ":")));
-        // Only instances (folders) can be restored from here. Synced files that sync replaced
-        // or removed are listed too, and can be found with Open folder.
-        let is_instance = folder.join(&entry).is_dir();
+        // Only instances can be restored from here. Files that sync replaced or removed are
+        // listed too, and can be found with Open folder.
+        let is_instance = folder.join(&entry).join("info_v1.json").is_file();
         let entry: std::sync::Arc<str> = entry.into();
         list = list.child(h_flex().gap_2().justify_between()
             .child(v_flex()

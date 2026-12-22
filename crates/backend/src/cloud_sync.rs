@@ -31,7 +31,7 @@ use schema::backend_config::BackendConfig;
 use crate::{BackendState, BackendStateInstances, directories::LauncherDirectories, persistent::Persistent};
 
 /// Only one sync runs at a time, and launches wait for it.
-static SYNC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static SYNC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Modification times closer than this count as the same. Some file systems and cloud
 /// clients round modification times to 2 seconds.
@@ -39,6 +39,9 @@ const TIME_TOLERANCE_SECS: u64 = 2;
 
 /// Folders whose files are never deleted by sync, only copied.
 const NEVER_DELETE: &[&str] = &[".voxy"];
+
+/// Files the operating system leaves in folders someone looked at. Not worth syncing.
+const SYSTEM_FILES: &[&str] = &[".DS_Store", "desktop.ini", "Thumbs.db"];
 
 const STATE_FILE: &str = "cloud_sync_state.json";
 
@@ -58,7 +61,7 @@ impl FileStamp {
         Self { size: metadata.len(), modified }
     }
 
-    fn same_as(&self, other: &FileStamp) -> bool {
+    pub fn same_as(&self, other: &FileStamp) -> bool {
         self.size == other.size && self.modified.abs_diff(other.modified) <= TIME_TOLERANCE_SECS
     }
 }
@@ -77,13 +80,31 @@ pub struct SyncSummary {
     pub deleted_in_cloud: usize,
 }
 
-/// Lists every regular file under `root`, by its path relative to `root` with `/` separators.
-/// Links and junctions are skipped.
-fn scan(root: &Path) -> io::Result<BTreeMap<String, FileStamp>> {
-    let mut files = BTreeMap::new();
+#[derive(Debug, Default)]
+pub struct Scan {
+    /// Every regular file, by its path relative to the scanned folder with `/` separators.
+    pub files: BTreeMap<String, FileStamp>,
+    /// Links and junctions, by the same kind of path. They aren't followed.
+    links: BTreeSet<String>,
+}
+
+impl Scan {
+    /// Whether `relative` is a link, or is reached through one.
+    fn is_behind_link(&self, relative: &str) -> bool {
+        !self.links.is_empty() && (self.links.contains(relative)
+            || relative.match_indices('/').any(|(end, _)| self.links.contains(&relative[..end])))
+    }
+}
+
+pub fn scan(root: &Path) -> io::Result<Scan> {
+    let mut scan = Scan::default();
     for entry in walkdir::WalkDir::new(root).follow_links(false) {
         let entry = entry.map_err(io::Error::other)?;
-        if !entry.file_type().is_file() {
+        let is_link = entry.depth() > 0 && entry.file_type().is_symlink();
+        if !entry.file_type().is_file() && !is_link {
+            continue;
+        }
+        if entry.file_name().to_str().is_some_and(|name| SYSTEM_FILES.contains(&name)) {
             continue;
         }
         let Ok(relative) = entry.path().strip_prefix(root) else {
@@ -97,9 +118,13 @@ fn scan(root: &Path) -> io::Result<BTreeMap<String, FileStamp>> {
             continue;
         }
         let relative = relative.replace('\\', "/");
-        files.insert(relative, FileStamp::of(&entry.metadata().map_err(io::Error::other)?));
+        if is_link {
+            scan.links.insert(relative);
+        } else {
+            scan.files.insert(relative, FileStamp::of(&entry.metadata().map_err(io::Error::other)?));
+        }
     }
-    Ok(files)
+    Ok(scan)
 }
 
 fn is_protected(relative: &str) -> bool {
@@ -130,11 +155,13 @@ fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Syncs `local` and `cloud` both ways. `trash` takes a local file that is about to be
-/// replaced or deleted, and must move it out of the way.
+/// replaced or deleted, and must move it out of the way. Files that `skip` picks, and files
+/// behind a link on either side, are left alone.
 pub fn two_way_sync(
     local: &Path,
     cloud: &Path,
     state: &mut SyncState,
+    skip: &dyn Fn(&str) -> bool,
     trash: &dyn Fn(&Path) -> io::Result<()>,
 ) -> io::Result<SyncSummary> {
     if !cloud.is_dir() {
@@ -142,8 +169,9 @@ pub fn two_way_sync(
     }
     std::fs::create_dir_all(local)?;
 
-    let local_files = scan(local)?;
-    let cloud_files = scan(cloud)?;
+    let local_scan = scan(local)?;
+    let cloud_scan = scan(cloud)?;
+    let (local_files, cloud_files) = (&local_scan.files, &cloud_scan.files);
 
     // An empty side that held files at the last sync is far more likely an unmounted or
     // unsynced folder than a deliberate delete of everything, so stop instead.
@@ -156,6 +184,15 @@ pub fn two_way_sync(
     let mut new_state = BTreeMap::new();
 
     for relative in paths {
+        if skip(relative) {
+            continue;
+        }
+        if local_scan.is_behind_link(relative) || cloud_scan.is_behind_link(relative) {
+            if let Some(before) = state.files.get(relative) {
+                new_state.insert(relative.clone(), *before);
+            }
+            continue;
+        }
         let here = local_files.get(relative);
         let there = cloud_files.get(relative);
         let before = state.files.get(relative);
@@ -235,16 +272,6 @@ fn save_state(directories: &LauncherDirectories, state: &SyncState) -> io::Resul
     crate::fs::write_safe(&state_path(directories), &bytes)
 }
 
-/// Moves a local file that sync is about to replace or delete into Recently deleted, named
-/// with its folder path (`saves › World › level.dat`) so it's easy to tell which file it was.
-fn trash_local(directories: &LauncherDirectories, synced_dir: &Path, path: &Path) -> io::Result<()> {
-    if !path.exists() {
-        return Ok(());
-    }
-    let name = path.strip_prefix(synced_dir).unwrap_or(path).to_string_lossy().replace(['/', '\\'], " › ");
-    crate::recently_deleted::move_in_as(directories, path, &name).map(|_| ())
-}
-
 /// The parts of the backend that sync uses, so it can run on its own task.
 #[derive(Clone)]
 pub struct SyncContext {
@@ -322,7 +349,8 @@ impl SyncContext {
         let result = tokio::task::spawn_blocking(move || {
             let synced_dir = directories.synced_dir.clone();
             let mut state = load_state(&directories);
-            let summary = two_way_sync(&synced_dir, &cloud, &mut state, &|path| trash_local(&directories, &synced_dir, path))?;
+            let trash = crate::recently_deleted::FileBatch::new(&directories, &synced_dir, "Synced files".to_string());
+            let summary = two_way_sync(&synced_dir, &cloud, &mut state, &|_| false, &|path| trash.move_in(path))?;
             save_state(&directories, &state)?;
             Ok::<_, io::Error>(summary)
         }).await;
@@ -410,7 +438,7 @@ mod tests {
 
     fn run(dir: &TempDir, state: &mut SyncState) -> (SyncSummary, Vec<PathBuf>) {
         let trashed = RefCell::new(Vec::new());
-        let summary = two_way_sync(&dir.local(), &dir.cloud(), state, &|path| {
+        let summary = two_way_sync(&dir.local(), &dir.cloud(), state, &|_| false, &|path| {
             trashed.borrow_mut().push(path.to_path_buf());
             std::fs::remove_file(path)
         }).unwrap();
@@ -493,13 +521,28 @@ mod tests {
         // The cloud folder looks empty, as when OneDrive isn't mounted: nothing may be deleted.
         std::fs::remove_dir_all(dir.cloud()).unwrap();
         std::fs::create_dir_all(dir.cloud()).unwrap();
-        let result = two_way_sync(&dir.local(), &dir.cloud(), &mut state, &|_| panic!("nothing should be trashed"));
+        let result = two_way_sync(&dir.local(), &dir.cloud(), &mut state, &|_| false, &|_| panic!("nothing should be trashed"));
         assert!(result.is_err());
         assert!(dir.local().join("saves/a.dat").exists());
 
         // A missing cloud folder stops it too.
         std::fs::remove_dir_all(dir.cloud()).unwrap();
-        assert!(two_way_sync(&dir.local(), &dir.cloud(), &mut state, &|_| Ok(())).is_err());
+        assert!(two_way_sync(&dir.local(), &dir.cloud(), &mut state, &|_| false, &|_| Ok(())).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_written_through_links() {
+        let dir = TempDir::new("links");
+        write(dir.0.join("elsewhere/a.dat"), "linked", 100);
+        write(dir.local().join("mods/a.jar"), "jar", 100);
+        std::os::unix::fs::symlink(dir.0.join("elsewhere"), dir.local().join("saves")).unwrap();
+        write(dir.cloud().join("saves/a.dat"), "from another computer", 10);
+        let mut state = SyncState::default();
+        let (summary, _) = run(&dir, &mut state);
+        assert_eq!(summary, SyncSummary { copied_up: 1, ..Default::default() });
+        assert_eq!(read(dir.0.join("elsewhere/a.dat")).as_deref(), Some("linked"));
+        assert_eq!(read(dir.cloud().join("saves/a.dat")).as_deref(), Some("from another computer"));
     }
 
     #[test]

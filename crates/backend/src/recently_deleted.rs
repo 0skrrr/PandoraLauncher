@@ -22,6 +22,13 @@ pub fn move_in(directories: &LauncherDirectories, path: &Path) -> io::Result<Pat
 
 /// Like [`move_in`], but shown in Recently deleted as `name`.
 pub fn move_in_as(directories: &LauncherDirectories, path: &Path, name: &str) -> io::Result<PathBuf> {
+    let dest = new_entry(directories, name)?;
+    crate::fs::rename_with_fallback_across_devices(path, &dest)?;
+    Ok(dest)
+}
+
+/// A free path in Recently deleted for something called `name`, deleted now.
+fn new_entry(directories: &LauncherDirectories, name: &str) -> io::Result<PathBuf> {
     let folder = folder(directories);
     std::fs::create_dir_all(&folder)?;
 
@@ -32,9 +39,41 @@ pub fn move_in_as(directories: &LauncherDirectories, path: &Path, name: &str) ->
         dest = folder.join(format!("{date} {name} ({n})"));
         n += 1;
     }
-
-    crate::fs::rename_with_fallback_across_devices(path, &dest)?;
     Ok(dest)
+}
+
+/// Collects the files one sync replaces or removes into a single Recently deleted entry,
+/// keeping their folders. The entry is only made once there is a file to put in it.
+pub struct FileBatch<'a> {
+    directories: &'a LauncherDirectories,
+    root: &'a Path,
+    name: String,
+    entry: std::cell::OnceCell<PathBuf>,
+}
+
+impl<'a> FileBatch<'a> {
+    /// `root` is the folder the files are in, `name` is what the entry is called.
+    pub fn new(directories: &'a LauncherDirectories, root: &'a Path, name: String) -> Self {
+        Self { directories, root, name, entry: Default::default() }
+    }
+
+    pub fn move_in(&self, path: &Path) -> io::Result<()> {
+        if !path.exists() {
+            return Ok(());
+        }
+        let entry = match self.entry.get() {
+            Some(entry) => entry,
+            None => {
+                let entry = new_entry(self.directories, &self.name)?;
+                self.entry.get_or_init(|| entry)
+            },
+        };
+        let dest = entry.join(path.strip_prefix(self.root).map_err(io::Error::other)?);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        crate::fs::rename_with_fallback_across_devices(path, &dest)
+    }
 }
 
 /// Moves the entry `entry_name` back into the instances folder, under its original name,

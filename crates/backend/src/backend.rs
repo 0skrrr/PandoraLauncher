@@ -197,6 +197,7 @@ pub fn start(runtime: tokio::runtime::Runtime, launcher_dir: Arc<Path>, send: Fr
         state.load_all_instances().await;
     });
     runtime.spawn(crate::cloud_sync::SyncContext::new(&state).startup());
+    runtime.spawn(crate::instance_sync::InstanceSyncContext::new(&state).run_timer());
     runtime.spawn_blocking({
         let directories = state.directories.clone();
         move || crate::recently_deleted::remove_expired(&directories)
@@ -574,7 +575,7 @@ impl BackendState {
 
             self.restore_mods_folder_if_stopped(instance);
             if killed && instance.processes.is_empty() && instance.closing_processes.is_empty() {
-                crate::backup::backup_after_close(&self.send, &instance.root_path);
+                tokio::task::spawn(crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance.root_path.clone()));
                 closed_any = true;
             }
             any_process_alive |= !instance.processes.is_empty() || !instance.closing_processes.is_empty();
@@ -1439,7 +1440,7 @@ impl BackendState {
             if let Err(err) = std::fs::rename(&instance.root_path, new_instance_dir) {
                 self.send.send_error(format!("Unable to rename instance folder: {}", err));
             } else {
-                crate::backup::mark_deleted(self, &instance.root_path);
+                crate::instance_sync::InstanceSyncContext::new(self).deleted_or_renamed(&instance.root_path);
             }
         }
     }

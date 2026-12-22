@@ -344,9 +344,9 @@ pub enum MessageToBackend {
     },
     SetLauncherRootFolder(std::path::PathBuf),
     SetSyncedFolder(std::path::PathBuf),
-    BackupInstances(std::path::PathBuf),
-    RestoreInstances(std::path::PathBuf),
-    SetInstanceBackupFolder(std::path::PathBuf),
+    /// Sets the folder instances are synced with other computers through, and syncs with it.
+    SetInstanceSyncFolder(std::path::PathBuf),
+    SyncInstances,
     /// Moves an entry of the Recently deleted folder back into the instances folder.
     RestoreDeletedInstance {
         entry: Arc<str>,

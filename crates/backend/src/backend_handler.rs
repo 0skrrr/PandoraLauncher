@@ -98,7 +98,7 @@ impl BackendState {
                     if let Err(err) = result {
                         self.send.send_error(format!("Unable to delete instance folder: {}", err));
                     } else {
-                        crate::backup::mark_deleted(self, &instance.root_path);
+                        crate::instance_sync::InstanceSyncContext::new(self).deleted_or_renamed(&instance.root_path);
                     }
                 }
             },
@@ -1974,15 +1974,18 @@ impl BackendState {
                     send.send(MessageToFrontend::RootFolderChanged { new_path: root });
                 });
             },
-            MessageToBackend::BackupInstances(folder) => {
-                tokio::task::spawn(crate::backup::backup_instances(self.clone(), folder));
+            MessageToBackend::SetInstanceSyncFolder(folder) => {
+                tokio::task::spawn(crate::instance_sync::InstanceSyncContext::new(self).set_folder(folder));
             },
-            MessageToBackend::RestoreInstances(folder) => {
-                tokio::task::spawn(crate::backup::restore_instances(self.clone(), folder, true));
+            MessageToBackend::SyncInstances => {
+                let context = crate::instance_sync::InstanceSyncContext::new(self);
+                let send = self.send.clone();
+                tokio::task::spawn(async move {
+                    if context.sync_all(true).await {
+                        send.send_success("All instances are synced");
+                    }
+                });
             },
-            MessageToBackend::SetInstanceBackupFolder(folder) => {
-                tokio::task::spawn(crate::backup::set_backup_folder(self.clone(), folder));
-            }
             MessageToBackend::RestoreDeletedInstance { entry } => {
                 crate::recently_deleted::restore_instance(self, &entry);
             }
@@ -2045,6 +2048,15 @@ impl BackendState {
         // Bring down what other computers changed before the game starts using the files.
         let sync_tracker = modal_action.push_tracker("Syncing with the cloud folder".into());
         crate::cloud_sync::SyncContext::new(self).sync_now("before launch").await;
+        let instance_dir = self.instance_state.read().instances.get(id).map(|instance| instance.root_path.clone());
+        if let Some(instance_dir) = instance_dir {
+            crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance_dir).await;
+        }
+        // The sync may have changed the instance's settings
+        if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+            configuration = instance.configuration.get().clone();
+        }
+        crate::launch::apply_global_launch_defaults(&mut configuration, self.config.lock().get());
         drop(sync_tracker);
 
         tokio::select! {

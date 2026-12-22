@@ -3,9 +3,9 @@ use std::{cell::RefCell, ffi::OsStr, path::{Path, PathBuf}, rc::Rc, sync::Arc};
 
 use bridge::message::MessageToBackend;
 use gpui::*;
-use gpui_component::{Disableable, button::Button, h_flex};
+use gpui_component::{button::Button, h_flex};
 
-use crate::{FrontendDirectories, component::path_label::PathLabel, interface_config::InterfaceConfig, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage, SettingsRoot}};
+use crate::{FrontendDirectories, component::path_label::PathLabel, interface_config::InterfaceConfig, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
 
 pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
     SettingPage {
@@ -27,21 +27,9 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         ..Default::default()
                     },
                     SettingItem {
-                        title: t::settings::files::instance_backup_folder,
-                        description: t::settings::files::instance_backup_folder_desc,
-                        widget: create_backup_folder_widget(cx),
-                        ..Default::default()
-                    },
-                    SettingItem {
-                        title: t::settings::files::instance_backup,
-                        description: t::settings::files::instance_backup_desc,
-                        widget: SettingItemWidget::Any(Rc::new(|_, cx| {
-                            let folder = InterfaceConfig::get(cx).instance_backup_folder.clone();
-                            h_flex().gap_2()
-                                .child(backup_button("backup-instances", t::settings::files::backup_now(), MessageToBackend::BackupInstances, folder.clone(), cx))
-                                .child(backup_button("restore-instances", t::settings::files::restore_missing(), MessageToBackend::RestoreInstances, folder, cx))
-                                .into_any_element()
-                        })),
+                        title: t::settings::files::instance_sync_folder,
+                        description: t::settings::files::instance_sync_folder_desc,
+                        widget: create_instance_sync_widget(cx),
                         ..Default::default()
                     },
                     SettingItem {
@@ -113,7 +101,7 @@ fn create_folder_widget(
     }))
 }
 
-fn create_backup_folder_widget(cx: &mut App) -> SettingItemWidget {
+fn create_instance_sync_widget(cx: &mut App) -> SettingItemWidget {
     let path_label = RefCell::new(InterfaceConfig::get(cx).instance_backup_folder.clone().map(|path| PathLabel::new(path, true)));
 
     SettingItemWidget::Any(Rc::new(move |_, cx| {
@@ -124,7 +112,12 @@ fn create_backup_folder_widget(cx: &mut App) -> SettingItemWidget {
             *path_label = current_path.map(|path| PathLabel::new(path, true));
         }
 
-        PathLabel::button_opt(&path_label, "instance-backup-folder").on_click(cx.listener(|root, _, window, cx| {
+        let sync_now = path_label.is_some().then(|| {
+            Button::new("sync-instances").label(t::settings::files::sync_now()).on_click(cx.listener(|root, _, _, _| {
+                root.backend_handle.send(MessageToBackend::SyncInstances);
+            })).pixel(PxButtonKind::Secondary)
+        });
+        let choose = PathLabel::button_opt(&path_label, "instance-sync-folder").on_click(cx.listener(|root, _, window, cx| {
             let receiver = cx.prompt_for_paths(PathPromptOptions {
                 files: false,
                 directories: true,
@@ -139,27 +132,13 @@ fn create_backup_folder_widget(cx: &mut App) -> SettingItemWidget {
                 let Some(path) = paths.into_iter().next() else {
                     return;
                 };
-                handle.send(MessageToBackend::SetInstanceBackupFolder(path.clone()));
+                handle.send(MessageToBackend::SetInstanceSyncFolder(path.clone()));
                 _ = cx.update(|window, cx| {
                     InterfaceConfig::get_mut(cx).instance_backup_folder = Some(path.into());
                     window.refresh();
                 });
             }).detach();
-        })).pixel(PxButtonKind::Secondary).into_any_element()
+        })).pixel(PxButtonKind::Secondary);
+        h_flex().gap_2().child(choose).children(sync_now).into_any_element()
     }))
-}
-
-fn backup_button(
-    id: &'static str,
-    label: &'static str,
-    message: fn(PathBuf) -> MessageToBackend,
-    folder: Option<Arc<Path>>,
-    cx: &mut Context<SettingsRoot>,
-) -> crate::component::pixel_button::FramedButton {
-    let enabled = folder.is_some();
-    Button::new(id).label(label).disabled(folder.is_none()).on_click(cx.listener(move |root, _, _, _| {
-        if let Some(folder) = &folder {
-            root.backend_handle.send(message(folder.to_path_buf()));
-        }
-    })).pixel_if(enabled, PxButtonKind::Secondary)
 }
