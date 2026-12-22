@@ -531,6 +531,14 @@ impl BackendState {
                 let this = self.clone();
 
                 tokio::spawn(async move {
+                    if let Err(err) = crate::undo_update::back_up_worlds(&this, std::slice::from_ref(&content), &modal_action).await {
+                        modal_action.set_finished_with_error(err.into());
+                        return;
+                    }
+                    if modal_action.has_requested_cancel() {
+                        modal_action.set_finished();
+                        return;
+                    }
                     let undo = crate::undo_update::before_install(&this, &content);
                     this.install_content(content, modal_action.clone()).await;
                     crate::undo_update::after_install(&this, undo);
@@ -999,13 +1007,25 @@ impl BackendState {
                     return;
                 };
 
-                let undo = crate::undo_update::before_update(self, id, &content_installs);
-                for content_install in content_installs {
-                    self.install_content(content_install, modal_action.clone()).await;
-                }
-                crate::undo_update::after_update(self, id, undo);
-                modal_action.set_finished();
-                self.send.send(MessageToFrontend::Refresh);
+                // Backing up big worlds takes a while, and Pandora has to go on meanwhile.
+                let this = self.clone();
+                tokio::spawn(async move {
+                    if let Err(err) = crate::undo_update::back_up_worlds(&this, &content_installs, &modal_action).await {
+                        modal_action.set_finished_with_error(err.into());
+                        return;
+                    }
+                    if modal_action.has_requested_cancel() {
+                        modal_action.set_finished();
+                        return;
+                    }
+                    let undo = crate::undo_update::before_update(&this, id, &content_installs);
+                    for content_install in content_installs {
+                        this.install_content(content_install, modal_action.clone()).await;
+                    }
+                    crate::undo_update::after_update(&this, id, undo);
+                    modal_action.set_finished();
+                    this.send.send(MessageToFrontend::Refresh);
+                });
             },
             MessageToBackend::UnzipModpack { id, content_id, modal_action } => {
                 let (summary, loader, minecraft_version, directories) = if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
@@ -1274,6 +1294,8 @@ impl BackendState {
                     backend_config.jvm_binary = jvm_binary;
                 });
             },
+            MessageToBackend::SetLaunchOptions { options } => self.config.lock().modify(|config| config.launch_options = options),
+            MessageToBackend::SetBackUpWorlds { on } => self.config.lock().modify(|config| config.back_up_worlds = on),
             MessageToBackend::CleanupOldLogFiles { instance: id } => {
                 let mut deleted = 0;
 
@@ -1318,6 +1340,7 @@ impl BackendState {
                 let mut reader = std::io::BufReader::new(file);
                 let Ok(buffer) = reader.fill_buf() else {
                     tracker.set_finished(ProgressTrackerFinishType::Error);
+                    modal_action.set_finished_with_error("Unable to read file".into());
                     return;
                 };
 

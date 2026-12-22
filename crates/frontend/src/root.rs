@@ -10,7 +10,7 @@ use bridge::{
     modal_action::ModalAction,
 };
 use gpui::{prelude::*, *};
-use gpui_component::{Root, Theme, scroll::ScrollableElement, v_flex};
+use gpui_component::{Root, Theme, WindowExt, notification::NotificationType, scroll::ScrollableElement, v_flex};
 use rustc_hash::FxHashSet;
 use schema::quickplay::QuickplayPreset;
 use ustr::Ustr;
@@ -423,6 +423,18 @@ pub fn upload_log_file(
     cx: &mut App,
 ) {
     let modal_action = ModalAction::default();
+
+    // The backend finishes the action on another thread.
+    let (finished, wait) = tokio::sync::oneshot::channel();
+    modal_action.add_finish_effect(move || _ = finished.send(()));
+    let uploaded = modal_action.clone();
+    window.spawn(cx, async move |cx| {
+        _ = wait.await;
+        _ = cx.update(|window, cx| if let Some(link) = uploaded.get_visit_url() {
+            cx.write_to_clipboard(ClipboardItem::new_string(link.url.to_string()));
+            window.push_notification((NotificationType::Success, t::instance::logs::upload::copied()), cx);
+        });
+    }).detach();
 
     backend_handle.send(MessageToBackend::UploadLogFile {
         path,

@@ -908,7 +908,7 @@ fn compute_murmur2(path: &Path) -> Result<u32, String> {
     Ok(murmur2_32(&data))
 }
 
-fn murmur2_32(data: &[u8]) -> u32 {
+pub fn murmur2_32(data: &[u8]) -> u32 {
     const M: u32 = 0x5bd1_e995;
     const R: u32 = 24;
 

@@ -12,7 +12,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use bridge::{crash::{CrashCause, CrashMod, CrashReport}, message::MessageToFrontend};
+use bridge::{crash::{CrashCause, CrashMod, CrashReport, WeakGraphics}, message::MessageToFrontend};
 use once_cell::sync::Lazy;
 use regex::{Captures, Regex};
 
@@ -54,6 +54,7 @@ fn inspect(dot_minecraft: &Path, started: SystemTime) -> CrashReport {
         description: report.as_deref().and_then(describe),
         file: report_path.or(jvm_path).or(log.map(|_| log_path)).map(Into::into),
         memory_max: None,
+        weak_graphics: report.as_deref().and_then(weak_graphics),
     }
 }
 
@@ -228,6 +229,20 @@ fn is_graphics_driver(jvm: &str) -> bool {
     regex!(r"(?mi)^# Problematic frame:\r?\n# \w+\s+\[(?:nvoglv|atio|atig|amdvlk|ig\w*icd|libnvidia|libGLX|libgallium|radeonsi|iris_dri|AppleIntel|AMDRadeon|AppleMetalOpenGL|GLEngine|libGL)").is_match(jvm)
 }
 
+/// Compares the graphics that the game used with the graphics cards of the computer, which are both in
+/// a crash report: `Backend API: <name> GL version ...` and `Graphics card #0 name: <name>`.
+fn weak_graphics(report: &str) -> Option<WeakGraphics> {
+    let used = regex!(r"(?m)^\s*Backend API: ([^\r\n]+?)(?: GL version [^\r\n]*)?\r?$").captures(report)?.get(1)?.as_str();
+    let is_built_in = regex!(r"(?i)\bIntel\b.*\b(?:U?HD|Iris)\b|\bIntel\b.*\bArc(?:\(TM\))? Graphics|Radeon(?:\(TM\))?(?: Vega \d+| \d{3}M)? Graphics").is_match(used);
+    if !is_built_in {
+        return None;
+    }
+    let is_card = regex!(r"(?i)NVIDIA|GeForce|Radeon(?:\(TM\))? (?:RX|Pro|R[579])\b|\bArc(?:\(TM\))? (?:Pro )?[AB]\d");
+    let better = regex!(r"Graphics card #\d+ name: ([^\r\n]+)").captures_iter(report)
+        .find_map(|captures| captures.get(1).map(|name| name.as_str().trim()).filter(|name| is_card.is_match(name)))?;
+    Some(WeakGraphics { used: used.into(), better: better.into() })
+}
+
 /// The mods named in a crash report's stack trace, the ones closest to the cause first.
 fn mods_in_stack_trace(report: &str) -> Vec<String> {
     let trace = report.split("A detailed walkthrough of the error").next().unwrap_or("");
@@ -321,6 +336,26 @@ More details:
         assert_eq!(find_causes("", "", jvm), vec![CrashCause::GraphicsDriver]);
         let jvm = "# Problematic frame:\n# V  [libjvm.so+0x1234]\n#\n";
         assert_eq!(find_causes("", "", jvm), vec![]);
+    }
+
+    #[test]
+    fn built_in_graphics() {
+        let report = |used: &str, cards: &[&str]| {
+            let cards: String = cards.iter().enumerate().map(|(index, card)| format!("\tGraphics card #{index} name: {card}\n\tGraphics card #{index} vendor: x\n")).collect();
+            format!("-- System Details --\n{cards}\tBackend library: LWJGL version 3.3.3\n\tBackend API: {used} GL version 3.2.0 x, x\n\tWindow size: 1x1\n")
+        };
+        let found = |used: &str, cards: &[&str]| weak_graphics(&report(used, cards)).map(|found| (found.used.to_string(), found.better.to_string()));
+        let (intel, nvidia) = ("Intel(R) UHD Graphics 630", "NVIDIA GeForce RTX 3060 Laptop GPU");
+        assert_eq!(found(intel, &[intel, nvidia]), Some((intel.into(), nvidia.into())));
+        for used in ["Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)", "AMD Radeon(TM) Graphics", "AMD Radeon 780M Graphics", "AMD Radeon(TM) Vega 8 Graphics"] {
+            assert!(found(used, &["TU117M [GeForce GTX 1650 Mobile]"]).is_some(), "{used}");
+        }
+        assert!(found("AMD Radeon(TM) Graphics", &["AMD Radeon(TM) Graphics", "AMD Radeon RX 7600"]).is_some());
+        // The right one is in use, or it's the only one.
+        assert!(found("NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2", &[intel, nvidia]).is_none());
+        assert!(found("AMD Radeon RX 7600", &["AMD Radeon(TM) Graphics", "AMD Radeon RX 7600"]).is_none());
+        assert!(found(intel, &[intel]).is_none());
+        assert!(weak_graphics("Description: x").is_none());
     }
 
     #[test]

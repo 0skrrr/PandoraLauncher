@@ -10,6 +10,7 @@ use bridge::{
     install::{ContentDownload, ContentInstall, ContentInstallPath, InstallTarget},
     instance::{ContentFolder, InstanceID, InstancePath},
     message::MessageToFrontend,
+    modal_action::ModalAction,
     recently_deleted::DATE_FORMAT,
     safe_path::SafePath,
     undo_update::LastUpdate,
@@ -156,6 +157,31 @@ fn put_back(
     }
     std::fs::remove_dir_all(entry)?;
     Ok(count)
+}
+
+/// Backs up the instance's worlds before its mods are updated, if that's turned on in the settings.
+/// The update must not go on after an error.
+pub async fn back_up_worlds(backend: &BackendState, installs: &[ContentInstall], modal_action: &ModalAction) -> Result<(), String> {
+    let mod_updates = |install: &ContentInstall| install.files.iter()
+        .any(|file| matches!(file.replace_old, Some(InstancePath::InContentFolder { folder: ContentFolder::Mods, .. })));
+    let Some(InstallTarget::Instance(id)) = installs.iter().find(|install| mod_updates(install)).map(|install| install.target.clone()) else {
+        return Ok(());
+    };
+    if !backend.config.lock().get().back_up_worlds {
+        return Ok(());
+    }
+    // The game can't launch and nothing is synced while this is held.
+    let _guard = crate::cloud_sync::SYNC_LOCK.lock().await;
+    let worlds = {
+        let instance_state = backend.instance_state.read();
+        let instance = instance_state.instances.get(id).ok_or("The instance is gone")?;
+        let worlds = crate::worlds::all(instance);
+        if !worlds.is_empty() && crate::mod_search::is_in_use(instance) {
+            return Err("Close the game first, so that its worlds can be backed up before the update".into());
+        }
+        worlds
+    };
+    if worlds.is_empty() { Ok(()) } else { crate::worlds::back_up_changed(worlds, modal_action).await }
 }
 
 /// Call this before an update. Returns what to give to [`after_update`].

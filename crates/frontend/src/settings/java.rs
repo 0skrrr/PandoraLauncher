@@ -119,6 +119,7 @@ pub(super) fn create_page() -> SettingPage {
                 ].into(),
                 searched_items: None,
             },
+            crate::settings::launch_options::group(),
         ].into(),
         searched_groups: None,
     }

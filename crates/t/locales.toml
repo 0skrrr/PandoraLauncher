@@ -2849,7 +2849,8 @@ sv = "Fel vid uppladdninga var loggar"
 ru = "Ошибка отправки логов"
 fr = "Erreur lors du téléchargement du fichier journal"
 it = "Errore durante il caricamento del file di log"
-
+[instance.logs.upload.copied]
+en = "The link to the log is copied"
 [instance.content.title]
 en = "Content"
 tr = "İçerik"
@@ -4382,6 +4383,10 @@ en = "Where to display the game's live log output"
 tr = "Oyunun canlı günlük çıktısının nerede gösterileceği"
 ru = "Где показывать логи игры в реальном времени"
 hu = "Hol jelenjen meg a játék élő kimenete"
+[settings.general.general.back_up_worlds]
+en = "Back up worlds before updating mods"
+[settings.general.general.back_up_worlds_desc]
+en = "Worlds that changed since their last backup are copied first. You can restore them in the Worlds tab. Big worlds take time and space"
 [settings.general.general.live_game_output_display.tab_on_instance_page]
 en = "Tab on Instance Page"
 tr = "Profil Sayfasında Sekme"
@@ -4649,7 +4654,22 @@ en = "JVM Binary"
 en = "Path to the default Java executable"
 [settings.java.defaults.select_jvm_binary]
 en = "Select JVM Binary"
-
+[settings.java.every]
+en = "Every Instance"
+[settings.java.every.sandbox]
+en = "Sandbox"
+[settings.java.every.sandbox_desc]
+en = "Launch every instance in the sandbox, also the ones where it is off"
+[settings.java.every.wrapper]
+en = "Wrapper Command"
+[settings.java.every.wrapper_desc]
+en = "Launch the game with a command, in instances without their own"
+[settings.java.every.command]
+en = "Command"
+[settings.java.every.command_desc]
+en = "The command that goes in front of Java"
+[settings.java.every.linux_desc]
+en = "For instances where none of the Linux options were changed"
 [settings.network]
 en = "Network"
 tr = "Ağ"
@@ -5290,7 +5310,14 @@ en = "Open crash report"
 en = "Open log"
 [crash.play_again]
 en = "Play again"
-
+[crash.upload]
+en = "Upload log and copy link"
+[crash.weak_graphics]
+en = "The game ran on ${used: &str}, which is weaker than the ${better: &str} in this computer. That makes it slow, and some mods crash on it."
+[crash.weak_graphics_windows]
+en = "To change it, open Graphics in Windows' display settings, add the Java that the game runs with, and choose High performance."
+[crash.weak_graphics_linux]
+en = "To change it, turn on Use Discrete GPU in the instance's settings."
 [mod_search.title]
 en = "Find the broken mod"
 [mod_search.intro]
@@ -5375,12 +5402,18 @@ en = "Save"
 en = "Copy as text"
 [mod_list.copied]
 en = "Copied the list. Paste it anywhere, or add it to another instance with Add from a list."
+[mod_list.copy_csv]
+en = "Copy as CSV"
+[mod_list.open_file]
+en = "Open a file"
+[mod_list.not_text]
+en = "This file isn't a list, or it's too big."
 [mod_list.menu]
 en = "Add from a list"
 [mod_list.title]
 en = "Add from a list"
 [mod_list.intro]
-en = "Paste links to Modrinth or CurseForge, one per line, or a link to a Modrinth collection."
+en = "Paste links to Modrinth or CurseForge, one per line, or a link to a Modrinth collection. A CSV file with links works too."
 [mod_list.placeholder]
 en = "https://modrinth.com/mod/sodium"
 [mod_list.look_up]
@@ -5572,7 +5605,7 @@ en = "Unable to update the pack"
 [shared_pack.follow_title]
 en = "Follow a shared pack"
 [shared_pack.follow_about]
-en = "Pandora makes an instance from the pack, and gets the new version when the owner changes something."
+en = "Pandora makes an instance from the pack, and gets the new version when the owner changes something. The pack is an .mrpack file, or the pack.toml of a packwiz pack."
 [shared_pack.source]
 en = "Link or file"
 [shared_pack.choose_file]
@@ -5735,4 +5768,4 @@ en = "Freed ${size: &str}"
 [settings.general.privacy.discord_activity]
 en = "Show what you play on Discord"
 [settings.general.privacy.discord_activity_desc]
-en = "Friends see the Minecraft version, the mod loader and for how long. Not the server or the instance's name"
+en = "Friends see the instance's name, the Minecraft version, the mod loader and for how long. Not the server"

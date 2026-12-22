@@ -1,5 +1,6 @@
 //! Shows on Discord that you're playing, through the connection that the Discord app offers to
-//! programs on the same computer. Only the Minecraft version, the mod loader and the time are sent.
+//! programs on the same computer. Only the name of the instance, the Minecraft
+//! version, the mod loader and the time are sent.
 
 use std::{
     io::{self, Read, Write},
@@ -22,6 +23,7 @@ const CLOSE: u32 = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Playing {
     id: InstanceID,
+    name: String,
     version: String,
     loader: &'static str,
 }
@@ -37,7 +39,12 @@ pub fn tick(backend: &BackendState) {
     let playing = if backend.config.lock().get().discord_activity {
         backend.instance_state.write().instances.iter_mut().find(|instance| !instance.processes.is_empty()).map(|instance| {
             let configuration = instance.configuration.get();
-            Playing { id: instance.id, version: configuration.minecraft_version.to_string(), loader: configuration.loader.pretty_name() }
+            Playing {
+                id: instance.id,
+                name: instance.name.to_string(),
+                version: configuration.minecraft_version.to_string(),
+                loader: configuration.loader.pretty_name(),
+            }
         })
     } else {
         None
@@ -114,15 +121,26 @@ fn handshake(discord: &mut (impl Read + Write), app_id: &str) -> io::Result<()> 
     send(discord, HANDSHAKE, &json!({ "v": 1, "client_id": app_id }))
 }
 
+/// Discord refuses the whole activity if a line has fewer than 2 or more than 128 characters.
+fn lines(playing: &Playing) -> (String, String) {
+    let game = format!("Minecraft {}", playing.version);
+    let name = playing.name.trim();
+    if name.chars().count() < 2 {
+        return (game, playing.loader.into());
+    }
+    (name.chars().take(128).collect(), format!("{game}, {}", playing.loader))
+}
+
 fn show(discord: &mut (impl Read + Write), playing: &Playing, since: u64) -> io::Result<()> {
+    let (details, state) = lines(playing);
     send(discord, FRAME, &json!({
         "cmd": "SET_ACTIVITY",
         "nonce": uuid::Uuid::new_v4().to_string(),
         "args": {
             "pid": std::process::id(),
             "activity": {
-                "details": format!("Minecraft {}", playing.version),
-                "state": playing.loader,
+                "details": details,
+                "state": state,
                 "timestamps": { "start": since },
             },
         },
@@ -185,7 +203,7 @@ mod tests {
             answer(&mut discord, CLOSE, r#"{"code":4000,"message":"Invalid Client ID"}"#);
             (hello, activity)
         });
-        let playing = Playing { id: InstanceID::dangling(), version: "1.21.11".into(), loader: "Fabric" };
+        let playing = Playing { id: InstanceID::dangling(), name: "Survival".into(), version: "1.21.11".into(), loader: "Fabric" };
         handshake(&mut pandora, "123").unwrap();
         show(&mut pandora, &playing, 1000).unwrap();
         assert!(show(&mut pandora, &playing, 1000).is_err());
@@ -194,8 +212,15 @@ mod tests {
         assert_eq!(hello.0, HANDSHAKE);
         assert_eq!(hello.1["client_id"], "123");
         assert_eq!(activity.0, FRAME);
-        assert_eq!(activity.1["args"]["activity"]["details"], "Minecraft 1.21.11");
-        assert_eq!(activity.1["args"]["activity"]["state"], "Fabric");
+        assert_eq!(activity.1["args"]["activity"]["details"], "Survival");
+        assert_eq!(activity.1["args"]["activity"]["state"], "Minecraft 1.21.11, Fabric");
         assert_eq!(activity.1["args"]["activity"]["timestamps"]["start"], 1000);
+    }
+
+    #[test]
+    fn lines_have_a_length_discord_accepts() {
+        let lines = |name: &str| super::lines(&Playing { id: InstanceID::dangling(), name: name.into(), version: "1.21.11".into(), loader: "Fabric" });
+        assert_eq!(lines("A"), ("Minecraft 1.21.11".into(), "Fabric".into()));
+        assert_eq!(lines(&"ä".repeat(200)).0.chars().count(), 128);
     }
 }

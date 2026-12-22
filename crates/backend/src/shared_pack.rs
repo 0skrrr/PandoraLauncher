@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use ustr::Ustr;
 
-use crate::{BackendState, cloud_sync::SYNC_LOCK, fs::FolderChanges, instance::Instance};
+use crate::{BackendState, cloud_sync::SYNC_LOCK, fs::FolderChanges, instance::Instance, packwiz::PackwizRoot};
 
 /// In the folder of the instance.
 const FILE: &str = "shared_pack.json";
@@ -29,7 +29,7 @@ const PACK: &str = "shared-pack.mrpack";
 /// The folders of `.minecraft` that are shared. The rest is personal, such as worlds and servers.
 const SHARED_FOLDERS: &[&str] = &["mods", "resourcepacks", "shaderpacks", "config", "defaultconfigs", "kubejs"];
 /// A server that doesn't answer for this long doesn't keep anyone from playing.
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct State {
@@ -60,9 +60,9 @@ impl State {
 }
 
 /// A pack that was copied or downloaded to a temporary file.
-struct Fetched {
-    path: PathBuf,
-    sha1: String,
+pub struct Fetched {
+    pub path: PathBuf,
+    pub sha1: String,
     etag: Option<String>,
 }
 
@@ -92,6 +92,15 @@ impl Source {
             _ => Err("The link has to start with https://".into()),
         }
     }
+
+    /// Where the files of a packwiz pack are, if this is one. Such a pack is a folder with a `pack.toml`.
+    fn packwiz_root(&self) -> Option<PackwizRoot> {
+        match self {
+            Self::Link(url) if url.path().ends_with("/pack.toml") => Some(PackwizRoot::Link(url.clone())),
+            Self::File(file) if file.file_name()? == "pack.toml" => Some(PackwizRoot::Folder(file.parent()?.into())),
+            _ => None,
+        }
+    }
 }
 
 /// Gets the pack, or `None` if it's still the `known` one.
@@ -99,7 +108,11 @@ async fn fetch(backend: &BackendState, source: &str, known: Option<&Follows>, mo
     let temp_dir = &backend.directories.temp_dir;
     std::fs::create_dir_all(temp_dir).map_err(|err| err.to_string())?;
     let mut fetched = Fetched { path: temp_dir.join(format!("{}.mrpack", uuid::Uuid::new_v4())), sha1: String::new(), etag: None };
-    match Source::parse(source)? {
+    let source = Source::parse(source)?;
+    if let Some(root) = source.packwiz_root() {
+        return crate::packwiz::fetch(backend, root, fetched, known.map(|known| known.sha1.as_str()), modal_action).await;
+    }
+    match source {
         Source::File(file) => {
             let path = fetched.path.clone();
             let copy = move || copy_and_hash(&file, &path);
@@ -160,7 +173,7 @@ struct Pack {
 fn read_pack(backend: &BackendState, path: &Path) -> Result<Pack, String> {
     let summary = backend.mod_metadata_manager.get_path(path);
     let ContentType::ModrinthModpack { dependencies, .. } = &summary.extra else {
-        return Err("This isn't a pack (.mrpack). A link has to lead to the file itself, not to a page with a download button.".into());
+        return Err("This isn't a pack (.mrpack, or pack.toml from packwiz). A link has to lead to the file itself, not to a page with a download button.".into());
     };
     let minecraft_version = dependencies.get("minecraft").ok_or("The pack doesn't say which Minecraft version it's for")?;
     let loader = [("fabric-loader", Loader::Fabric), ("neoforge", Loader::NeoForge), ("forge", Loader::Forge)].into_iter()
@@ -281,6 +294,8 @@ async fn install(backend: &Arc<BackendState>, id: InstanceID, fetched: &Fetched,
             tracker.add_count(1);
         }
         tracker.set_finished(ProgressTrackerFinishType::Normal);
+    } else if !worlds.is_empty() && backend.config.lock().get().back_up_worlds {
+        crate::worlds::back_up_changed(worlds, modal_action).await?;
     }
 
     // Which of the pack's mods are turned off is in a file named after the pack.
@@ -418,6 +433,15 @@ mod tests {
         for wrong in ["", "pack.mrpack", "http://example.com/pack.mrpack", "http://localhost.example.com/a", "file:///pack.mrpack", "ftp://example.com/a"] {
             assert!(Source::parse(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn packwiz_sources() {
+        let root = |source: &str| Source::parse(source).unwrap().packwiz_root();
+        assert!(matches!(root("https://example.com/pack/pack.toml"), Some(PackwizRoot::Link(_))));
+        assert!(root("https://example.com/pack.mrpack").is_none());
+        let folder = std::env::temp_dir();
+        assert!(matches!(root(folder.join("pack.toml").to_str().unwrap()), Some(PackwizRoot::Folder(root)) if root == folder));
     }
 
     #[test]

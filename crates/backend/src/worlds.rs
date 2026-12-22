@@ -7,6 +7,7 @@ use std::{fs::File, io::{self, BufReader, BufWriter}, path::{Path, PathBuf}, syn
 
 use bridge::{
     instance::{ContentFolder, InstanceID},
+    modal_action::{ModalAction, ProgressTrackerFinishType},
     safe_path::SafePath,
     worlds::{NeededMod, WorldBackup, WorldChange, WorldExtras, WorldScan},
 };
@@ -80,6 +81,19 @@ impl World {
             _ = std::fs::remove_file(&unfinished);
         }
         result
+    }
+
+    /// Whether something in the world changed after its last backup, or it has none.
+    fn needs_backup(&self) -> bool {
+        let entries = std::fs::read_dir(&self.backups).into_iter().flatten().flatten();
+        let Some(last) = entries.filter_map(|entry| self.backup_date(entry.file_name().to_str()?)).max() else {
+            return true;
+        };
+        WalkDir::new(&self.path).follow_links(true).into_iter().any(|entry| entry.map_or(true, |entry| {
+            entry.file_type().is_file() && entry.file_name() != LOCK_FILE
+                && entry.metadata().ok().and_then(|metadata| metadata.modified().ok())
+                    .is_none_or(|modified| chrono::DateTime::<chrono::Local>::from(modified).naive_local() >= last)
+        }))
     }
 
     fn write_zip(&self, path: &Path) -> io::Result<()> {
@@ -178,6 +192,26 @@ pub fn all(instance: &Instance) -> Vec<World> {
     std::fs::read_dir(&instance.saves_path).into_iter().flatten().flatten()
         .filter(|entry| entry.path().join("level.dat").is_file())
         .filter_map(|entry| World::of(instance, &SafePath::new(entry.file_name().to_str()?)?).ok()).collect()
+}
+
+/// Backs up the worlds that changed since their last backup.
+pub async fn back_up_changed(worlds: Vec<World>, modal_action: &ModalAction) -> Result<(), String> {
+    let tracker = modal_action.push_tracker("Backing up worlds".into());
+    tracker.set_total(worlds.len());
+    for world in worlds {
+        if modal_action.has_requested_cancel() {
+            break;
+        }
+        let name = world.folder.clone();
+        let result = tokio::task::spawn_blocking(move || if world.needs_backup() { world.back_up() } else { Ok(()) }).await;
+        if let Err(err) = result.map_err(io::Error::other).flatten() {
+            tracker.set_finished(ProgressTrackerFinishType::Error);
+            return Err(format!("{name} can't be backed up, so nothing was updated: {err}"));
+        }
+        tracker.add_count(1);
+    }
+    tracker.set_finished(ProgressTrackerFinishType::Normal);
+    Ok(())
 }
 
 pub fn extras(backend: &BackendState, id: InstanceID, world: &SafePath) -> WorldExtras {
@@ -290,6 +324,21 @@ mod tests {
         assert!(deleted[0].to_str().unwrap().ends_with("Survival - New World"));
         assert_eq!(std::fs::read(deleted[0].join("level.dat")).unwrap(), b"2");
         assert_eq!(std::fs::read_dir(world.path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn only_changed_worlds_need_a_backup() {
+        let temp = TempDir::new(line!());
+        let world = world(&temp.path().join(".minecraft"));
+        assert!(world.needs_backup());
+        let backup = |date: &str| {
+            std::fs::create_dir_all(&world.backups).unwrap();
+            std::fs::write(world.backups.join(format!("{date}_New World.zip")), "").unwrap();
+        };
+        backup("2020-01-01_10-00-00");
+        assert!(world.needs_backup());
+        backup("2999-01-01_10-00-00");
+        assert!(!world.needs_backup());
     }
 
     #[test]

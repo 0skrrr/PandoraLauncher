@@ -4,8 +4,9 @@ use enumset::{EnumSet, EnumSetType};
 use serde::{Deserialize, Serialize};
 
 use crate::instance::{
-    InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration, InstanceMemoryConfiguration,
-    is_default_jvm_binary_configuration, is_default_jvm_flags_configuration, is_default_memory_configuration,
+    InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration, InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration,
+    InstanceWrapperCommandConfiguration, is_default_jvm_binary_configuration, is_default_jvm_flags_configuration,
+    is_default_linux_wrapper_configuration, is_default_memory_configuration, is_default_wrapper_command_configuration,
 };
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
@@ -20,6 +21,11 @@ pub struct BackendConfig {
     pub jvm_flags: Option<InstanceJvmFlagsConfiguration>,
     #[serde(default, deserialize_with = "crate::try_deserialize", skip_serializing_if = "is_default_jvm_binary_configuration")]
     pub jvm_binary: Option<InstanceJvmBinaryConfiguration>,
+    #[serde(flatten)]
+    pub launch_options: LaunchOptions,
+    /// Back up an instance's worlds before its mods are updated.
+    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    pub back_up_worlds: bool,
     /// Sizing preset used on this computer (0 = off, 1-3 = preset). Not synced.
     #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
     pub sizing_preset: u8,
@@ -32,6 +38,20 @@ pub struct BackendConfig {
     /// Cloud folder (e.g. in OneDrive) the synced folder is synced with while no game is running. Not synced.
     #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
     pub cloud_folder: Option<std::path::PathBuf>,
+}
+
+/// How every instance on this computer is launched.
+#[derive(Debug, Default, Serialize, Deserialize, Clone)]
+pub struct LaunchOptions {
+    /// Also for instances where it's off.
+    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    pub sandbox: bool,
+    /// For instances without their own.
+    #[serde(default, skip_serializing_if = "is_default_wrapper_command_configuration", deserialize_with = "crate::try_deserialize")]
+    pub wrapper_command: Option<InstanceWrapperCommandConfiguration>,
+    /// For instances where none of these were changed.
+    #[serde(default, skip_serializing_if = "is_default_linux_wrapper_configuration", deserialize_with = "crate::try_deserialize")]
+    pub linux_wrapper: Option<InstanceLinuxWrapperConfiguration>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq, Eq)]
