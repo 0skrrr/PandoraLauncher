@@ -218,6 +218,7 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
                 .when_some(report.description.clone(), |this, description| {
                     this.child(div().text_sm().text_color(muted).child(SharedString::from(description)))
                 })
+                .children(crate::undo_update::crash_hint(id, &data, cx))
                 // Turning off half of the mods at a time finds what the log doesn't tell.
                 .when(matches!(report.causes.first(), None | Some(CrashCause::ModInvolved(_))), |this| {
                     let data = data.clone();

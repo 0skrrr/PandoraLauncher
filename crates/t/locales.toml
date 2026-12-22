@@ -5325,3 +5325,7 @@ en = "Done"
 en = "Looking for the broken mod: ${on: usize} of ${total: usize} mods are on."
 [mod_search.continue_]
 en = "Continue"
+[undo_update.menu]
+en = "Undo last update (${count: usize})"
+[undo_update.crash_hint]
+en = "You installed updates on ${date: &str}. If the game worked before that, undo them."

@@ -759,7 +759,7 @@ impl BackendState {
         Ok(content_install_file)
     }
 
-    fn replace_aux_path(&self, replace: &Path, new_summary: &Arc<ContentSummary>, new_path: &Path) {
+    pub(crate) fn replace_aux_path(&self, replace: &Path, new_summary: &Arc<ContentSummary>, new_path: &Path) {
         let old_summary = self.mod_metadata_manager.get_path(&replace);
         if ContentSummary::is_unknown(&old_summary) {
             return;
@@ -788,7 +788,7 @@ impl BackendState {
         }
     }
 
-    fn replace_shaderpack_settings_path(old_path: &Path, new_path: &Path) {
+    pub(crate) fn replace_shaderpack_settings_path(old_path: &Path, new_path: &Path) {
         let old_txt = {
             let mut p = old_path.to_path_buf();
             p.add_extension("txt");

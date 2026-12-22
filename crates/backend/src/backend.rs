@@ -444,6 +444,7 @@ impl BackendState {
             };
             self.send.send(message);
             crate::mod_search::send_unfinished(self, instance);
+            crate::undo_update::send_last_update(self, instance);
 
             instance.id
         };

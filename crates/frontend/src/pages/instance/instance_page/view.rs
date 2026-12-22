@@ -200,14 +200,14 @@ impl InstancePage {
         let more = Button::new("instance-more")
             .ghost()
             .icon(PandoraIcon::Ellipsis)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
                 let dot_minecraft = dot_minecraft.clone();
                 let menu = menu.item(PopupMenuItem::new(t::instance::open_folder()).on_click(move |_, window, cx| {
                     crate::open_folder(&dot_minecraft, window, cx);
                 })).item(PopupMenuItem::new(t::mod_search::title()).on_click({
                     let data = data.clone();
                     move |_, window, cx| crate::modals::find_broken_mod::open(id, data.clone(), window, cx)
-                }));
+                })).when_some(crate::undo_update::menu_item(id, &data, cx), |menu, item| menu.item(item));
                 if running {
                     let (name, data) = (name.clone(), data.clone());
                     menu.item(PopupMenuItem::new(t::shell::start_another()).on_click(move |_, window, cx| {

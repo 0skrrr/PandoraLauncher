@@ -73,7 +73,7 @@ struct Followed {
 }
 
 fn is_synced_separately(relative: &str) -> bool {
-    matches!(relative, ID_FILE | INFO_FILE | STATS_FILE)
+    matches!(relative, ID_FILE | INFO_FILE | STATS_FILE) || crate::undo_update::is_undo_file(relative)
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {

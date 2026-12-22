@@ -136,6 +136,9 @@ impl Processor {
             MessageToFrontend::ModSearchUpdated { id, status } => {
                 crate::modals::find_broken_mod::set_status(id, status, cx);
             },
+            MessageToFrontend::LastUpdateChanged { id, last_update } => {
+                crate::undo_update::set_last_update(id, last_update, cx);
+            },
             MessageToFrontend::InstancePlaytimeUpdated { id, playtime } => {
                 InstanceEntries::set_playtime(&self.data.instances, id, playtime, cx);
             },

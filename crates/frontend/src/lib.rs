@@ -36,6 +36,7 @@ pub mod skin_renderer;
 pub mod skin_thumbnail_cache;
 pub mod theme_file;
 pub mod ui;
+pub mod undo_update;
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../assets"]

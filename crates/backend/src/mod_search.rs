@@ -324,13 +324,18 @@ pub fn send_unfinished(backend: &BackendState, instance: &Instance) {
     }
 }
 
+/// Whether the game is running or starting, so its mods can't be changed.
+pub fn is_in_use(instance: &Instance) -> bool {
+    let launching = instance.launch_keepalive.as_ref().is_some_and(|keepalive| keepalive.is_alive());
+    launching || instance.frozen_mods_folder || !instance.processes.is_empty() || !instance.closing_processes.is_empty()
+}
+
 fn change(backend: &BackendState, id: InstanceID, change: impl FnOnce(&PathBuf, &Path) -> io::Result<Option<ModSearchStatus>>) {
     let mut instance_state = backend.instance_state.write();
     let Some(instance) = instance_state.instances.get_mut(id) else {
         return;
     };
-    let launching = instance.launch_keepalive.as_ref().is_some_and(|keepalive| keepalive.is_alive());
-    if launching || instance.frozen_mods_folder || !instance.processes.is_empty() || !instance.closing_processes.is_empty() {
+    if is_in_use(instance) {
         backend.send.send_warning("Close the game first");
         return;
     }

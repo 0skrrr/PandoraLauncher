@@ -960,9 +960,11 @@ impl BackendState {
                     return;
                 };
 
+                let undo = crate::undo_update::before_update(self, id, &content_installs);
                 for content_install in content_installs {
                     self.install_content(content_install, modal_action.clone()).await;
                 }
+                crate::undo_update::after_update(self, id, undo);
                 modal_action.set_finished();
                 self.send.send(MessageToFrontend::Refresh);
             },
@@ -1989,6 +1991,7 @@ impl BackendState {
             MessageToBackend::StartModSearch { id } => crate::mod_search::start(self, id),
             MessageToBackend::AnswerModSearch { id, still_broken } => crate::mod_search::answer(self, id, still_broken),
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
+            MessageToBackend::UndoLastUpdate { id } => crate::undo_update::undo(self, id),
             MessageToBackend::RestoreDeletedInstance { entry } => {
                 crate::recently_deleted::restore_instance(self, &entry);
             }

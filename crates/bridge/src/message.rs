@@ -351,6 +351,7 @@ pub enum MessageToBackend {
     StartModSearch { id: InstanceID },
     AnswerModSearch { id: InstanceID, still_broken: bool },
     StopModSearch { id: InstanceID },
+    UndoLastUpdate { id: InstanceID },
     /// Moves an entry of the Recently deleted folder back into the instances folder.
     RestoreDeletedInstance {
         entry: Arc<str>,
@@ -391,6 +392,10 @@ pub enum MessageToFrontend {
     ModSearchUpdated {
         id: InstanceID,
         status: Option<crate::mod_search::ModSearchStatus>,
+    },
+    LastUpdateChanged {
+        id: InstanceID,
+        last_update: Option<crate::undo_update::LastUpdate>,
     },
     InstancePlaytimeUpdated {
         id: InstanceID,
