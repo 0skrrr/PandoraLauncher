@@ -73,6 +73,12 @@ pub struct InterfaceConfig {
     pub instance_group_order: Vec<Arc<str>>,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_groups_closed: FxHashSet<SharedString>,
+    /// The names of the instances in the order that the user put the cards in. New ones come first.
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub instance_order: Vec<Arc<str>>,
+    /// The names of the instances that are always in the sidebar.
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub pinned_instances: Vec<Arc<str>>,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_subpage: InstanceSubpageType,
     #[serde(default, skip_serializing_if = "schema::skip_if_none", deserialize_with = "schema::try_deserialize")]
@@ -330,6 +336,8 @@ impl Default for InterfaceConfig {
             instances_view_mode: Default::default(),
             instance_group_order: Vec::new(),
             instance_groups_closed: Default::default(),
+            instance_order: Vec::new(),
+            pinned_instances: Vec::new(),
             instance_subpage: Default::default(),
             instance_backup_folder: None,
             collapse_capes_in_skins_page: false,

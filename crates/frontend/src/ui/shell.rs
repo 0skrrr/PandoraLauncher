@@ -6,7 +6,7 @@
 
 use bridge::instance::InstanceStatus;
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{ActiveTheme as _, Icon, InteractiveElementExt, WindowExt, h_flex, scroll::ScrollableElement, tooltip::Tooltip, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, InteractiveElementExt, WindowExt, h_flex, menu::ContextMenuExt, scroll::ScrollableElement, tooltip::Tooltip, v_flex};
 
 use super::{LauncherUI, PageType};
 use crate::{
@@ -106,7 +106,7 @@ impl LauncherUI {
 
         let mut nav = v_flex().gap(px(2.0)).when(iconized, |this| this.items_center());
         for (label, icon, page) in places {
-            let selected = selected_place.as_ref() == Some(&page) && !self.is_pinned_page(page_type);
+            let selected = selected_place.as_ref() == Some(&page) && !self.is_pinned_page(page_type, cx);
             let icon = if show_icons { nav_icon(icon, selected.then_some(accent).flatten(), cx) } else { div().into_any_element() };
             nav = nav.child(nav_item(label, icon, label.into(), selected, iconized, None, cx).on_click(cx.listener(move |launcher, _, window, cx| {
                 launcher.switch_page(page.clone(), &[], window, cx);
@@ -114,16 +114,21 @@ impl LauncherUI {
         }
 
         let mut pinned = v_flex().gap(px(2.0)).when(iconized, |this| this.items_center());
-        if !self.recent_instances.is_empty() {
+        let mut instances = crate::instance_menu::pinned(&self.data, cx);
+        let heading = if instances.is_empty() { t::shell::recent() } else { t::shell::pinned() };
+        if instances.is_empty() {
+            instances = self.recent_instances.to_vec();
+        }
+        if !instances.is_empty() {
             if !iconized {
                 pinned = pinned.child(
                     div().px(px(10.0)).pb_1().font_family(display_font(cx)).text_size(px(12.0)).font_weight(FontWeight::MEDIUM)
                         .text_color(token_color("text-faint", cx).unwrap_or(cx.theme().muted_foreground))
-                        .child(t::shell::pinned()),
+                        .child(heading),
                 );
             }
             let art_size = if is_pixel(cx) { 24 } else { 20 };
-            for instance in &self.recent_instances {
+            for instance in &instances {
                 let name = instance.name.clone();
                 let selected = *page_type == PageType::InstancePage { name: name.clone() };
                 let size_px = px(art_size as f32);
@@ -142,7 +147,10 @@ impl LauncherUI {
                 });
                 pinned = pinned.child(nav_item(name.clone(), art, name.clone(), selected, iconized, dot, cx).on_click(cx.listener(move |launcher, _, window, cx| {
                     launcher.switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx);
-                })));
+                })).context_menu({
+                    let (instance, data) = (instance.clone(), self.data.clone());
+                    move |menu, _, cx| crate::instance_menu::build(menu, &instance, &data, cx)
+                }));
             }
         }
 
@@ -176,9 +184,13 @@ impl LauncherUI {
     }
 
     /// A pinned instance's page selects the pinned row, not Instances.
-    fn is_pinned_page(&self, page_type: &PageType) -> bool {
+    fn is_pinned_page(&self, page_type: &PageType, cx: &App) -> bool {
         match page_type {
-            PageType::InstancePage { name } => self.recent_instances.iter().any(|instance| &instance.name == name),
+            PageType::InstancePage { name } => {
+                let pinned = crate::instance_menu::pinned(&self.data, cx);
+                let shown = if pinned.is_empty() { &self.recent_instances[..] } else { &pinned[..] };
+                shown.iter().any(|instance| &instance.name == name)
+            },
             _ => false,
         }
     }

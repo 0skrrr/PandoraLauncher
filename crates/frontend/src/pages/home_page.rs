@@ -4,7 +4,7 @@
 
 use bridge::instance::InstanceStatus;
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex, menu::{ContextMenuExt, PopupMenu}, v_flex};
 
 use crate::{
     component::{
@@ -89,6 +89,11 @@ pub(crate) fn open_instance(name: SharedString) -> impl Fn(&ClickEvent, &mut Win
     move |_, window, cx| root::switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx)
 }
 
+fn instance_menu(entry: &InstanceEntry, data: &DataEntities) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let (instance, data) = (entry.clone(), data.clone());
+    move |menu, _, cx| crate::instance_menu::build(menu, &instance, &data, cx)
+}
+
 impl Render for HomePage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entries: Vec<InstanceEntry> = self.data.instances.read(cx).entries.values()
@@ -149,7 +154,8 @@ impl Render for HomePage {
             page = page
                 .child(heading(t::shell::jump_back_in()))
                 .child(card_frame(cx).render("home-last", content, cx).id("home-last").group("home-last").cursor_pointer()
-                    .on_click(open_instance(last.name.clone())));
+                    .on_click(open_instance(last.name.clone()))
+                    .context_menu(instance_menu(last, &self.data)));
         } else {
             let create = PxButton::new("home-create").primary().large().icon(PandoraIcon::Plus).label(t::instance::create()).on_click({
                 let data = self.data.clone();
@@ -180,7 +186,8 @@ impl Render for HomePage {
                 row = row.child(
                     div().flex_1().min_w_0().child(
                         card_frame(cx).render(group.clone(), content, cx).id(group.clone()).group(group).cursor_pointer()
-                            .on_click(open_instance(entry.name.clone())),
+                            .on_click(open_instance(entry.name.clone()))
+                            .context_menu(instance_menu(entry, &self.data)),
                     ),
                 );
             }

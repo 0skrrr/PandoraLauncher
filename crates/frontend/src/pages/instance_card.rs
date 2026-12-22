@@ -1,6 +1,8 @@
 //! Instance cards on the Instances page, drawn like the cards on Home: art, name, loader and
-//! version, and a quiet Play. Clicking the card opens the instance; its ••• menu keeps the
-//! actions the old card had.
+//! version, and a quiet Play. Clicking the card opens the instance; its ••• menu and a right-click
+//! have the other actions, and dragging it changes the order.
+
+use std::{rc::Rc, sync::Arc};
 
 use bridge::{instance::InstanceStatus, message::MessageToBackend};
 use gpui::*;
@@ -8,7 +10,7 @@ use gpui_component::{
     Sizable,
     button::{Button, ButtonVariants},
     h_flex,
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::{ContextMenuExt, DropdownMenu},
     v_flex,
 };
 
@@ -19,12 +21,13 @@ use crate::{
     },
     entity::{DataEntities, instance::InstanceEntry},
     icon::PandoraIcon,
+    instance_menu,
     pages::home_page::{art, card_frame, loader_and_version, open_instance},
     root,
 };
 
 /// The card for `item`. `None` keeps the old card.
-pub fn render(item: &InstanceEntry, data: &DataEntities, cx: &mut App) -> Option<Div> {
+pub fn render(item: &InstanceEntry, data: &DataEntities, order: &Rc<[Arc<str>]>, cx: &mut App) -> Option<Div> {
     let index = item.id.index;
     let text = token_color("text", cx).unwrap_or(gpui_component::ActiveTheme::theme(cx).foreground);
     let faint = token_color("text-faint", cx).unwrap_or(gpui_component::ActiveTheme::theme(cx).muted_foreground);
@@ -38,18 +41,7 @@ pub fn render(item: &InstanceEntry, data: &DataEntities, cx: &mut App) -> Option
         .dropdown_menu_with_anchor(Anchor::TopRight, {
             let instance = item.clone();
             let data = data.clone();
-            move |this, _window, _cx| {
-                this.item(PopupMenuItem::new("Move to Group").on_click({
-                    let instance_id = instance.id;
-                    let instance_name = instance.name.clone();
-                    let instances = data.instances.clone();
-                    let backend_handle = data.backend_handle.clone();
-                    move |_, window, cx| {
-                        crate::modals::move_instance_to_group::open_move_instance_to_group_modal(instance_id,
-                            instance_name.clone(), instances.clone(), backend_handle.clone(), window, cx);
-                    }
-                }))
-            }
+            move |menu, _, cx| instance_menu::build(menu, &instance, &data, cx)
         });
 
     let content = v_flex()
@@ -65,8 +57,13 @@ pub fn render(item: &InstanceEntry, data: &DataEntities, cx: &mut App) -> Option
 
     Some(
         div().flex_1().w_full().min_w_56().child(
-            card_frame(cx).render(group.clone(), content, cx).id(group.clone()).group(group).cursor_pointer()
-                .on_click(open_instance(item.name.clone())),
+            instance_menu::reorderable(card_frame(cx).render(group.clone(), content, cx).id(group.clone()), item, data, order)
+                .group(group).cursor_pointer()
+                .on_click(open_instance(item.name.clone()))
+                .context_menu({
+                    let (instance, data) = (item.clone(), data.clone());
+                    move |menu, _, cx| instance_menu::build(menu, &instance, &data, cx)
+                }),
         ),
     )
 }

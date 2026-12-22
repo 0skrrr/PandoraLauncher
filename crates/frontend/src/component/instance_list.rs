@@ -1,10 +1,10 @@
 use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 use bridge::{instance::InstanceStatus, message::MessageToBackend};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme, Icon, Sizable, StyledExt, button::{Button, ButtonVariants}, h_flex, menu::{DropdownMenu, PopupMenuItem}, separator::Separator, table::{Column, ColumnSort, TableDelegate, TableState}, v_flex
+    ActiveTheme, Icon, Sizable, StyledExt, button::{Button, ButtonVariants}, h_flex, menu::{DropdownMenu, PopupMenu, PopupMenuItem}, separator::Separator, table::{Column, ColumnSort, TableDelegate, TableState}, v_flex
 };
 use indexmap::IndexMap;
 
@@ -91,9 +91,11 @@ impl InstanceList {
     pub fn render_cards(&self, cx: &mut App) -> AnyElement {
         let mut by_group = IndexMap::<Option<Arc<str>>, Vec<Div>>::default();
 
-        for item in &self.items {
+        let items = crate::instance_menu::in_order(&self.items, cx);
+        let order: Rc<[Arc<str>]> = items.iter().map(|item| Arc::from(item.name.as_str())).collect();
+        for item in items {
             let group = item.configuration.group.clone();
-            let rendered = self.render_card(item, cx);
+            let rendered = self.render_card(item, &order, cx);
             by_group.entry(group).or_default().push(rendered);
         }
 
@@ -229,8 +231,8 @@ impl InstanceList {
             .into_any_element()
     }
 
-    fn render_card(&self, item: &InstanceEntry, cx: &mut App) -> Div {
-        if let Some(card) = crate::pages::instance_card::render(item, &self.data, cx) {
+    fn render_card(&self, item: &InstanceEntry, order: &Rc<[Arc<str>]>, cx: &mut App) -> Div {
+        if let Some(card) = crate::pages::instance_card::render(item, &self.data, order, cx) {
             return card;
         }
         let index = item.id.index;
@@ -343,6 +345,13 @@ impl TableDelegate for InstanceList {
                 }),
                 _ => {},
             }
+        }
+    }
+
+    fn context_menu(&mut self, row_ix: usize, menu: PopupMenu, _window: &mut Window, cx: &mut Context<TableState<Self>>) -> PopupMenu {
+        match self.items.get(row_ix) {
+            Some(item) => crate::instance_menu::build(menu, item, &self.data, cx),
+            None => menu,
         }
     }
 

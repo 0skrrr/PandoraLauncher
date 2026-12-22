@@ -5601,3 +5601,12 @@ en = "Minecraft Bedrock Edition doesn't run on a Mac by itself. Blockintosh, an 
 en = "Get Blockintosh"
 [bedrock.unavailable]
 en = "Bedrock Edition is only for Windows, and with another app for Mac."
+
+[instance_menu.pin]
+en = "Pin to sidebar"
+[instance_menu.unpin]
+en = "Unpin from sidebar"
+[instance_menu.move_to_group]
+en = "Move to group"
+[instance_menu.delete]
+en = "Delete"

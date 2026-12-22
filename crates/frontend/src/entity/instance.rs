@@ -102,6 +102,9 @@ impl InstanceEntries {
         entity.update(cx, |entries, cx| {
             if let Some(instance) = entries.entries.get_mut(&id) {
                 let cloned = instance.update(cx, |instance, cx| {
+                    if instance.name != name {
+                        crate::instance_menu::renamed(&instance.name, &name, cx);
+                    }
                     instance.name = name.clone();
                     instance.icon = icon.clone();
                     instance.root_path = root_path.clone();
