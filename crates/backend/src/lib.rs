@@ -37,6 +37,7 @@ mod mod_groups;
 mod mod_list;
 mod mod_search;
 mod undo_update;
+mod unused_files;
 mod id_slab;
 mod persistent;
 mod quickplay_presets;

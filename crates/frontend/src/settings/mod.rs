@@ -167,7 +167,7 @@ impl SettingsRoot {
 }
 
 impl Render for SettingsRoot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let version = option_env!("PANDORA_RELEASE_VERSION").unwrap_or("Dev");
         let version_string = if let Some(git_rev) = option_env!("GIT_REVISION") {
             SharedString::new(format!("{} ({})", version, git_rev))
@@ -206,7 +206,12 @@ impl Render for SettingsRoot {
             })
             .child(self.render_page(cx));
 
-        ResizePanel::new(&self.sidebar_state, sidebar, content)
+        let dialog_layer = gpui_component::Root::render_dialog_layer(window, cx);
+        let notification_layer = gpui_component::Root::render_notification_layer(window, cx);
+        div().size_full()
+            .child(ResizePanel::new(&self.sidebar_state, sidebar, content))
+            .children(dialog_layer)
+            .children(notification_layer)
     }
 }
 

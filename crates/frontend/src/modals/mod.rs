@@ -19,6 +19,7 @@ pub mod modrinth_install;
 pub mod move_instance_to_group;
 pub mod select_icon;
 pub mod unzip_modpack;
+pub mod unused_files;
 pub mod unused_mods;
 pub mod update_prompt;
 pub mod screenshot;

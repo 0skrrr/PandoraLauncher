@@ -161,6 +161,14 @@ impl BackendState {
                 }
                 self.apply_syncing_to_instance(id);
             },
+            MessageToBackend::FindUnusedFiles { channel } => {
+                let backend = self.clone();
+                tokio::task::spawn(async move { channel.send(crate::unused_files::find(&backend).await) });
+            },
+            MessageToBackend::DeleteUnusedFiles { kinds, channel } => {
+                let backend = self.clone();
+                tokio::task::spawn(async move { channel.send(crate::unused_files::delete(&backend, &kinds).await) });
+            },
             MessageToBackend::SetInstanceSync { id, target, on } => crate::instance_defaults::set_sync(&self, id, target, on),
             MessageToBackend::SetDefaultInstance { id, value } => crate::instance_defaults::set_default(&self, id, value),
             MessageToBackend::SetInstanceHideStarterTips { id, hide_starter_tips } => {

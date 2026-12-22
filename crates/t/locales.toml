@@ -5629,3 +5629,43 @@ en = "What this instance syncs"
 en = "Turn off what this instance shouldn't share with the others. A folder that you turn off starts empty here, and the shared one keeps everything in it."
 [instance_sync.nothing]
 en = "Nothing is synced between instances yet. Choose files and folders in Library, Syncing."
+
+[settings.files.unused]
+en = "Free up space"
+[settings.files.unused_desc]
+en = "Delete downloads that none of your instances use"
+[settings.files.unused_look]
+en = "Look for unused files"
+
+[unused_files.title]
+en = "Free up space"
+[unused_files.looking]
+en = "Looking for files that nothing uses"
+[unused_files.intro]
+en = "None of your instances use these files. Pandora downloads them again if you ever need them."
+[unused_files.nothing]
+en = "There's nothing to delete. Everything Pandora downloaded is in use, or less than an hour old."
+[unused_files.versions_unknown]
+en = "Pandora couldn't look up what your Minecraft versions need, so it left game files and Java out. Try again with internet."
+[unused_files.downloads]
+en = "Downloads"
+[unused_files.downloads_about]
+en = "Mods, resource packs and shaders from Modrinth and CurseForge"
+[unused_files.game]
+en = "Game files"
+[unused_files.game_about]
+en = "Sounds, languages and the game, for Minecraft versions you have no instance of"
+[unused_files.java]
+en = "Java"
+[unused_files.java_about]
+en = "Java for Minecraft versions you have no instance of"
+[unused_files.temporary]
+en = "Temporary files"
+[unused_files.temporary_about]
+en = "Left behind when something stopped halfway"
+[unused_files.delete]
+en = "Delete ${size: &str}"
+[unused_files.deleting]
+en = "Deleting"
+[unused_files.deleted]
+en = "Freed ${size: &str}"

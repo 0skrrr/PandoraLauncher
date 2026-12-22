@@ -113,6 +113,15 @@ pub enum MessageToBackend {
         id: InstanceID,
         disable_file_syncing: bool,
     },
+    /// Looks for files that Pandora downloaded and that no instance uses.
+    FindUnusedFiles {
+        channel: tokio::sync::oneshot::Sender<crate::unused_files::UnusedFiles>,
+    },
+    /// Answers with how many bytes were deleted, or `None` if a game is running.
+    DeleteUnusedFiles {
+        kinds: Vec<crate::unused_files::UnusedKind>,
+        channel: tokio::sync::oneshot::Sender<Option<u64>>,
+    },
     /// Turns the sync of one file or folder on or off for one instance.
     SetInstanceSync {
         id: InstanceID,

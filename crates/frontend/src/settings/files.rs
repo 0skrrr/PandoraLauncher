@@ -33,6 +33,14 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         ..Default::default()
                     },
                     SettingItem {
+                        title: t::settings::files::unused,
+                        description: t::settings::files::unused_desc,
+                        widget: SettingItemWidget::Any(Rc::new(|_, cx| Button::new("unused-files").label(t::settings::files::unused_look())
+                            .on_click(cx.listener(|root, _, window, cx| crate::modals::unused_files::open(root.backend_handle.clone(), window, cx)))
+                            .pixel(PxButtonKind::Secondary).into_any_element())),
+                        ..Default::default()
+                    },
+                    SettingItem {
                         title: t::settings::files::recently_deleted,
                         description: t::settings::files::recently_deleted_desc,
                         widget: SettingItemWidget::Any(Rc::new(|_, cx| crate::settings::recently_deleted::render(cx))),
