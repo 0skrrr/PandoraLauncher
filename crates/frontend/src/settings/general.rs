@@ -38,6 +38,17 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         widget: create_live_game_output_dropdown(window, cx),
                         ..Default::default()
                     },
+                    SettingItem {
+                        title: t::settings::general::general::back_up_worlds,
+                        description: t::settings::general::general::back_up_worlds_desc,
+                        widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
+                            PxToggle::new("back-up-worlds").checked(backend.back_up_worlds).on_click(cx.listener(|root, on, _, cx| {
+                                root.backend_handle.send(MessageToBackend::SetBackUpWorlds { on: *on });
+                                root.update_backend_configuration(cx);
+                            })).into_any_element()
+                        })),
+                        ..Default::default()
+                    },
                 ].into(),
                 searched_items: None
             },

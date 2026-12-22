@@ -218,6 +218,16 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
                 .when_some(report.description.clone(), |this, description| {
                     this.child(div().text_sm().text_color(muted).child(SharedString::from(description)))
                 })
+                .children(report.weak_graphics.as_ref().map(|graphics| {
+                    let tip = if cfg!(target_os = "windows") {
+                        t::crash::weak_graphics_windows()
+                    } else if cfg!(target_os = "linux") {
+                        t::crash::weak_graphics_linux()
+                    } else {
+                        ""
+                    };
+                    div().child(format!("{} {tip}", t::crash::weak_graphics(&graphics.used, &graphics.better)))
+                }))
                 .children(crate::undo_update::crash_hint(id, &data, cx))
                 // Turning off half of the mods at a time finds what the log doesn't tell.
                 .when(matches!(report.causes.first(), None | Some(CrashCause::ModInvolved(_))), |this| {
@@ -227,7 +237,13 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
                         crate::modals::find_broken_mod::open(id, data.clone(), window, cx);
                     })))
                 })
-                .child(h_flex().w_full().gap_2().justify_end()
+                .child(h_flex().w_full().flex_wrap().gap_2().justify_end()
+                    .when_some(report.file.clone(), |this, file| {
+                        let backend_handle = data.backend_handle.clone();
+                        this.child(PxButton::new("crash-upload").label(t::crash::upload()).on_click(move |_, window, cx| {
+                            crate::root::upload_log_file(file.clone(), &backend_handle, window, cx);
+                        }))
+                    })
                     .when_some(report.file.clone(), |this, file| this.child(open_report(file)))
                     .child(PxButton::new("crash-play-again").primary().label(t::crash::play_again()).on_click(move |_, window, cx| {
                         window.close_dialog(cx);

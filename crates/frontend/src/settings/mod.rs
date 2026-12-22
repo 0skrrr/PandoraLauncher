@@ -5,7 +5,7 @@ use bridge::{handle::BackendHandle, message::MessageToBackend};
 use gpui::{*, prelude::*};
 use gpui_component::{ActiveTheme, Root, WindowExt, h_flex, input::{Input, InputEvent, InputState}, notification::{Notification, NotificationType}, separator::Separator, spinner::Spinner, v_flex};
 use schema::{
-    backend_config::{BackendConfig, ProxyConfig},
+    backend_config::{BackendConfig, LaunchOptions, ProxyConfig},
     instance::{InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration, InstanceMemoryConfiguration},
 };
 
@@ -18,6 +18,7 @@ mod files;
 mod general;
 mod network;
 mod java;
+mod launch_options;
 mod recently_deleted;
 
 struct SettingsRoot {
@@ -90,6 +91,26 @@ impl SettingsRoot {
             jvm_binary,
         });
 
+        self.update_backend_configuration(cx);
+    }
+
+    pub fn set_launch_options(&mut self, change: impl FnOnce(&mut LaunchOptions), cx: &mut Context<Self>) {
+        let Some(mut options) = self.backend_config().map(|config| config.launch_options.clone()) else {
+            return;
+        };
+        change(&mut options);
+        self.on_receive_backend_config = if self.temp_backend_config.is_some() {
+            OnReceiveBackendConfig::RequestAgainThenClearTemp
+        } else {
+            OnReceiveBackendConfig::ClearTemp
+        };
+        if self.temp_backend_config.is_none() {
+            self.temp_backend_config = self.actual_backend_config.clone();
+        }
+        if let Some(pending) = &mut self.temp_backend_config {
+            pending.launch_options = options.clone();
+        }
+        self.backend_handle.send(MessageToBackend::SetLaunchOptions { options });
         self.update_backend_configuration(cx);
     }
 

@@ -30,6 +30,12 @@ pub enum CrashCause {
     GraphicsDriver,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeakGraphics {
+    pub used: Arc<str>,
+    pub better: Arc<str>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CrashReport {
     /// Empty if no known cause was found.
@@ -40,4 +46,6 @@ pub struct CrashReport {
     pub file: Option<Arc<Path>>,
     /// The most memory the game could use, in MB, if that is set.
     pub memory_max: Option<u32>,
+    /// Set if the game ran on the graphics chip in the processor of a computer that has a graphics card.
+    pub weak_graphics: Option<WeakGraphics>,
 }

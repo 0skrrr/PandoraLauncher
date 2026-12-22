@@ -3,7 +3,7 @@ use std::{
 };
 
 use schema::{
-    backend_config::{BackendConfig, ProxyConfig}, instance::{
+    backend_config::{BackendConfig, LaunchOptions, ProxyConfig}, instance::{
         InstanceConfiguration, InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration,
         InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration, InstanceSystemLibrariesConfiguration, InstanceWrapperCommandConfiguration, UpdateChannel,
     }, loader::Loader, minecraft_profile::{MinecraftProfileCape, SkinVariant}, pandora_update::UpdatePrompt, quickplay::QuickplayPreset, unique_bytes::UniqueBytes
@@ -288,6 +288,12 @@ pub enum MessageToBackend {
         memory: Option<InstanceMemoryConfiguration>,
         jvm_flags: Option<InstanceJvmFlagsConfiguration>,
         jvm_binary: Option<InstanceJvmBinaryConfiguration>,
+    },
+    SetLaunchOptions {
+        options: LaunchOptions,
+    },
+    SetBackUpWorlds {
+        on: bool,
     },
     SetSizingPreset {
         preset: u8,

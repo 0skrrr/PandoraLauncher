@@ -878,7 +878,7 @@ impl BackendState {
         let mod_dir = instance.content_state[ContentFolder::Mods].path.clone();
 
         // Copy sinytra connector cache
-        if !instance.configuration.get().sandbox {
+        if !instance.configuration.get().sandbox && !self.config.lock().get().launch_options.sandbox {
             let connector = mod_dir.join(".connector");
             if connector.exists() {
                 let original_connector = original_mods_dir.join(".connector");

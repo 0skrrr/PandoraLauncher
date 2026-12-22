@@ -80,9 +80,17 @@ fn parse_link(line: &str) -> Option<Link> {
     is_slug.then(|| Link::Modrinth(line.into()))
 }
 
+/// Whether this is the first line of a CSV file, with the names of the columns.
+fn is_csv_header(line: &str) -> bool {
+    line.contains(',') && !line.contains("://")
+        && line.split(',').any(|column| matches!(column.trim_matches(['"', ' ']).to_ascii_lowercase().as_str(), "name" | "link" | "url"))
+}
+
 /// The lines of the list without empty ones and headings.
 fn lines(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().map(str::trim).filter(|line| !line.starts_with('#'))
+    // Excel puts an invisible character at the start of a CSV file.
+    text.trim_start_matches('\u{feff}').lines().enumerate().filter(|(index, line)| *index > 0 || !is_csv_header(line))
+        .map(|(_, line)| line.trim()).filter(|line| !line.starts_with('#'))
         .map(|line| line.trim_start_matches(['-', '*', '•']).trim_start())
         .filter(|line| !line.is_empty())
 }
@@ -280,5 +288,13 @@ mod tests {
     fn skips_headings_and_bullets() {
         let text = "# Survival (Fabric 1.21.11)\n\n- sodium\n * lithium \r\niris\n-\n";
         assert_eq!(lines(text).collect::<Vec<_>>(), ["sodium", "lithium", "iris"]);
+    }
+
+    #[test]
+    fn reads_csv() {
+        let text = "\u{feff}name,version,file,on,link\r\n\"Mod, the \"\"best\"\"\",1.0,a.jar,yes,https://modrinth.com/mod/AANobbMI\r\nJEI,2.0,b.jar,no,https://www.curseforge.com/projects/238222\r\n";
+        assert_eq!(lines(text).map(parse_link).collect::<Vec<_>>(), [Some(Link::Modrinth("AANobbMI".into())), Some(Link::Curseforge(238222))]);
+        // From Prism Launcher, without the names of the columns, and with the link in between.
+        assert_eq!(lines("Sodium,\"https://modrinth.com/mod/sodium\",0.6").map(parse_link).collect::<Vec<_>>(), [Some(Link::Modrinth("sodium".into()))]);
     }
 }

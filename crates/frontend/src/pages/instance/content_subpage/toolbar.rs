@@ -19,6 +19,14 @@ impl InstanceContentSubpage {
     }
 
     fn copy_as_text(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.copy_list(false, window, cx);
+    }
+
+    fn copy_as_csv(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.copy_list(true, window, cx);
+    }
+
+    fn copy_list(&mut self, csv: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(content) = self.content.read(cx).clone() else {
             return;
         };
@@ -28,7 +36,8 @@ impl InstanceContentSubpage {
             ContentType::ResourcePacks => "resourcepack",
             ContentType::Shaders => "shader",
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(crate::modals::mod_list::to_text(&title, kind, &content)));
+        let list = if csv { crate::modals::mod_list::to_csv(kind, &content) } else { crate::modals::mod_list::to_text(&title, kind, &content) };
+        cx.write_to_clipboard(ClipboardItem::new_string(list));
         window.push_notification((NotificationType::Success, t::mod_list::copied()), cx);
     }
 
@@ -62,6 +71,8 @@ impl InstanceContentSubpage {
                     .separator()
                     .item(PopupMenuItem::new(t::mod_list::copy())
                         .on_click(window.listener_for(&self_entity, InstanceContentSubpage::copy_as_text)))
+                    .item(PopupMenuItem::new(t::mod_list::copy_csv())
+                        .on_click(window.listener_for(&self_entity, InstanceContentSubpage::copy_as_csv)))
             });
 
         let check = PxButton::new("update-check")

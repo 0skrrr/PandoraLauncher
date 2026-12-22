@@ -40,6 +40,7 @@ mod mod_search;
 mod undo_update;
 mod unused_files;
 mod id_slab;
+mod packwiz;
 mod persistent;
 mod quickplay_presets;
 mod recently_deleted;

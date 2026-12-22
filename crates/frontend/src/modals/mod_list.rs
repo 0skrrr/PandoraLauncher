@@ -18,19 +18,53 @@ use crate::component::{pixel_button::PxButton, pixel_dialog::PixelDialog, pixel_
 /// calls it in links.
 pub fn to_text(title: &str, kind: &str, content: &[InstanceContentSummary]) -> String {
     let mut text = format!("# {title}\n");
-    let mut content: Vec<_> = content.iter().map(|summary| (summary.content_summary.name.as_ref().unwrap_or(&summary.filename), summary)).collect();
-    content.sort_by_key(|(name, _)| name.to_lowercase());
-    for (name, summary) in content {
+    for (name, summary) in by_name(content) {
         text += &format!("- {name} {} ", summary.content_summary.version_str);
-        text += &match &summary.content_source {
-            ContentSource::ModrinthProject { project_id } => format!("https://modrinth.com/{kind}/{project_id}"),
-            ContentSource::CurseforgeProject { project_id } => format!("https://www.curseforge.com/projects/{project_id}"),
-            ContentSource::Manual | ContentSource::ModrinthUnknown => format!("({})", summary.filename.trim_end_matches(".disabled")),
-        };
+        text += &link(kind, summary).unwrap_or_else(|| format!("({})", summary.filename.trim_end_matches(".disabled")));
         text += if summary.enabled { "\n" } else { " (off)\n" };
     }
     text
 }
+
+/// Like [`to_text`], for a spreadsheet.
+pub fn to_csv(kind: &str, content: &[InstanceContentSummary]) -> String {
+    let mut csv = String::from("name,version,file,on,link\n");
+    for (name, summary) in by_name(content) {
+        let fields = [
+            name,
+            &summary.content_summary.version_str,
+            summary.filename.trim_end_matches(".disabled"),
+            if summary.enabled { "yes" } else { "no" },
+            &link(kind, summary).unwrap_or_default(),
+        ];
+        csv += &fields.map(csv_field).join(",");
+        csv.push('\n');
+    }
+    csv
+}
+
+fn csv_field(text: &str) -> String {
+    // One mod is one line, so that Add from a list can read it.
+    let text = text.replace(['\r', '\n'], " ");
+    if text.contains(['"', ',']) { format!("\"{}\"", text.replace('"', "\"\"")) } else { text }
+}
+
+fn by_name(content: &[InstanceContentSummary]) -> Vec<(&str, &InstanceContentSummary)> {
+    let mut content: Vec<_> = content.iter().map(|summary| (&**summary.content_summary.name.as_ref().unwrap_or(&summary.filename), summary)).collect();
+    content.sort_by_key(|(name, _)| name.to_lowercase());
+    content
+}
+
+fn link(kind: &str, summary: &InstanceContentSummary) -> Option<String> {
+    match &summary.content_source {
+        ContentSource::ModrinthProject { project_id } => Some(format!("https://modrinth.com/{kind}/{project_id}")),
+        ContentSource::CurseforgeProject { project_id } => Some(format!("https://www.curseforge.com/projects/{project_id}")),
+        ContentSource::Manual | ContentSource::ModrinthUnknown => None,
+    }
+}
+
+/// No list of mods is bigger than this.
+const MAX_FILE: u64 = 1024 * 1024;
 
 enum Step {
     Paste { error: Option<SharedString> },
@@ -78,6 +112,26 @@ impl AddFromList {
         }).detach();
     }
 
+    /// Puts what's in a file, such as a CSV file, in the text field.
+    fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        cx.spawn_in(window, async move |view, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let text = std::fs::metadata(&path).ok().filter(|metadata| metadata.len() <= MAX_FILE).and_then(|_| std::fs::read_to_string(&path).ok());
+            _ = view.update_in(cx, |view, window, cx| {
+                match text {
+                    Some(text) => {
+                        view.input.update(cx, |input, cx| input.set_value(text, window, cx));
+                        view.step = Step::Paste { error: None };
+                    },
+                    None => view.step = Step::Paste { error: Some(t::mod_list::not_text().into()) },
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn files(&self) -> Vec<ContentInstallFile> {
         let Step::Found { list, chosen } = &self.step else {
             return Vec::new();
@@ -109,7 +163,8 @@ impl Render for AddFromList {
                 .child(t::mod_list::intro())
                 .child(Textarea::new(&self.input).pixel_field(cx))
                 .children(error.clone().map(|error| div().text_color(cx.theme().danger).child(error)))
-                .child(buttons.child(PxButton::new("look-up-list").primary().label(t::mod_list::look_up()).on_click(cx.listener(|view, _, _, cx| view.look_up(cx))))),
+                .child(buttons.child(PxButton::new("open-list").label(t::mod_list::open_file()).on_click(cx.listener(|view, _, window, cx| view.open_file(window, cx))))
+                    .child(PxButton::new("look-up-list").primary().label(t::mod_list::look_up()).on_click(cx.listener(|view, _, _, cx| view.look_up(cx))))),
             Step::Looking => content
                 .child(h_flex().gap_2().child(Spinner::new()).child(t::mod_list::looking())),
             Step::Found { list, chosen } => {
@@ -151,6 +206,18 @@ impl Render for AddFromList {
                             crate::root::start_install(content, &view.backend_handle, window, cx);
                         }))))
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::csv_field;
+
+    #[test]
+    fn csv_fields() {
+        for (text, field) in [("Sodium", "Sodium"), ("Mod, the \"best\"", "\"Mod, the \"\"best\"\"\""), ("a\r\nb", "a  b"), ("", "")] {
+            assert_eq!(csv_field(text), field);
         }
     }
 }
