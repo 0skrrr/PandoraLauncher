@@ -238,7 +238,7 @@ mod tests {
 
     fn make_old(path: &Path) {
         let old = SystemTime::now() - Duration::from_secs(3 * 24 * 60 * 60);
-        File::open(path).unwrap().set_times(FileTimes::new().set_modified(old)).unwrap();
+        File::options().write(true).open(path).unwrap().set_times(FileTimes::new().set_modified(old)).unwrap();
     }
 
     fn in_library(library: &Path, content: &str) -> Hash {
