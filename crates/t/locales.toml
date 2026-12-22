@@ -5658,6 +5658,8 @@ en = "Skins"
 en = "Maps"
 [bedrock.find_scripts]
 en = "Scripts"
+[bedrock.all_categories]
+en = "All categories"
 [bedrock.search]
 en = "Search CurseForge for Bedrock Edition"
 [bedrock.nothing_found]

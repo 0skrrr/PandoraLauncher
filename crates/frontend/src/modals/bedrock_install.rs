@@ -5,7 +5,7 @@ use std::path::Path;
 use bridge::{bedrock::BedrockInstalled, message::MessageToBackend, meta::MetadataRequest, modal_action::ModalAction};
 use gpui::{prelude::*, *};
 use gpui_component::{ActiveTheme as _, IndexPath, WindowExt, dialog::Dialog, h_flex, notification::NotificationType, select::{SearchableVec, Select, SelectItem, SelectState}, v_flex};
-use schema::curseforge::{CurseforgeFile, CurseforgeGetModFilesRequest, CurseforgeGetModFilesResult, CurseforgeHit, CurseforgeReleaseType};
+use schema::curseforge::{CurseforgeBedrockClassId, CurseforgeFile, CurseforgeGetModFilesRequest, CurseforgeGetModFilesResult, CurseforgeHit, CurseforgeReleaseType};
 
 use crate::{
     component::{pixel::token_color, pixel_button::PxButton, pixel_dialog::PixelDialog, pixel_field::PixelField},
@@ -63,7 +63,12 @@ impl InstallBedrock {
             if items.is_empty() {
                 return modal.child(t::bedrock::no_files());
             }
-            let newest = items.iter().position(|item| item.0.release_type == CurseforgeReleaseType::Release as u32).unwrap_or(0);
+            let is_release = |item: &FileItem| item.0.release_type == CurseforgeReleaseType::Release as u32;
+            // Some maps also have a file with only the add-ons for it.
+            let is_map = self.hit.class_id == Some(CurseforgeBedrockClassId::Maps as u32);
+            let is_world = |item: &FileItem| [".mcworld", ".mctemplate", ".zip"].iter().any(|end| item.0.file_name.to_lowercase().ends_with(end));
+            let newest = items.iter().position(|item| is_release(item) && (!is_map || is_world(item)))
+                .or_else(|| items.iter().position(is_release)).unwrap_or(0);
             self.select = Some(cx.new(|cx| {
                 SelectState::new(SearchableVec::new(items), Some(IndexPath::default().row(newest)), window, cx).searchable(true)
             }));

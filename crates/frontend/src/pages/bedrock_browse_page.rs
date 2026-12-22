@@ -4,7 +4,7 @@ use std::{ops::Range, sync::Arc, time::Duration};
 
 use bridge::meta::MetadataRequest;
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, Icon, h_flex, input::{Input, InputEvent, InputState}, scroll::Scrollbar, skeleton::Skeleton, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IndexPath, h_flex, input::{Input, InputEvent, InputState}, scroll::Scrollbar, select::{SearchableVec, Select, SelectEvent, SelectState}, skeleton::Skeleton, v_flex};
 use schema::curseforge::{CurseforgeBedrockClassId, CurseforgeHit, CurseforgeSearchRequest, CurseforgeSearchResult, CurseforgeSortField, MINECRAFT_BEDROCK_GAME_ID};
 use strum::IntoEnumIterator;
 
@@ -25,6 +25,8 @@ const SORTS: [CurseforgeSortField; 3] = [CurseforgeSortField::Popularity, Cursef
 pub struct BedrockBrowsePage {
     data: DataEntities,
     class: CurseforgeBedrockClassId,
+    categories: Entity<SelectState<SearchableVec<SharedString>>>,
+    category: Option<u32>,
     sort: CurseforgeSortField,
     search: Entity<InputState>,
     last_search: Arc<str>,
@@ -39,15 +41,21 @@ pub struct BedrockBrowsePage {
     _typing: Task<()>,
     _retry: Task<()>,
     _search_subscription: Subscription,
+    _category_subscription: Subscription,
 }
 
 impl BedrockBrowsePage {
     pub fn new(data: &DataEntities, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t::bedrock::search()).clean_on_escape());
         let _search_subscription = cx.subscribe(&search, Self::on_search);
+        let class = CurseforgeBedrockClassId::default();
+        let categories = cx.new(|cx| SelectState::new(category_names(class), Some(IndexPath::default()), window, cx).searchable(true));
+        let _category_subscription = cx.subscribe(&categories, Self::on_category);
         let mut page = Self {
             data: data.clone(),
-            class: Default::default(),
+            class,
+            categories,
+            category: None,
             sort: Default::default(),
             search,
             last_search: "".into(),
@@ -61,6 +69,7 @@ impl BedrockBrowsePage {
             _typing: Task::ready(()),
             _retry: Task::ready(()),
             _search_subscription,
+            _category_subscription,
         };
         page.load_more(cx);
         page
@@ -80,6 +89,28 @@ impl BedrockBrowsePage {
         });
     }
 
+    fn on_category(&mut self, _: Entity<SelectState<SearchableVec<SharedString>>>, event: &SelectEvent<SearchableVec<SharedString>>, cx: &mut Context<Self>) {
+        let SelectEvent::Confirm(name) = event;
+        let category = categories(self.class).iter().find(|(known, _)| name.as_deref() == Some(*known)).map(|(_, id)| *id);
+        if self.category != category {
+            self.category = category;
+            self.reload(cx);
+        }
+    }
+
+    fn set_class(&mut self, class: CurseforgeBedrockClassId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.class == class {
+            return;
+        }
+        self.class = class;
+        self.category = None;
+        self.categories.update(cx, |state, cx| {
+            state.set_items(category_names(class), window, cx);
+            state.set_selected_index(Some(IndexPath::default()), window, cx);
+        });
+        self.reload(cx);
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.outdated = true;
         self.loading = None;
@@ -94,7 +125,7 @@ impl BedrockBrowsePage {
         let request = CurseforgeSearchRequest {
             game_id: MINECRAFT_BEDROCK_GAME_ID,
             class_id: self.class as u32,
-            category_ids: None,
+            category_ids: self.category.map(|id| format!("[\"{id}\"]").into()),
             game_version: None,
             search_filter: (!self.last_search.is_empty()).then(|| self.last_search.clone()),
             mod_loader_types: None,
@@ -147,7 +178,7 @@ impl BedrockBrowsePage {
     fn render_rows(&mut self, visible: Range<usize>, _: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
         let is_end_visible = visible.end > self.hits.len();
         let rows = visible.map(|index| {
-            let row = div().h(px(ROW_HEIGHT)).w_full().pb(px(12.0)).pr(px(12.0));
+            let row = div().h(px(ROW_HEIGHT)).w_full().pb(px(12.0)).pr(px(20.0));
             match (self.hits.get(index), &self.error) {
                 (Some(hit), _) => row.child(self.render_hit(index, hit, cx)),
                 (None, Some(error)) => row.child(ErrorAlert::new(t::instance::content::requesting_from_error("CurseForge").into(), error.clone())),
@@ -186,7 +217,7 @@ impl BedrockBrowsePage {
                 .child(div().truncate().child(SharedString::new(hit.summary.clone())))
                 .child(div().truncate().text_sm().text_color(muted).child(SharedString::from(categories))))
             .child(v_flex().flex_none().items_end().gap_2()
-                .child(h_flex().gap_1().text_sm().text_color(muted).child(Icon::new(PandoraIcon::Download)).child(format_downloads(hit.download_count)))
+                .child(div().text_sm().text_color(muted).child(format_downloads(hit.download_count)))
                 .child(PxButton::new(("install-bedrock", index)).icon(PandoraIcon::Download).label(t::instance::content::install::label())
                     .on_click(move |_, window, cx| crate::modals::bedrock_install::open(project.clone(), &data, window, cx))));
         Frame::new(colors).large().render(format!("bedrock-hit-{index}"), content, cx).size_full()
@@ -213,6 +244,75 @@ fn class_name(class: CurseforgeBedrockClassId) -> &'static str {
     }
 }
 
+fn category_names(class: CurseforgeBedrockClassId) -> SearchableVec<SharedString> {
+    let names = categories(class).iter().map(|(name, _)| SharedString::new_static(name));
+    SearchableVec::new(std::iter::once(t::bedrock::all_categories().into()).chain(names).collect::<Vec<_>>())
+}
+
+/// The names as on CurseForge.
+fn categories(class: CurseforgeBedrockClassId) -> &'static [(&'static str, u32)] {
+    match class {
+        CurseforgeBedrockClassId::Addons => &[
+            ("Armor, Tools, and Weapons", 8834),
+            ("Cosmetics", 8825),
+            ("Data Packs", 4992),
+            ("Fantasy", 8828),
+            ("Food", 8836),
+            ("Horror", 8833),
+            ("Magic", 8829),
+            ("Maps", 4986),
+            ("Miscellaneous", 4996),
+            ("Mobs", 4991),
+            ("Multiplayer", 8835),
+            ("Performance", 8837),
+            ("Players", 4990),
+            ("PvP", 4993),
+            ("Realistic", 4994),
+            ("Roleplay", 8827),
+            ("Simplistic", 4995),
+            ("Skins", 4989),
+            ("Survival", 8831),
+            ("Technology", 8826),
+            ("Texture Packs", 4987),
+            ("Themed", 4997),
+            ("Utility", 8832),
+            ("Vanilla+", 8830),
+        ],
+        CurseforgeBedrockClassId::TexturePacks => &[
+            ("3D Packs", 11330),
+            ("Enhanced Visuals", 11332),
+            ("GUI", 10747),
+            ("Miscellaneous", 6930),
+            ("Performance", 11333),
+            ("PvP", 6931),
+            ("Realistic", 6932),
+            ("Shaders", 6939),
+            ("Simplistic", 6933),
+            ("Themed", 6934),
+            ("Utility", 11331),
+            ("x16", 6935),
+            ("x32", 6936),
+            ("x64", 6937),
+            ("x128", 6938),
+        ],
+        CurseforgeBedrockClassId::Skins => &[("Mobs", 6926), ("Players", 6927), ("Skin Packs", 6928)],
+        CurseforgeBedrockClassId::Maps => &[
+            ("Adventure", 6914),
+            ("Creation", 6915),
+            ("CTM", 6916),
+            ("Custom Terrain", 6917),
+            ("Minigame", 6918),
+            ("Parkour", 6919),
+            ("Puzzle", 6920),
+            ("PvP", 6921),
+            ("Redstone", 6922),
+            ("Rollercoaster", 6923),
+            ("Survival", 6924),
+        ],
+        CurseforgeBedrockClassId::Scripts => &[("Scripts", 6941), ("Utility", 8824)],
+    }
+}
+
 impl Render for BedrockBrowsePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = token_color("text-muted", cx).unwrap_or(cx.theme().muted_foreground);
@@ -221,12 +321,8 @@ impl Render for BedrockBrowsePage {
             .selected(CurseforgeBedrockClassId::iter().position(|class| class == self.class).unwrap_or(0))
             .on_select({
                 let page = page.clone();
-                move |index, _, cx| page.update(cx, |page, cx| {
-                    let class = CurseforgeBedrockClassId::iter().nth(index).unwrap_or_default();
-                    if page.class != class {
-                        page.class = class;
-                        page.reload(cx);
-                    }
+                move |index, window, cx| page.update(cx, |page, cx| {
+                    page.set_class(CurseforgeBedrockClassId::iter().nth(index).unwrap_or_default(), window, cx);
                 })
             });
         let sorts = SORTS.into_iter().fold(PxSegmented::new("bedrock-sort"), |this, sort| this.item(t::curseforge::sort::get(sort.as_str()).unwrap_or_default(), None))
@@ -250,7 +346,9 @@ impl Render for BedrockBrowsePage {
         };
 
         v_flex().flex_1().min_h_0().w_full().p(token_px("space-4", 16.0, cx)).gap(token_px("space-3", 12.0, cx))
-            .child(Input::new(&self.search).prefix(Icon::new(PandoraIcon::Search)).pixel_field(cx))
+            .child(h_flex().w_full().gap_2()
+                .child(Input::new(&self.search).prefix(Icon::new(PandoraIcon::Search)).flex_1().pixel_field(cx))
+                .child(Select::new(&self.categories).search_placeholder(t::common::search()).w(px(220.0)).flex_none().pixel_field(cx)))
             .child(h_flex().w_full().flex_wrap().justify_between().gap_2().child(classes).child(sorts))
             .child(results)
     }
