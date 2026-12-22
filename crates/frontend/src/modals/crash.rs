@@ -89,6 +89,19 @@ impl CrashedInstance {
         self.turn_off(id, self.find(&crash_mod.id), self.name_of(crash_mod))
     }
 
+    /// A button that turns on a mod that the instance has.
+    fn turn_on_mod(&self, id: impl Into<ElementId>, crash_mod: &CrashMod) -> Option<PxButton> {
+        let summary = self.find(&crash_mod.id).filter(|summary| summary.can_toggle)?;
+        let name = self.name_of(crash_mod);
+        if summary.enabled {
+            return Some(PxButton::new(id).label(t::crash::turned_on(&name)).disabled(true));
+        }
+        let (instance, content_id, backend_handle) = (self.id, summary.id, self.data.backend_handle.clone());
+        Some(PxButton::new(id).label(t::crash::turn_on(&name)).on_click(move |_, _, _| {
+            backend_handle.send(MessageToBackend::SetContentEnabled { id: instance, content_ids: vec![content_id], enabled: true });
+        }))
+    }
+
     fn get_mod(&self, id: impl Into<ElementId>, crash_mod: &CrashMod, cx: &App) -> Option<PxButton> {
         if special_name(&crash_mod.id).is_some() {
             return None;
@@ -117,6 +130,10 @@ impl CrashedInstance {
                 }));
                 (t::crash::java_too_old(*needs, *has).into(), button.into_iter().collect())
             },
+            CrashCause::MissingMod { by, needs } if let Some(turn_on) = self.turn_on_mod(first, needs) => (
+                t::crash::mod_was_off(&self.name_of(by), &self.name_of(needs)).into(),
+                [turn_on].into_iter().chain(self.turn_off_mod(second, by)).collect(),
+            ),
             CrashCause::MissingMod { by, needs } => (
                 t::crash::missing_mod(&self.name_of(by), &self.name_of(needs)).into(),
                 self.get_mod(first, needs, cx).into_iter().chain(self.turn_off_mod(second, by)).collect(),

@@ -5280,6 +5280,8 @@ en = "The game ran out of memory."
 en = "It needs Java ${needs: u32}, but it ran with Java ${has: u32}."
 [crash.missing_mod]
 en = "${by: &str} needs ${needs: &str}, which isn't installed."
+[crash.mod_was_off]
+en = "${by: &str} needs ${needs: &str}, which was turned off."
 [crash.wrong_version]
 en = "${by: &str} needs ${range: &str} of ${needs: &str}. This instance has ${has: &str}."
 [crash.incompatible]
@@ -5304,6 +5306,10 @@ en = "Get ${name: &str}"
 en = "Turn off ${name: &str}"
 [crash.turned_off]
 en = "${name: &str} is off"
+[crash.turn_on]
+en = "Turn on ${name: &str}"
+[crash.turned_on]
+en = "${name: &str} is on"
 [crash.open_report]
 en = "Open crash report"
 [crash.open_log]
@@ -5359,7 +5365,7 @@ en = "You installed updates on ${date: &str}. If the game worked before that, un
 [local_file.title]
 en = "Replace the old version?"
 [local_file.intro]
-en = "This looks like a new version of something you have. Turn the switch off to keep both."
+en = "This looks like another version of something you have. Turn the switch off to keep both."
 [local_file.replaces]
 en = "Replaces ${name: &str} ${version: &str} (${file: &str})"
 [local_file.next_to]
@@ -5449,9 +5455,9 @@ en = "Not in this instance"
 [world.unexplored]
 en = "Unexplored chunks"
 [world.nothing_unexplored]
-en = "None. Players spent time in every chunk."
+en = "None to remove."
 [world.unexplored_hint]
-en = "In ${count: usize} of ${chunks: usize} chunks, players spent less than a minute. Removing them frees ${size: &str}. Minecraft makes them again when you go there."
+en = "In ${count: usize} of ${chunks: usize} chunks, players spent less than a minute. Removing them frees ${size: &str}. Minecraft makes them again when you go there. Chunks close to where you played stay, and ones with filled chests, signs, pets or lit portals."
 [world.trim]
 en = "Back up and remove"
 [world.trimming]
