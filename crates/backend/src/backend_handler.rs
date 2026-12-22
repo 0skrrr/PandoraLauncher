@@ -2002,6 +2002,12 @@ impl BackendState {
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
             MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
             MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
+            MessageToBackend::DeleteScreenshot { id, filename, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::screenshots::delete(backend, id, filename).await.map_err(|err| err.to_string()));
+                });
+            },
             MessageToBackend::LoadWorldExtras { id, world, channel } => _ = channel.send(crate::worlds::extras(self, id, &world)),
             MessageToBackend::ScanWorld { id, world, channel } => {
                 let backend = self.clone();

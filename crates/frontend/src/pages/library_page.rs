@@ -1,5 +1,5 @@
-//! Library: the place for everything that isn't one instance. It links to Import, Syncing and
-//! Skins, which keep their own pages.
+//! Library: the place for everything that isn't one instance. It links to Screenshots, Import,
+//! Syncing and Skins, which keep their own pages.
 
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -34,6 +34,7 @@ impl Page for LibraryPage {
 impl Render for LibraryPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut entries: Vec<(PandoraIcon, &'static str, &'static str, PageType)> = vec![
+            (PandoraIcon::Image, t::screenshots::title(), t::screenshots::description(), PageType::Screenshots),
             (PandoraIcon::Download, t::import::label(), t::shell::import_desc(), PageType::Import),
             (PandoraIcon::RefreshCcw, t::instance::sync::label(), t::shell::sync_desc(), PageType::Syncing),
         ];

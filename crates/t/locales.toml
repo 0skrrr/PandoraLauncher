@@ -5202,7 +5202,7 @@ en = "Pinned"
 [shell.settings]
 en = "Settings"
 [shell.library_desc]
-en = "Everything that isn't one instance: bring instances in, keep them synced, change your skin."
+en = "Everything that isn't one instance: look at screenshots, bring instances in, keep them synced, change your skin."
 [shell.import_desc]
 en = "Bring in instances from another launcher or a Minecraft folder."
 [shell.sync_desc]
@@ -5449,3 +5449,25 @@ en = "Find on Modrinth"
 en = "Changing"
 [world.off_in_game]
 en = "Off in the game"
+[screenshots.title]
+en = "Screenshots"
+[screenshots.description]
+en = "Look through the screenshots of all your instances."
+[screenshots.all_instances]
+en = "All instances"
+[screenshots.shared]
+en = "Shared folder"
+[screenshots.count]
+en = "${count: usize} screenshots"
+[screenshots.looking]
+en = "Looking for screenshots"
+[screenshots.none]
+en = "No screenshots yet. Press F2 in Minecraft to take one."
+[screenshots.unreadable]
+en = "Can't show this one"
+[screenshots.copy]
+en = "Copy"
+[screenshots.copied]
+en = "Screenshot copied"
+[screenshots.reveal]
+en = "Show in folder"

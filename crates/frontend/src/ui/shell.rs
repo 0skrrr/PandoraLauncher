@@ -30,7 +30,7 @@ fn place_of(page: &PageType) -> Option<PageType> {
         PageType::Modrinth { .. } | PageType::Curseforge { .. } | PageType::ModrinthProject { .. } => {
             PageType::Modrinth { installing_for: None }
         },
-        PageType::Library | PageType::Import | PageType::Syncing | PageType::Skins => PageType::Library,
+        PageType::Library | PageType::Screenshots | PageType::Import | PageType::Syncing | PageType::Skins => PageType::Library,
     })
 }
 

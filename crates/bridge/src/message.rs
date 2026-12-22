@@ -355,6 +355,12 @@ pub enum MessageToBackend {
     /// Answered with `ModGroupsChanged`.
     LoadModGroups { id: InstanceID },
     SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
+    /// Moves a screenshot to Recently deleted.
+    DeleteScreenshot {
+        id: InstanceID,
+        filename: Arc<str>,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
     LoadWorldExtras {
         id: InstanceID,
         world: crate::safe_path::SafePath,
