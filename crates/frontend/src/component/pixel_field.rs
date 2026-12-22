@@ -2,7 +2,7 @@
 //!
 //! The widgets come from gpui-component and stay unchanged: in pixel themes they are drawn
 //! without their own border and background, inside a sunken [`Frame`]. Other themes keep
-//! the widget as it is.
+//! the look of the widget.
 
 use gpui::*;
 use gpui_component::{
@@ -18,17 +18,17 @@ use crate::component::pixel::{Frame, FrameColors, is_pixel, move_layout, token_c
 pub trait PixelField: IntoElement + Styled + Sized + 'static {
     fn plain(self) -> Self;
 
-    /// Draws the widget in a sunken pixel frame in pixel themes, and unchanged otherwise.
-    /// Its width, flex and margins move to the frame, so the layout stays the same.
+    /// Draws the widget in a sunken pixel frame in pixel themes, and with its own look otherwise.
+    /// Its width, flex and margins move to a box around it, so the layout is the same in every theme.
     #[track_caller]
     fn pixel_field(mut self, cx: &App) -> AnyElement {
-        if !is_pixel(cx) {
-            return self.into_any_element();
-        }
         let mut outer = div().flex().items_center().group("px-field");
         move_layout(self.style(), outer.style());
         // The widgets fill their parent's width unless told otherwise.
         outer.style().size.width.get_or_insert(relative(1.).into());
+        if !is_pixel(cx) {
+            return outer.child(self.w_full()).into_any_element();
+        }
         // A caller's border colour, such as red for an invalid name, colours the frame.
         let border = self.style().border_color.take();
         FieldFrame {
