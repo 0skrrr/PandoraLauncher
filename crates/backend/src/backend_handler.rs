@@ -2008,6 +2008,17 @@ impl BackendState {
             MessageToBackend::ImportMinecraftFolder { folder, modal_action } => {
                 tokio::spawn(crate::folder_import::import(self.clone(), folder, modal_action));
             },
+            MessageToBackend::LoadSharedPack { id, channel } => _ = channel.send(crate::shared_pack::load(self, id)),
+            MessageToBackend::FollowSharedPack { source, modal_action } => {
+                tokio::spawn(crate::shared_pack::follow(self.clone(), source, modal_action));
+            },
+            MessageToBackend::UpdateSharedPack { id, modal_action } => {
+                tokio::spawn(crate::shared_pack::update_now(self.clone(), id, modal_action));
+            },
+            MessageToBackend::UnfollowSharedPack { id } => crate::shared_pack::unfollow(self, id),
+            MessageToBackend::ShareInstance { id, to, modal_action } => {
+                tokio::spawn(crate::shared_pack::share(self.clone(), id, to, modal_action));
+            },
             MessageToBackend::SaveInstanceFile { id, path, old, new, keep_old, channel } => {
                 let backend = self.clone();
                 tokio::spawn(async move {
@@ -2123,6 +2134,10 @@ impl BackendState {
         let instance_dir = self.instance_state.read().instances.get(id).map(|instance| instance.root_path.clone());
         if let Some(instance_dir) = instance_dir {
             crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance_dir).await;
+        }
+        tokio::select! {
+            _ = crate::shared_pack::update_before_launch(self, id, &modal_action) => {},
+            _ = modal_action.request_cancel.cancelled() => return,
         }
         // The sync may have changed the instance's settings
         if let Some(instance) = self.instance_state.write().instances.get_mut(id) {

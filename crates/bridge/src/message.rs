@@ -51,6 +51,8 @@ pub struct ExportOptions {
     pub include_logs: bool,
     pub include_cache: bool,
     pub include_synced: bool,
+    /// Leaves out everything in `.minecraft` that isn't in one of these folders.
+    pub only_folders: Option<&'static [&'static str]>,
     pub modrinth: ExportModrinthOptions,
     pub curseforge: ExportCurseforgeOptions,
 }
@@ -363,6 +365,28 @@ pub enum MessageToBackend {
     /// Copies a Minecraft folder into a new instance.
     ImportMinecraftFolder {
         folder: crate::folder_import::FoundFolder,
+        modal_action: ModalAction,
+    },
+    LoadSharedPack {
+        id: InstanceID,
+        channel: tokio::sync::oneshot::Sender<crate::shared_pack::SharedPack>,
+    },
+    /// Makes an instance that gets the pack at `source`, a link or a file, and its new versions.
+    FollowSharedPack {
+        source: Arc<str>,
+        modal_action: ModalAction,
+    },
+    UpdateSharedPack {
+        id: InstanceID,
+        modal_action: ModalAction,
+    },
+    UnfollowSharedPack {
+        id: InstanceID,
+    },
+    /// Saves the instance as a pack that others can follow.
+    ShareInstance {
+        id: InstanceID,
+        to: PathBuf,
         modal_action: ModalAction,
     },
     /// Changes the text of a file, unless it's no longer `old`. The path is relative to `.minecraft`.

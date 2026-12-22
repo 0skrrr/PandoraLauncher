@@ -165,6 +165,7 @@ impl ExportInstanceModalState {
             include_logs: self.include_logs,
             include_cache: self.include_cache,
             include_synced: self.include_synced,
+            only_folders: None,
             modrinth: ExportModrinthOptions {
                 name: name.into(),
                 version: version.into(),

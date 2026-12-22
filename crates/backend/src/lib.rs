@@ -41,6 +41,7 @@ mod quickplay_presets;
 mod recently_deleted;
 mod screenshots;
 mod server_list_pinger;
+mod shared_pack;
 mod shortcut;
 mod skin_manager;
 mod syncing;

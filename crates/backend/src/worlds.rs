@@ -21,7 +21,7 @@ const DATE_LEN: usize = "2026-12-22_01-30-00".len();
 /// Minecraft keeps this file open while the world is.
 const LOCK_FILE: &str = "session.lock";
 
-struct World {
+pub struct World {
     path: PathBuf,
     folder: String,
     backups: PathBuf,
@@ -69,7 +69,7 @@ impl World {
         }
     }
 
-    fn back_up(&self) -> io::Result<()> {
+    pub fn back_up(&self) -> io::Result<()> {
         std::fs::create_dir_all(&self.backups)?;
         let path = self.backups.join(format!("{}_{}.zip", chrono::Local::now().format(DATE_FORMAT), self.folder));
         if path.exists() {
@@ -140,6 +140,12 @@ fn unzip(backup: &Path, to: &Path) -> io::Result<()> {
         io::copy(&mut file, &mut File::create(&path)?)?;
     }
     if to.join("level.dat").is_file() { Ok(()) } else { Err(io::Error::other("The backup has no world in it")) }
+}
+
+pub fn all(instance: &Instance) -> Vec<World> {
+    std::fs::read_dir(&instance.saves_path).into_iter().flatten().flatten()
+        .filter(|entry| entry.path().join("level.dat").is_file())
+        .filter_map(|entry| World::of(instance, &SafePath::new(entry.file_name().to_str()?)?).ok()).collect()
 }
 
 pub fn extras(backend: &BackendState, id: InstanceID, world: &SafePath) -> WorldExtras {

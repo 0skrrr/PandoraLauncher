@@ -1201,6 +1201,19 @@ impl Render for InstanceSettingsSubpage {
                     }
                 }).pixel(PxButtonKind::Secondary)
             )
+            .child(Button::new("share")
+                .label(t::shared_pack::button())
+                .icon(PandoraIcon::Users)
+                .overflow_x_hidden()
+                .on_click({
+                    let instance = self.instance.clone();
+                    let backend_handle = self.backend_handle.clone();
+                    move |_: &ClickEvent, window, cx| {
+                        let instance = instance.read(cx);
+                        crate::modals::shared_pack::open(instance.id, instance.name.clone(), backend_handle.clone(), window, cx);
+                    }
+                }).pixel(PxButtonKind::Secondary)
+            )
             .child(Button::new("delete").label(t::instance::delete()).icon(PandoraIcon::Trash2).overflow_x_hidden().danger().on_click({
                 let instance = self.instance.clone();
                 let backend_handle = self.backend_handle.clone();

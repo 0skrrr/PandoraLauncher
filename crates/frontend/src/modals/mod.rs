@@ -11,6 +11,7 @@ pub mod generic;
 pub mod manual_curseforge_downloads;
 pub mod local_file;
 pub mod import_folder;
+pub mod shared_pack;
 pub mod mod_list;
 pub mod modrinth_install;
 pub mod move_instance_to_group;

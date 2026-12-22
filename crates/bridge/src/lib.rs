@@ -22,3 +22,4 @@ pub mod quit;
 pub mod recently_deleted;
 pub mod safe_path;
 pub mod serial;
+pub mod shared_pack;

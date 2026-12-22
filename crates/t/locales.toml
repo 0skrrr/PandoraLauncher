@@ -5507,3 +5507,47 @@ en = "Pandora can't tell which version this folder is for."
 en = "Mod loader"
 [import_folder.copies]
 en = "Pandora makes a copy, and the folder stays as it is."
+[shared_pack.button]
+en = "Share with friends"
+[shared_pack.title]
+en = "Shared pack"
+[shared_pack.about]
+en = "Save this instance as one file in a folder you share, such as OneDrive, or upload it somewhere. Friends open Import and choose \"Follow a shared pack\". When you change something, save it again, and they get it the next time they press Play."
+[shared_pack.not_shared]
+en = "Shared: mods, resource packs, shaders and mod settings. Not shared: your worlds, servers, controls and screenshots."
+[shared_pack.saved_to]
+en = "Saved to"
+[shared_pack.save]
+en = "Choose where to save it"
+[shared_pack.save_again]
+en = "Save again"
+[shared_pack.elsewhere]
+en = "Save somewhere else"
+[shared_pack.saving]
+en = "Saving the pack"
+[shared_pack.save_error]
+en = "Unable to save the pack"
+[shared_pack.following]
+en = "This instance follows a shared pack, and gets its new version when you press Play. Mods and settings that you added or changed yourself stay."
+[shared_pack.unfollow]
+en = "Stop following"
+[shared_pack.check]
+en = "Check now"
+[shared_pack.checking]
+en = "Checking the shared pack"
+[shared_pack.check_error]
+en = "Unable to update the pack"
+[shared_pack.follow_title]
+en = "Follow a shared pack"
+[shared_pack.follow_about]
+en = "Pandora makes an instance from the pack, and gets the new version when the owner changes something."
+[shared_pack.source]
+en = "Link or file"
+[shared_pack.choose_file]
+en = "Choose a file"
+[shared_pack.trust]
+en = "Mods are programs that run on your computer, so only follow people you trust."
+[shared_pack.follow]
+en = "Follow"
+[shared_pack.follow_error]
+en = "Unable to follow the pack"

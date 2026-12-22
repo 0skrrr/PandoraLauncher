@@ -209,6 +209,10 @@ async fn export_modrinth_pack(
     }
 
     let loader_version = instance.determine_loader_version(backend).await;
+    // Without it, the pack would be for Minecraft without mods.
+    if loader_version.is_none() && instance.configuration.loader != Loader::Vanilla {
+        return Err(format!("Unable to find out which version of {} the pack needs", instance.configuration.loader.pretty_name()).into());
+    }
     let index_json = build_modrinth_index(instance, loader_version, options, &resolved)?;
     let extra_files = vec![("modrinth.index.json".to_string(), index_json)];
 
@@ -425,6 +429,10 @@ fn should_skip(rel: &SafePath, rel_to_dot_minecraft: Option<&SafePath>, options:
     let relative_path::Component::Normal(name) = first_component else {
         return true;
     };
+
+    if options.only_folders.is_some_and(|folders| !folders.contains(&name)) {
+        return true;
+    }
 
     match name {
         "logs" | "crash-reports" => !options.include_logs,
