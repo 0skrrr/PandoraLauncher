@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod bedrock_install;
 pub mod change_version;
 pub mod crash;
 pub mod create_instance;

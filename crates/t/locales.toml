@@ -5596,15 +5596,45 @@ en = "Play Minecraft for Windows, and manage its add-ons."
 [bedrock.windows]
 en = "Your add-ons for Minecraft for Windows. Turn them on in the game, in the settings of a world."
 [bedrock.none]
-en = "You have no add-ons yet. Add .mcpack or .mcaddon files."
+en = "You have no add-ons yet. Find some on CurseForge, or add .mcpack and .mcaddon files that you already have."
 [bedrock.add]
-en = "Add an add-on"
+en = "Add a file"
 [bedrock.added]
 en = "Packs added: ${count: usize}. Turn them on in the game, in the settings of a world."
 [bedrock.deleted]
 en = "${name: &str} moved to Recently deleted"
 [bedrock.open_folder]
 en = "Open folder"
+[bedrock.find]
+en = "Find add-ons"
+[bedrock.find_addons]
+en = "Add-ons"
+[bedrock.find_textures]
+en = "Texture packs"
+[bedrock.find_skins]
+en = "Skins"
+[bedrock.find_maps]
+en = "Maps"
+[bedrock.find_scripts]
+en = "Scripts"
+[bedrock.search]
+en = "Search CurseForge for Bedrock Edition"
+[bedrock.nothing_found]
+en = "Nothing found. Try another word or another kind."
+[bedrock.no_files]
+en = "There are no files to download."
+[bedrock.for_versions]
+en = "For Minecraft ${versions: &str}"
+[bedrock.blocked]
+en = "The author only allows downloads on CurseForge itself. Download it there, then choose Add a file on the Bedrock page."
+[bedrock.open_curseforge]
+en = "Download on CurseForge"
+[bedrock.install_error]
+en = "Unable to install it"
+[bedrock.handed_over]
+en = "${name: &str} is downloaded and opens in Blockintosh. Finish adding it there."
+[bedrock.opened_in_game]
+en = "${name: &str} is downloaded and opens in Minecraft. The game adds it."
 [bedrock.behavior]
 en = "Behavior pack"
 [bedrock.resources]

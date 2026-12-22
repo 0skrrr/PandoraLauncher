@@ -7,7 +7,7 @@ use enum_map::EnumMap;
 use parking_lot::Mutex;
 use reqwest::StatusCode;
 use rustc_hash::{FxHashSet};
-use schema::{content::{ContentInstallReason, ContentSource}, curseforge::{CURSEFORGE_API_KEY, CURSEFORGE_RELATION_TYPE_REQUIRED_DEPENDENCY, CachedCurseforgeFileInfo, CurseforgeGetFilesRequest, CurseforgeGetModFilesRequest, CurseforgeModLoaderType}, loader::Loader, modrinth::{ModrinthDependencyType, ModrinthLoader, ModrinthProjectVersionsRequest}};
+use schema::{content::{ContentInstallReason, ContentSource}, curseforge::{CURSEFORGE_API_KEY, CURSEFORGE_RELATION_TYPE_REQUIRED_DEPENDENCY, CachedCurseforgeFileInfo, CurseforgeFile, CurseforgeGetFilesRequest, CurseforgeGetModFilesRequest, CurseforgeModLoaderType}, loader::Loader, modrinth::{ModrinthDependencyType, ModrinthLoader, ModrinthProjectVersionsRequest}};
 use serde::Serialize;
 use sha1::{Digest, Sha1};
 use strum::IntoEnumIterator;
@@ -816,6 +816,27 @@ impl BackendState {
                 log::error!("Failed to rename shaderpack settings file from {:?} to {:?}: {err}", old_txt, new_txt);
             }
         }
+    }
+
+    /// Downloads one file from CurseForge. The name in the library is only its hash.
+    pub(crate) async fn download_curseforge_file(&self, modal_action: &ModalAction, file: &CurseforgeFile) -> Result<Arc<Path>, ContentInstallError> {
+        let Some(url) = file.download_url.clone() else {
+            return Err(ContentInstallError::NoThirdPartyDownloads);
+        };
+        let Some(sha1) = file.hashes.iter().find(|hash| hash.algo == 1).map(|hash| &hash.value) else {
+            return Err(ContentInstallError::MissingHash);
+        };
+        let mut hash = [0u8; 20];
+        if hex::decode_to_slice(&**sha1, &mut hash).is_err() {
+            return Err(ContentInstallError::InvalidHash(sha1.clone()));
+        }
+        let Some(name) = SafePath::new(&file.file_name) else {
+            return Err(ContentInstallError::InvalidFilename(file.file_name.clone()));
+        };
+        let source = ContentSource::CurseforgeProject { project_id: file.mod_id };
+        let meta = ModrinthDownloadMeta { reason: ContentInstallReason::Standalone, game_version: Ustr::default(), loader: Loader::Vanilla };
+        let (path, _) = self.download_file_into_library_inner(modal_action, (&name).into(), url, hash, file.file_length as usize, Some(source), meta).await?;
+        Ok(path)
     }
 
     async fn download_file_into_library(

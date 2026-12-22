@@ -411,6 +411,12 @@ pub enum MessageToBackend {
         files: Vec<PathBuf>,
         channel: tokio::sync::oneshot::Sender<Result<usize, String>>,
     },
+    /// Downloads an add-on or world with what it needs, and adds the packs in it.
+    InstallBedrockFile {
+        file: Box<schema::curseforge::CurseforgeFile>,
+        modal_action: ModalAction,
+        channel: tokio::sync::oneshot::Sender<Result<crate::bedrock::BedrockInstalled, String>>,
+    },
     /// Moves a pack to Recently deleted.
     DeleteBedrockPack {
         path: Arc<str>,

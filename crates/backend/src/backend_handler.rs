@@ -2055,6 +2055,14 @@ impl BackendState {
                 let directories = self.directories.clone();
                 tokio::task::spawn_blocking(move || channel.send(crate::bedrock::add(&files, &directories).map_err(|err| err.to_string())));
             },
+            MessageToBackend::InstallBedrockFile { file, modal_action, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let installed = crate::bedrock_download::install(&backend, *file, &modal_action).await;
+                    modal_action.set_finished();
+                    _ = channel.send(installed);
+                });
+            },
             MessageToBackend::DeleteBedrockPack { path, channel } => {
                 let directories = self.directories.clone();
                 tokio::task::spawn_blocking(move || channel.send(crate::bedrock::delete(&path, &directories).map_err(|err| err.to_string())));

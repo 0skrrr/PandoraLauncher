@@ -13,6 +13,7 @@ use crate::{
     modals::world::format_size,
     pages::page::Page,
     png_render_cache,
+    ui::PageType,
 };
 
 /// Starts Minecraft for Windows.
@@ -91,6 +92,11 @@ impl BedrockPage {
                 page.load(cx);
             });
         }).detach();
+    }
+
+    fn find_button(&self) -> PxButton {
+        PxButton::new("find-packs").icon(PandoraIcon::Search).label(t::bedrock::find())
+            .on_click(|_, window, cx| crate::root::switch_page(PageType::BedrockBrowse, &[PageType::Library, PageType::Bedrock], window, cx))
     }
 
     fn add_button(&self, cx: &mut Context<Self>) -> PxButton {
@@ -173,6 +179,7 @@ impl Render for BedrockPage {
                 let app = app.clone();
                 content.child(about(t::bedrock::blockintosh())).child(h_flex().gap_2()
                     .child(play(Box::new(move |window, cx| show_error(open::that_detached(&app), window, cx))))
+                    .child(self.find_button())
                     .child(self.add_button(cx)))
             },
             BedrockGame::Windows { folder } => {
@@ -182,7 +189,8 @@ impl Render for BedrockPage {
                 content.child(about(t::bedrock::windows()))
                     .child(h_flex().gap_2()
                         .child(play(Box::new(|window, cx| show_error(open::that_detached(PLAY), window, cx))))
-                        .child(self.add_button(cx))
+                        .child(self.find_button())
+                    .child(self.add_button(cx))
                         .child(PxButton::new("bedrock-folder").ghost().icon(PandoraIcon::FolderOpen).label(t::bedrock::open_folder())
                             .on_click(move |_, window, cx| crate::open_folder(Path::new(&folder), window, cx))))
                     .child(if packs.is_empty() { about(t::bedrock::none()).into_any_element() } else { Frame::new(colors).large().render("bedrock-packs", rows, cx).into_any_element() })
