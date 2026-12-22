@@ -53,6 +53,7 @@ tar.workspace = true
 runas.workspace = true
 rusqlite.workspace = true
 walkdir.workspace = true
+icu_normalizer.workspace = true
 zip.workspace = true
 url.workspace = true
 crc32fast.workspace = true

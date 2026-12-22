@@ -31,22 +31,9 @@ pub fn apply_to_instance(sync_targets: &SyncTargets, sizing_preset: u8, director
                 dir_iterator.skip_current_dir();
                 continue;
             }
-
-            #[cfg(windows)]
-            {
-                let Ok(target) = junction::get_target(entry.path()) else {
-                    continue;
-                };
-
-                if target.starts_with(&directories.synced_dir) {
-                    dir_iterator.skip_current_dir();
-                    _ = junction::delete(entry.path());
-                    continue;
-                }
-            }
         }
 
-        #[cfg(unix)]
+        // Junctions count as symlinks too, not as directories.
         if entry.file_type().is_symlink() {
             let Ok(relative) = entry.path().relative_to(&dot_minecraft) else {
                 continue;
@@ -54,12 +41,14 @@ pub fn apply_to_instance(sync_targets: &SyncTargets, sizing_preset: u8, director
             if sync_targets.folders.contains(relative.as_str()) {
                 continue;
             }
-            let Ok(target) = std::fs::read_link(entry.path()) else {
-                continue;
-            };
 
-            if target.starts_with(&directories.synced_dir) {
+            #[cfg(unix)]
+            if std::fs::read_link(entry.path()).is_ok_and(|target| target.starts_with(&directories.synced_dir)) {
                 _ = std::fs::remove_file(entry.path());
+            }
+            #[cfg(windows)]
+            if junction::get_target(entry.path()).is_ok_and(|target| target.starts_with(&directories.synced_dir)) {
+                _ = junction::delete(entry.path());
             }
         }
     }
@@ -109,6 +98,13 @@ pub fn apply_to_instance(sync_targets: &SyncTargets, sizing_preset: u8, director
     }
 }
 
+/// When what's in a file last changed. When it was created says nothing: a copy that instance sync
+/// or a duplicated instance just made can have an old server list in it, and mustn't replace the
+/// newer ones of the other instances.
+fn changed_at(metadata: &std::fs::Metadata) -> SystemTime {
+    metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
 fn find_latest(filename: &SafePath, instances: &mut BackendStateInstances) -> Option<PathBuf> {
     let mut latest_time = SystemTime::UNIX_EPOCH;
     let mut latest_path = None;
@@ -121,15 +117,7 @@ fn find_latest(filename: &SafePath, instances: &mut BackendStateInstances) -> Op
         let path = filename.to_path(&instance.dot_minecraft_path);
 
         if let Ok(metadata) = std::fs::metadata(&path) {
-            let mut time = SystemTime::UNIX_EPOCH;
-
-            if let Ok(created) = metadata.created() {
-                time = time.max(created);
-            }
-            if let Ok(modified) = metadata.modified() {
-                time = time.max(modified);
-            }
-
+            let time = changed_at(&metadata);
             if latest_path.is_none() || time > latest_time {
                 latest_time = time;
                 latest_path = Some(path);
@@ -153,17 +141,7 @@ fn create_combined_options_txt(fallback: &Path, current: &Path, instances: &mut 
         let mut path = instance.dot_minecraft_path.to_path_buf();
         path.push("options.txt");
 
-        let mut time = SystemTime::UNIX_EPOCH;
-
-        if let Ok(metadata) = std::fs::metadata(&path) {
-            if let Ok(created) = metadata.created() {
-                time = time.max(created);
-            }
-            if let Ok(modified) = metadata.modified() {
-                time = time.max(modified);
-            }
-        }
-
+        let time = std::fs::metadata(&path).map_or(SystemTime::UNIX_EPOCH, |metadata| changed_at(&metadata));
         paths.push((time, path));
     }
 
@@ -531,5 +509,45 @@ mod linking {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_new_copy_of_an_old_file_is_old() {
+        let file = std::env::temp_dir().join(format!("pandora-changed-at-{}", std::process::id()));
+        std::fs::write(&file, "servers").unwrap();
+        let last_year = SystemTime::now() - Duration::from_secs(365 * 24 * 60 * 60);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(last_year).unwrap();
+        assert_eq!(changed_at(&std::fs::metadata(&file).unwrap()), last_year);
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn turning_a_sync_off_removes_the_link_and_keeps_the_files() {
+        let root = std::env::temp_dir().join(format!("pandora-sync-off-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&root);
+        let directories = LauncherDirectories::new(root.clone().into());
+        let dot_minecraft = directories.instances_dir.join("One/.minecraft");
+        let mut instances = BackendStateInstances { instances: Default::default(), instances_generation: 0 };
+        let mut apply = |folders: &[&str]| {
+            let targets = SyncTargets { files: Default::default(), folders: folders.iter().map(|folder| Arc::from(*folder)).collect() };
+            apply_to_instance(&targets, 0, &directories, dot_minecraft.clone().into(), &mut instances);
+        };
+        apply(&["saves", "config"]);
+        std::fs::create_dir_all(dot_minecraft.join("saves/World")).unwrap();
+        std::fs::write(dot_minecraft.join("saves/World/level.dat"), "world").unwrap();
+
+        apply(&["config"]);
+        assert!(!dot_minecraft.join("saves").exists());
+        assert!(dot_minecraft.join("config").is_symlink());
+        assert_eq!(std::fs::read_to_string(directories.synced_dir.join("saves/World/level.dat")).unwrap(), "world");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

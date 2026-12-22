@@ -24,7 +24,7 @@ use ustr::Ustr;
 use uuid::Uuid;
 
 use crate::{
-    account::{BackendAccountInfo, MinecraftLoginInfo}, curseforge_manual_download::ManualCurseforgeDownloadSession, directories::LauncherDirectories, id_slab::IdSlab, instance::{Instance, InstanceContentDirectories}, launch::Launcher, metadata::{items::{CurseforgeGetFilesMetadataItem, CurseforgeProjectItem, MinecraftVersionManifestMetadataItem}, manager::MetadataManager}, mod_metadata::ModMetadataManager, persistent::Persistent, server_list_pinger::ServerListPinger, skin_manager::SkinManager
+    account::{BackendAccountInfo, MinecraftLoginInfo}, cloud_sync::{PendingSync, SYNC_LOCK}, curseforge_manual_download::ManualCurseforgeDownloadSession, directories::LauncherDirectories, id_slab::IdSlab, instance::{Instance, InstanceContentDirectories}, launch::Launcher, metadata::{items::{CurseforgeGetFilesMetadataItem, CurseforgeProjectItem, MinecraftVersionManifestMetadataItem}, manager::MetadataManager}, mod_metadata::ModMetadataManager, persistent::Persistent, server_list_pinger::ServerListPinger, skin_manager::SkinManager
 };
 
 #[derive(Clone)]
@@ -497,6 +497,10 @@ impl BackendState {
                     self.handle_message(message).await;
                 }
                 self.handle_tick();
+                // One may have started after the last tick.
+                while PendingSync::any() {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
                 break;
             }
         }
@@ -585,7 +589,12 @@ impl BackendState {
 
             self.restore_mods_folder_if_stopped(instance);
             if killed && instance.processes.is_empty() && instance.closing_processes.is_empty() {
-                tokio::task::spawn(crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance.root_path.clone()));
+                let sync = crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance.root_path.clone());
+                let pending = PendingSync::new();
+                tokio::task::spawn(async move {
+                    sync.await;
+                    drop(pending);
+                });
                 let (directories, name) = (self.directories.clone(), instance.name);
                 let (client, log) = (self.http_client_provider.client(), instance.dot_minecraft_path.join("logs/latest.log"));
                 tokio::task::spawn(async move {
@@ -598,12 +607,17 @@ impl BackendState {
             any_process_alive |= !instance.processes.is_empty() || !instance.closing_processes.is_empty();
         }
 
-        self.quit_coordinator.set_can_quit(!any_process_alive);
-
         // The last game closed: copy what it changed to the cloud folder.
         if closed_any && !any_process_alive {
-            tokio::task::spawn(crate::cloud_sync::SyncContext::new(self).sync_now("game closed"));
+            let sync = crate::cloud_sync::SyncContext::new(self).sync_now("game closed");
+            let pending = PendingSync::new();
+            tokio::task::spawn(async move {
+                sync.await;
+                drop(pending);
+            });
         }
+
+        self.quit_coordinator.set_can_quit(!any_process_alive && !PendingSync::any());
     }
 
     pub async fn update_http_clients(&self) {
@@ -819,7 +833,7 @@ impl BackendState {
 
     pub async fn prelaunch(self: &Arc<Self>, id: InstanceID, modal_action: &ModalAction) {
         // Another copy that is running uses the files already.
-        let is_running = self.instance_state.read().instances.get(id).is_some_and(|instance| !instance.processes.is_empty());
+        let is_running = self.instance_state.read().instances.get(id).is_some_and(Instance::is_running);
         if !is_running {
             self.apply_syncing_to_instance(id);
         }
@@ -886,7 +900,7 @@ impl BackendState {
 
     pub async fn prelaunch_setup_mods(self: &Arc<Self>, id: InstanceID, modal_action: &ModalAction) {
         let (loader, minecraft_version, root_dir, directories) = if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
-            if !instance.processes.is_empty() {
+            if instance.is_running() {
                 return;
             }
 
@@ -1440,6 +1454,8 @@ impl BackendState {
     }
 
     pub async fn rename_instance(self: &Arc<Self>, id: InstanceID, name: &str) {
+        // A sync would make the old folder again.
+        let _guard = SYNC_LOCK.lock().await;
         if !crate::fs::is_single_component_path_str(&name) {
             self.send.send_warning(format!("Unable to rename instance, name must not be a path: {}", name));
             return;
@@ -1454,6 +1470,10 @@ impl BackendState {
         }
 
         if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+            if crate::mod_search::is_in_use(instance) {
+                self.send.send_warning("Close the game before you rename the instance");
+                return;
+            }
             if cfg!(windows) {
                 self.file_watching.write().unwatch_subdirectories_of_instance(id);
                 instance.mark_all_dirty(self, false);
@@ -1481,9 +1501,14 @@ impl BackendState {
             return;
         }
 
+        let Ok(_guard) = SYNC_LOCK.try_lock() else {
+            self.send.send_warning("Cannot relocate folder while files are syncing. Try again in a moment");
+            return;
+        };
+
         let instance_state = self.instance_state.write();
         if instance_state.instances.iter().any(|instance| {
-            instance.root_path.starts_with(from) && !instance.processes.is_empty()
+            instance.root_path.starts_with(from) && instance.uses_files()
         }) {
             self.send.send_warning("Cannot relocate folder while instance is running");
             return;

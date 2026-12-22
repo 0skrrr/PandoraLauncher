@@ -706,6 +706,7 @@ dependencies = [
  "futures",
  "hex",
  "hickory-resolver",
+ "icu_normalizer",
  "image",
  "indexmap 2.14.0",
  "junction",

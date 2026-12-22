@@ -93,14 +93,7 @@ impl BackendState {
                 self.create_instance(&name, &version, loader, icon);
             },
             MessageToBackend::DeleteInstance { id } => {
-                if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
-                    let result = crate::recently_deleted::move_in(&self.directories, &instance.root_path);
-                    if let Err(err) = result {
-                        self.send.send_error(format!("Unable to delete instance folder: {}", err));
-                    } else {
-                        crate::instance_sync::InstanceSyncContext::new(self).deleted_or_renamed(&instance.root_path);
-                    }
-                }
+                tokio::task::spawn(crate::recently_deleted::delete_instance(self.clone(), id));
             },
             MessageToBackend::DuplicateInstance { id, name, modal_action } => {
                 let backend = self.clone();
@@ -115,7 +108,8 @@ impl BackendState {
                 });
             },
             MessageToBackend::RenameInstance { id, name } => {
-                self.rename_instance(id, &name).await;
+                let backend = self.clone();
+                tokio::task::spawn(async move { backend.rename_instance(id, &name).await });
             },
             MessageToBackend::SetInstanceMinecraftVersion { id, version } => {
                 if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
@@ -2162,6 +2156,7 @@ impl BackendState {
             modal_action.set_finished();
             drop(keepalive);
             if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+                instance.synced_for_launch = false;
                 if let Some(launch_keepalive) = &instance.launch_keepalive && !launch_keepalive.is_alive() {
                     instance.launch_keepalive = None;
                 }
@@ -2186,6 +2181,13 @@ impl BackendState {
         let instance_dir = self.instance_state.read().instances.get(id).map(|instance| instance.root_path.clone());
         if let Some(instance_dir) = instance_dir {
             crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance_dir).await;
+        }
+        {
+            // From here on, a sync because another game closed leaves the files alone.
+            let _guard = crate::cloud_sync::SYNC_LOCK.lock().await;
+            if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+                instance.synced_for_launch = true;
+            }
         }
         tokio::select! {
             _ = crate::shared_pack::update_before_launch(self, id, &modal_action) => {},
