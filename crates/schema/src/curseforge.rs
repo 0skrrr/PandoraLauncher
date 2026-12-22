@@ -186,6 +186,8 @@ pub struct CurseforgeProjectLinks {
 #[serde(rename_all = "camelCase")]
 pub struct CurseforgeProject {
     pub name: Arc<str>,
+    #[serde(default)]
+    pub class_id: Option<u32>,
     pub links: CurseforgeProjectLinks,
 }
 

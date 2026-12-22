@@ -355,6 +355,12 @@ pub enum MessageToBackend {
     /// Answered with `ModGroupsChanged`.
     LoadModGroups { id: InstanceID },
     SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
+    /// Looks up what is in a pasted list. The answer is an error message if that fails.
+    FindListedContent {
+        id: InstanceID,
+        text: String,
+        channel: tokio::sync::oneshot::Sender<Result<crate::mod_list::FoundList, String>>,
+    },
     RemoveUnusedMods { id: InstanceID, files: Vec<Arc<str>> },
     /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
     FindOldVersions { content: ContentInstall },

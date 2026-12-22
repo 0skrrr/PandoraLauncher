@@ -17,7 +17,7 @@ use schema::{
     modrinth::{
         MODRINTH_PROJECT_URL, MODRINTH_SEARCH_URL, ModrinthChangelogRequest, ModrinthChangelogResult,
         ModrinthLoader, ModrinthProjectRequest, ModrinthProjectResult, ModrinthProjectVersion,
-        ModrinthProjectVersionsRequest, ModrinthProjectVersionsResult, ModrinthProjectsRequest,
+        ModrinthCollection, ModrinthProjectVersionsRequest, ModrinthProjectVersionsResult, ModrinthProjectsRequest,
         ModrinthProjectsResponse, ModrinthSearchRequest, ModrinthSearchResult,
         ModrinthVersionFileUpdateResult, ModrinthVersionType, ModrinthVersionsFromHashesRequest,
         ModrinthVersionsFromHashesResponse
@@ -567,6 +567,34 @@ impl<'a> MetadataItem for ModrinthProjectsMetadataItem<'a> {
 
     fn deserialize(bytes: &[u8]) -> Result<Self::T, MetaLoadError> {
         Ok(ModrinthProjectsResponse(serde_json::from_slice::<Arc<[ModrinthProjectResult]>>(bytes)?))
+    }
+}
+
+#[derive(Debug)]
+pub struct ModrinthCollectionMetadataItem(pub Arc<str>);
+
+impl MetadataItem for ModrinthCollectionMetadataItem {
+    type T = ModrinthCollection;
+
+    fn request(&self, client: &reqwest::Client) -> RequestBuilder {
+        // Collections are only in v3.
+        client.get(format!("https://api.modrinth.com/v3/collection/{}", self.0))
+    }
+
+    fn host(&self) -> &str {
+        "api.modrinth.com"
+    }
+
+    fn expires(&self) -> bool {
+        true
+    }
+
+    fn state(&self, states: &mut MetadataManagerStates) -> MetaStateWrapper<Self::T> {
+        states.modrinth_collections.entry(self.0.clone()).or_default().clone()
+    }
+
+    fn deserialize(bytes: &[u8]) -> Result<Self::T, MetaLoadError> {
+        Ok(serde_json::from_slice(bytes)?)
     }
 }
 

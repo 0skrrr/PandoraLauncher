@@ -5367,3 +5367,31 @@ en = "${on: usize} of ${total: usize} on"
 en = "Name, such as Performance"
 [mod_groups.save]
 en = "Save"
+[mod_list.copy]
+en = "Copy as text"
+[mod_list.copied]
+en = "Copied the list. Paste it anywhere, or add it to another instance with Add from a list."
+[mod_list.menu]
+en = "Add from a list"
+[mod_list.title]
+en = "Add from a list"
+[mod_list.intro]
+en = "Paste links to Modrinth or CurseForge, one per line, or a link to a Modrinth collection."
+[mod_list.placeholder]
+en = "https://modrinth.com/mod/sodium"
+[mod_list.look_up]
+en = "Look up"
+[mod_list.looking]
+en = "Looking up the list"
+[mod_list.nothing_found]
+en = "Nothing in this list was found on Modrinth or CurseForge."
+[mod_list.installed]
+en = "Already added"
+[mod_list.no_version]
+en = "Not for this version"
+[mod_list.unknown]
+en = "Not found (${count: usize}):"
+[mod_list.back]
+en = "Back"
+[mod_list.add]
+en = "Add ${count: usize}"

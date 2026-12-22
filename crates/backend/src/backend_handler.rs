@@ -2002,6 +2002,12 @@ impl BackendState {
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
             MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
             MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
+            MessageToBackend::FindListedContent { id, text, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::mod_list::find(backend, id, &text).await.map_err(|err| err.to_string()));
+                });
+            },
             MessageToBackend::RemoveUnusedMods { id, files } => crate::dependencies::remove_unused(self, id, &files),
             MessageToBackend::FindOldVersions { content } => {
                 tokio::spawn(crate::local_file::find_old_versions(self.clone(), content));
