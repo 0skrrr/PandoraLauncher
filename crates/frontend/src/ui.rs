@@ -427,7 +427,8 @@ impl LauncherUI {
         match Self::create_page(&self.data, page, window, cx) {
             Ok(page) => {
                 let previous_page = std::mem::replace(&mut self.page, page);
-                if page_path.contains(&previous_page_type) {
+                // The add-ons can change while looking for more, so that page is made again.
+                if page_path.contains(&previous_page_type) && previous_page_type != PageType::Bedrock {
                     self.previous_pages.insert(previous_page_type, previous_page);
                 }
                 self.previous_pages.retain(|k, _| page_path.contains(k));
