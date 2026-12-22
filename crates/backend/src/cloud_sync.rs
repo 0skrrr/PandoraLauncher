@@ -134,13 +134,17 @@ pub struct SyncState {
     versions: BTreeMap<String, String>,
     /// Worlds and databases that are still arriving: how they looked, and since when.
     #[serde(default)]
-    pub waiting: BTreeMap<String, (u64, u64)>,
+    waiting: BTreeMap<String, (u64, u64)>,
 }
 
 impl SyncState {
     pub fn new(files: BTreeMap<String, FileStamp>) -> Self {
         Self { files, ..Default::default() }
     }
+}
+
+fn same_files(a: &BTreeMap<String, FileStamp>, b: &BTreeMap<String, FileStamp>) -> bool {
+    a.len() == b.len() && a.iter().all(|(path, stamp)| b.get(path).is_some_and(|other| other.same_as(stamp)))
 }
 
 /// What a world or database in the cloud consists of. A cloud drive brings its files one by one,
@@ -166,8 +170,7 @@ impl UnitList {
     }
 
     fn matches(&self, files: &BTreeMap<String, FileStamp>) -> bool {
-        self.is_readable() && files.len() == self.files.len()
-            && files.iter().all(|(path, stamp)| self.files.get(path).is_some_and(|listed| listed.same_as(stamp)))
+        self.is_readable() && same_files(files, &self.files)
     }
 
     /// Whether `files`, by lowercase path, have copies that a cloud drive made because two computers
@@ -522,27 +525,29 @@ impl TwoWaySync<'_> {
     /// computers synced at the same time.
     fn check_lists(&mut self, databases: &BTreeSet<String>) {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| now.as_secs());
-        // By lowercase name: how it's spelled, the files in the cloud, and whether it's here.
-        let mut units: BTreeMap<String, (BTreeSet<String>, BTreeMap<String, FileStamp>, bool)> = BTreeMap::new();
-        let paths = self.here.scan.files.keys().map(|path| (path, None, true))
-            .chain(self.there.scan.files.iter().map(|(path, stamp)| (path, Some(*stamp), false)))
-            .chain(self.before.keys().map(|path| (path, None, false)));
-        for (path, there, here) in paths {
-            if let Some(unit) = unit_of(path, databases).filter(|_| !self.is_left_alone(path) && !self.is_blocked(path)) {
-                let (spelled, files, is_here) = units.entry(unit.to_lowercase()).or_default();
-                spelled.insert(unit.to_string());
-                files.extend(there.map(|stamp| (path.to_lowercase(), stamp)));
-                *is_here |= here;
+        // By lowercase name: how it's spelled, and the files in the cloud, here and before.
+        let mut units: BTreeMap<String, (BTreeSet<String>, [BTreeMap<String, FileStamp>; 3])> = BTreeMap::new();
+        for (side, files) in [&self.there.scan.files, &self.here.scan.files, &self.before].into_iter().enumerate() {
+            for (path, stamp) in files {
+                if let Some(unit) = unit_of(path, databases).filter(|_| !self.is_left_alone(path) && !self.is_blocked(path)) {
+                    let (spelled, files) = units.entry(unit.to_lowercase()).or_default();
+                    spelled.insert(unit.to_string());
+                    files[side].insert(path.to_lowercase(), *stamp);
+                }
             }
         }
         for list in self.lists.values().filter(|list| list.is_readable()) {
-            units.entry(list.name.to_lowercase()).or_insert_with(|| (BTreeSet::from([list.name.clone()]), BTreeMap::new(), false));
+            units.entry(list.name.to_lowercase()).or_insert_with(|| (BTreeSet::from([list.name.clone()]), Default::default()));
         }
 
         let mut waiting = BTreeMap::new();
-        for (unit, (spelled, files, is_here)) in units {
-            let Some(list) = self.lists.get(&unit) else {
-                continue;
+        for (unit, (spelled, [files, here, before])) in units {
+            let missing = UnitList { name: spelled.first().cloned().unwrap_or_default(), ..Default::default() };
+            let list = match self.lists.get(&unit) {
+                Some(list) => list,
+                // The files can arrive before their list. Without any lists, no computer writes them.
+                None if self.lists.is_empty() || files.is_empty() || same_files(&files, &before) || same_files(&files, &here) => continue,
+                None => &missing,
             };
             let version = self.versions.get(&unit);
             let is_ours = version == Some(&list.id) || list.id.starts_with(&self.origin);
@@ -553,7 +558,7 @@ impl TwoWaySync<'_> {
                 (&list.id, &files).hash(&mut hasher);
                 let looks = hasher.finish();
                 let since = self.waiting.get(&unit).filter(|(before, since)| *before == looks || (is_ours && *since == 0)).map_or(now, |(_, since)| *since);
-                let limit = if is_ours { TAKE_AFTER_SECS } else { GIVE_UP_AFTER_SECS };
+                let limit = if is_ours || !self.lists.contains_key(&unit) { TAKE_AFTER_SECS } else { GIVE_UP_AFTER_SECS };
                 if now.saturating_sub(since) < limit {
                     log::info!("{:?} hasn't arrived completely in the cloud folder, leaving it alone", list.name);
                     waiting.insert(unit, (looks, since));
@@ -561,8 +566,12 @@ impl TwoWaySync<'_> {
                     self.blocked.extend(spelled);
                     continue;
                 }
+                if !self.lists.contains_key(&unit) {
+                    continue;
+                }
                 if is_ours {
-                    if is_here && (list.is_mixed(&files) || self.list_copies.iter().any(|(_, copy)| copy.name.to_lowercase() == unit)) {
+                    // Also if it was deleted here since then: the other computer still has its own.
+                    if list.is_mixed(&files) || self.list_copies.iter().any(|(_, copy)| copy.name.to_lowercase() == unit) {
                         log::warn!("The cloud drive mixed two versions of {:?}, restoring this computer's version there", list.name);
                         self.repair.insert(unit);
                     }
@@ -1496,9 +1505,16 @@ mod tests {
             write(computers.0[0].0.local().join("saves/New").join(file), "new", 100);
         }
         computers.sync(0);
-        computers.deliver(0, |path| path != "saves/New/region/a.mca");
-        assert_eq!(computers.sync(1).waiting, ["saves/New"]);
-        assert!(computers.world(1, "New").is_empty());
+        for missing in ["saves/New/region/a.mca", ".pandora_sync/saves/new.json"] {
+            _ = std::fs::remove_dir_all(computers.0[1].0.cloud().join("saves/New"));
+            computers.deliver(0, |path| path != missing && !path.starts_with(".pandora_sync/saves/new"));
+            if missing.starts_with("saves") {
+                computers.deliver(0, |path| path.ends_with("new.json"));
+            }
+            assert_eq!(computers.sync(1).waiting, ["saves/New"], "without {missing}");
+            assert!(computers.world(1, "New").is_empty());
+            _ = std::fs::remove_file(computers.0[1].0.cloud().join(".pandora_sync/saves/new.json"));
+        }
         computers.deliver(0, |_| true);
         assert_eq!(computers.sync(1).copied_down, 2);
     }
@@ -1563,6 +1579,24 @@ mod tests {
                 assert_eq!(computers.sync(computer), SyncSummary::default());
             }
         }
+    }
+
+    #[test]
+    fn a_mixed_world_that_was_deleted_since_does_not_come_back_mixed() {
+        let mut computers = Computers::new("deleted-mix");
+        computers.play(1, &["level.dat"], "played on b", 50);
+        computers.sync(1);
+        std::fs::remove_dir_all(computers.0[1].0.local().join("saves/World")).unwrap();
+        write(computers.0[1].0.local().join("options.txt"), "o", 10);
+        // Another computer's version of one file.
+        let cloud = computers.0[1].0.cloud();
+        write(cloud.join("saves/World/region/a.mca"), "played on a", 100);
+        write(cloud.join("saves/World/level-Mac.dat"), "played on a", 100);
+        assert_eq!(computers.sync(1).waiting, ["saves/World"]);
+        computers.wait(1, TAKE_AFTER_SECS);
+        assert_eq!(computers.sync(1).deleted_in_cloud, 4);
+        assert!(computers.world(1, "World").is_empty());
+        assert_eq!(computers.0[1].0.trashed()["saves/World/region/a.mca"], "played on a");
     }
 
     /// A Pandora without lists, or somebody by hand.
