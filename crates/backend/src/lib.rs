@@ -32,6 +32,7 @@ mod metadata;
 mod mod_metadata;
 mod bedrock;
 mod bedrock_download;
+mod bedrock_mac;
 mod data_packs;
 mod dependencies;
 mod local_file;

@@ -2066,11 +2066,24 @@ impl BackendState {
                 tokio::spawn(crate::folder_import::import(self.clone(), folder, modal_action));
             },
             MessageToBackend::LoadBedrock { channel } => {
-                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::find()));
+                let directories = self.directories.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::find(&directories)));
+            },
+            MessageToBackend::FindBedrockUpdate { channel } => {
+                let directories = self.directories.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock_mac::find_update(&directories)));
+            },
+            MessageToBackend::RunBedrockTask { task, modal_action, channel } => {
+                let (client, directories) = (self.http_client_provider.redirecting(), self.directories.clone());
+                tokio::spawn(async move {
+                    let result = crate::bedrock_mac::run(task, client, directories, modal_action.clone()).await;
+                    modal_action.set_finished();
+                    _ = channel.send(result);
+                });
             },
             MessageToBackend::AddBedrockPacks { files, channel } => {
                 let directories = self.directories.clone();
-                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::add(&files, &directories).map_err(|err| err.to_string())));
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock_download::add_files(&files, &directories)));
             },
             MessageToBackend::InstallBedrockFile { file, modal_action, channel } => {
                 let backend = self.clone();

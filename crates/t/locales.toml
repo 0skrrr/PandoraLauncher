@@ -5680,8 +5680,6 @@ en = "The author only allows downloads on CurseForge itself. Download it there, 
 en = "Download on CurseForge"
 [bedrock.install_error]
 en = "Unable to install it"
-[bedrock.handed_over]
-en = "${name: &str} is downloaded and opens in Blockintosh. Finish adding it there."
 [bedrock.opened_in_game]
 en = "${name: &str} is downloaded and opens in Minecraft. The game adds it."
 [bedrock.behavior]
@@ -5696,14 +5694,52 @@ en = "Unable to open it: ${error: &str}"
 en = "Minecraft for Windows isn't on this computer. If you just installed it, start it once from its own icon first."
 [bedrock.get_windows]
 en = "Get Minecraft for Windows"
-[bedrock.blockintosh]
-en = "Blockintosh runs Minecraft for Windows on this Mac, and keeps its add-ons. Pandora starts it, and hands it the add-ons that you pick."
-[bedrock.blockintosh_missing]
-en = "Minecraft Bedrock Edition doesn't run on a Mac by itself. Blockintosh, an app by fans and not by Mojang, can run it. You need Minecraft for Windows on your Microsoft account."
-[bedrock.get_blockintosh]
-en = "Get Blockintosh"
+[bedrock.added_others]
+en = "${name: &str} is added. You find it in the game."
+[bedrock.loading]
+en = "Looking for Minecraft…"
+[bedrock.try_again]
+en = "Try again"
+[bedrock.failed]
+en = "Something went wrong"
+[bedrock.play_failed]
+en = "Minecraft didn't start or closed unexpectedly"
+[bedrock.mac_set_up]
+en = "Minecraft Bedrock Edition doesn't run on a Mac by itself. Pandora can run it with Blockintosh, a free app by fans and not by Mojang. You don't need to open that app. You do need to own Minecraft for Windows on your Microsoft account."
+[bedrock.mac_set_up_size]
+en = "The download is about 0.9 GB, and needs about 3.5 GB once it's unpacked."
+[bedrock.set_up]
+en = "Set up"
+[bedrock.mac_rosetta]
+en = "Minecraft needs Rosetta, Apple's tool for running Intel programs. If you install it, you agree to Apple's software license. Your Mac asks for your password."
+[bedrock.rosetta_install]
+en = "Agree and install"
+[bedrock.rosetta_license]
+en = "Read the license"
+[bedrock.mac_sign_in]
+en = "Sign in with the Microsoft account that owns Minecraft for Windows. Blockintosh opens the window for it, and keeps your sign-in in the keychain of this Mac."
+[bedrock.sign_in]
+en = "Sign in"
+[bedrock.mac_download]
+en = "You're signed in. Now download Minecraft. Microsoft checks if your account owns it."
+[bedrock.download]
+en = "Download Minecraft"
+[bedrock.mac_ready]
+en = "Turn your add-ons on in the game, in the settings of a world. The first start takes a while."
+[bedrock.version]
+en = "Minecraft ${version: &str}"
+[bedrock.version_and_account]
+en = "Minecraft ${version: &str}, signed in as ${account: &str}"
+[bedrock.update]
+en = "Update to ${version: &str}"
+[bedrock.old_version]
+en = "Older version ${version: &str}"
+[bedrock.delete_version]
+en = "Delete it"
+[bedrock.open_blockintosh]
+en = "More settings in Blockintosh"
 [bedrock.unavailable]
-en = "Bedrock Edition is only for Windows, and with another app for Mac."
+en = "Bedrock Edition is only for Windows and Mac."
 
 [instance_menu.pin]
 en = "Pin to sidebar"

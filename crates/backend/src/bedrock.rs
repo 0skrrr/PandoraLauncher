@@ -1,8 +1,8 @@
 //! The add-ons of Minecraft Bedrock Edition.
 //!
 //! On Windows they are folders in `com.mojang`, which the game reads when it starts. An add-on is
-//! a zip file (`.mcpack`) with one pack, or one with several (`.mcaddon`). On a Mac, Blockintosh
-//! runs the game and has its own way to add them.
+//! a zip file (`.mcpack`) with one pack, or one with several (`.mcaddon`). On a Mac, the same
+//! folders are inside the Windows that Blockintosh makes (see `bedrock_mac`).
 
 use std::{collections::BTreeSet, fs::File, io::{self, Cursor, Read, Seek}, path::{Path, PathBuf}};
 
@@ -17,14 +17,28 @@ const MANIFEST: &str = "manifest.json";
 const MAX_NAME: usize = 32;
 
 /// Looks for the game and its packs.
-pub fn find() -> Bedrock {
-    let game = find_game();
-    let packs = if let BedrockGame::Windows { folder } = &game { list(folder) } else { Vec::new() };
+pub fn find(directories: &LauncherDirectories) -> Bedrock {
+    let game = find_game(directories);
+    let packs = packs_folder(&game).map(list).unwrap_or_default();
     Bedrock { game, packs }
 }
 
-#[cfg(windows)]
-pub fn find_game() -> BedrockGame {
+/// The folder that the packs are in.
+pub fn packs_folder(game: &BedrockGame) -> Option<&Path> {
+    match game {
+        BedrockGame::Windows { folder } => Some(folder),
+        BedrockGame::Mac(mac) => mac.packs.as_deref(),
+        BedrockGame::Missing | BedrockGame::Unavailable => None,
+    }
+}
+
+pub fn find_game(directories: &LauncherDirectories) -> BedrockGame {
+    if cfg!(target_os = "macos") {
+        return BedrockGame::Mac(crate::bedrock_mac::find(directories));
+    }
+    if !cfg!(windows) {
+        return BedrockGame::Unavailable;
+    }
     let folder = |variable: &str, path: &str| std::env::var_os(variable).map(|base| Path::new(&base).join(path));
     // The second one is from before October 2025.
     let folders = [
@@ -32,19 +46,6 @@ pub fn find_game() -> BedrockGame {
         folder("LOCALAPPDATA", r"Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang"),
     ];
     folders.into_iter().flatten().find(|folder| folder.is_dir()).map_or(BedrockGame::Missing, |folder| BedrockGame::Windows { folder })
-}
-
-#[cfg(target_os = "macos")]
-pub fn find_game() -> BedrockGame {
-    let mut folders = vec![PathBuf::from("/Applications")];
-    folders.extend(std::env::var_os("HOME").map(|home| Path::new(&home).join("Applications")));
-    let apps = folders.into_iter().flat_map(|folder| ["Blockintosh.app", "Blockintosh Intel.app"].map(|app| folder.join(app)));
-    apps.into_iter().find(|app| app.is_dir()).map_or(BedrockGame::Missing, |app| BedrockGame::Blockintosh { app })
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn find_game() -> BedrockGame {
-    BedrockGame::Unavailable
 }
 
 fn list(folder: &Path) -> Vec<BedrockPack> {
@@ -149,13 +150,6 @@ struct Unpacked {
 }
 
 /// Adds the packs in `files`, in place of other versions of them. Returns how many there were.
-pub fn add(files: &[PathBuf], directories: &LauncherDirectories) -> io::Result<usize> {
-    match find_game() {
-        BedrockGame::Windows { folder } => add_to(&folder, files, directories),
-        _ => Err(io::Error::other("Minecraft for Windows isn't on this computer")),
-    }
-}
-
 pub fn add_to(game: &Path, files: &[PathBuf], directories: &LauncherDirectories) -> io::Result<usize> {
     let temp = directories.temp_dir.join(format!("bedrock-{}", uuid::Uuid::new_v4()));
     let result = unpack_all(files, &temp).and_then(|packs| {
@@ -238,10 +232,9 @@ fn install(game: &Path, pack: &Unpacked, directories: &LauncherDirectories) -> i
 
 /// Moves a pack to Recently deleted.
 pub fn delete(path: &str, directories: &LauncherDirectories) -> io::Result<()> {
-    let BedrockGame::Windows { folder } = find_game() else {
-        return Err(io::Error::other("Minecraft for Windows isn't on this computer"));
-    };
-    delete_from(&folder, path, directories)
+    let game = find_game(directories);
+    let folder = packs_folder(&game).ok_or_else(|| io::Error::other("Minecraft for Windows isn't on this computer"))?;
+    delete_from(folder, path, directories)
 }
 
 fn delete_from(game: &Path, path: &str, directories: &LauncherDirectories) -> io::Result<()> {

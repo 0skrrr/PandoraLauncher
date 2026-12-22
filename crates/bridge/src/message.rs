@@ -412,10 +412,20 @@ pub enum MessageToBackend {
     LoadBedrock {
         channel: tokio::sync::oneshot::Sender<crate::bedrock::Bedrock>,
     },
-    /// Adds the packs in these `.mcpack` and `.mcaddon` files. Answers how many there were.
+    /// Answers a version that's newer than the one on this Mac.
+    FindBedrockUpdate {
+        channel: tokio::sync::oneshot::Sender<Option<String>>,
+    },
+    /// Answers when the task is finished. For `Play` that's when the game is closed.
+    RunBedrockTask {
+        task: crate::bedrock::BedrockTask,
+        modal_action: ModalAction,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Adds the packs in these `.mcpack` and `.mcaddon` files, and on a Mac also worlds.
     AddBedrockPacks {
         files: Vec<PathBuf>,
-        channel: tokio::sync::oneshot::Sender<Result<usize, String>>,
+        channel: tokio::sync::oneshot::Sender<Result<crate::bedrock::BedrockInstalled, String>>,
     },
     /// Downloads an add-on or world with what it needs, and adds the packs in it.
     InstallBedrockFile {
