@@ -10,8 +10,8 @@ use schema::minecraft_profile::SkinVariant;
 
 use crate::{
     component::{
-        pixel::{Frame, FrameColors, display_font, keyboard_focus, token_color},
-        pixel_button::PxButton,
+        pixel::{Frame, FrameColors, keyboard_focus, token_color},
+        pixel_button::{PixelButton, PxButton, PxButtonKind},
         pixel_field::PixelField,
         player_model_widget::PlayerModelWidget,
     },
@@ -178,9 +178,9 @@ impl SkinsMetPage {
         names.dedup();
         let page = cx.entity();
         Button::new("skins-met-in")
-            .font_family(display_font(cx)).font_weight(FontWeight::MEDIUM)
             .label(self.only.clone().unwrap_or_else(|| t::screenshots::all_instances().into()))
             .icon(PandoraIcon::ChevronDown)
+            .pixel(PxButtonKind::Secondary)
             .dropdown_menu(move |menu, window, _| {
                 let item = |label: SharedString, only: Option<SharedString>| {
                     PopupMenuItem::new(label).on_click(window.listener_for(&page, move |page, _, _, cx| {

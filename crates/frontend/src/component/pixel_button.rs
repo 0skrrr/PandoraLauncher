@@ -2,7 +2,7 @@
 //! drawn with [`Frame`] so it follows the theme's corners, borders, bevels and fonts.
 
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{ActiveTheme, Icon, Selectable, button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants}};
+use gpui_component::{ActiveTheme, Icon, Selectable, button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants}, menu::DropdownMenu};
 
 use crate::{
     component::pixel::{Frame, FrameColors, display_font, is_pixel, keyboard_focus, move_layout, token_color, token_px},
@@ -225,6 +225,21 @@ impl Selectable for FramedButton {
         self.button.is_selected()
     }
 }
+
+// With these it can open a menu.
+impl Styled for FramedButton {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.button.style()
+    }
+}
+
+impl InteractiveElement for FramedButton {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.button.interactivity()
+    }
+}
+
+impl DropdownMenu for FramedButton {}
 
 impl RenderOnce for FramedButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {

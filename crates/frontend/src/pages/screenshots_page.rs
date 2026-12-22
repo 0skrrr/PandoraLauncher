@@ -9,7 +9,8 @@ use gpui_component::{ActiveTheme as _, button::Button, h_flex, menu::{DropdownMe
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
-    component::pixel::{Frame, FrameColors, display_font, keyboard_focus, token_color},
+    component::pixel::{Frame, FrameColors, keyboard_focus, token_color},
+    component::pixel_button::{PixelButton, PxButtonKind},
     entity::{DataEntities, instance::InstanceAddedEvent},
     icon::PandoraIcon,
     modals,
@@ -219,12 +220,15 @@ impl ScreenshotsPage {
         let fill = token_color("bg-elevated", cx).unwrap_or(theme.background);
         let height = width * (9.0 / 16.0);
 
+        let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
+        // Inside the border of the frame, and the space next to it.
+        let radius = (theme.radius - border_width * 2.0).max(px(0.0));
+
         let picture = div().w_full().h(height).flex().items_center().justify_center().text_color(muted).map(|this| match self.thumbnails.get(&shot.path) {
-            Some(Some(image)) => this.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover)),
+            Some(Some(image)) => this.child(img(image.clone()).size_full().rounded(radius).object_fit(ObjectFit::Cover)),
             Some(None) => this.child(t::screenshots::unreadable()),
             None => this,
         });
-        let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
         let id = ElementId::from(("screenshot", index));
         let group: SharedString = format!("screenshot-{index}").into();
         let colors = |border| FrameColors { fill: Some(fill), border: Some(border), ..Default::default() };
@@ -246,9 +250,9 @@ impl ScreenshotsPage {
         names.dedup();
         let page = cx.entity();
         Button::new("screenshots-of")
-            .font_family(display_font(cx)).font_weight(FontWeight::MEDIUM)
             .label(self.only.clone().unwrap_or_else(|| t::screenshots::all_instances().into()))
             .icon(PandoraIcon::ChevronDown)
+            .pixel(PxButtonKind::Secondary)
             .dropdown_menu(move |menu, window, _| {
                 let item = |label: SharedString, only: Option<SharedString>| {
                     PopupMenuItem::new(label).on_click(window.listener_for(&page, move |page, _, _, cx| page.filter(only.clone(), cx)))
