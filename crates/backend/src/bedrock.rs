@@ -24,7 +24,7 @@ pub fn find() -> Bedrock {
 }
 
 #[cfg(windows)]
-fn find_game() -> BedrockGame {
+pub fn find_game() -> BedrockGame {
     let folder = |variable: &str, path: &str| std::env::var_os(variable).map(|base| Path::new(&base).join(path));
     // The second one is from before October 2025.
     let folders = [
@@ -35,7 +35,7 @@ fn find_game() -> BedrockGame {
 }
 
 #[cfg(target_os = "macos")]
-fn find_game() -> BedrockGame {
+pub fn find_game() -> BedrockGame {
     let mut folders = vec![PathBuf::from("/Applications")];
     folders.extend(std::env::var_os("HOME").map(|home| Path::new(&home).join("Applications")));
     let apps = folders.into_iter().flat_map(|folder| ["Blockintosh.app", "Blockintosh Intel.app"].map(|app| folder.join(app)));
@@ -43,7 +43,7 @@ fn find_game() -> BedrockGame {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn find_game() -> BedrockGame {
+pub fn find_game() -> BedrockGame {
     BedrockGame::Unavailable
 }
 
@@ -156,7 +156,7 @@ pub fn add(files: &[PathBuf], directories: &LauncherDirectories) -> io::Result<u
     }
 }
 
-fn add_to(game: &Path, files: &[PathBuf], directories: &LauncherDirectories) -> io::Result<usize> {
+pub fn add_to(game: &Path, files: &[PathBuf], directories: &LauncherDirectories) -> io::Result<usize> {
     let temp = directories.temp_dir.join(format!("bedrock-{}", uuid::Uuid::new_v4()));
     let result = unpack_all(files, &temp).and_then(|packs| {
         for pack in &packs {
@@ -251,18 +251,18 @@ fn delete_from(game: &Path, path: &str, directories: &LauncherDirectories) -> io
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
 
     use super::*;
     use crate::world_scan::tests::TempDir;
 
-    fn manifest(name: &str, uuid: &str, version: &str, kind: &str) -> String {
+    pub(crate) fn manifest(name: &str, uuid: &str, version: &str, kind: &str) -> String {
         format!(r#"{{"format_version": 2, // comment
             "header": {{"name": "{name}", "uuid": "{uuid}", "version": {version}}}, "modules": [{{"type": "{kind}"}}] /* end */}}"#)
     }
 
-    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, content) in files {
             zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();

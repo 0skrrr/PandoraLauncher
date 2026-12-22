@@ -723,7 +723,6 @@ impl<'a> MetadataItem for CurseforgeSearchMetadataItem<'a> {
     fn request(&self, client: &reqwest::Client) -> RequestBuilder {
         client.get(CURSEFORGE_SEARCH_URL)
             .query(self.0)
-            .query(&[("gameId", MINECRAFT_GAME_ID)])
             .query(&[("sortOrder", "desc")])
             .header("x-api-key", CURSEFORGE_API_KEY)
     }

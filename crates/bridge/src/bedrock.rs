@@ -34,6 +34,17 @@ pub struct BedrockPack {
     pub size: u64,
 }
 
+/// What became of a download.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BedrockInstalled {
+    /// How many packs were added.
+    pub packs: usize,
+    /// The files that the game, or the app that runs it, has to open itself.
+    pub to_open: Vec<PathBuf>,
+    /// The app to open them with. `None` for the one that the system uses.
+    pub app: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BedrockPackKind {
     Behavior,

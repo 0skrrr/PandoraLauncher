@@ -12,7 +12,7 @@ use futures::future::{join_all, try_join_all};
 use rustc_hash::{FxHashMap, FxHashSet};
 use schema::{
     content::ContentSource,
-    curseforge::{CurseforgeClassId, CurseforgeGetModFilesRequest, CurseforgeSearchRequest},
+    curseforge::{CurseforgeClassId, CurseforgeGetModFilesRequest, CurseforgeSearchRequest, MINECRAFT_GAME_ID},
     loader::Loader,
     modrinth::{ModrinthLoader, ModrinthProjectResult, ModrinthProjectType, ModrinthProjectVersionsRequest, ModrinthProjectsRequest},
 };
@@ -211,6 +211,7 @@ impl Finder {
 
     async fn curseforge_id(&self, class: CurseforgeClassId, slug: &str) -> Result<Option<u32>, MetaLoadError> {
         let result = self.backend.meta.fetch(CurseforgeSearchMetadataItem(&CurseforgeSearchRequest {
+            game_id: MINECRAFT_GAME_ID,
             class_id: class as u32,
             category_ids: None,
             game_version: None,
