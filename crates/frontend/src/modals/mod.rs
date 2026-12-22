@@ -9,6 +9,7 @@ pub mod export_instance;
 pub mod find_broken_mod;
 pub mod generic;
 pub mod manual_curseforge_downloads;
+pub mod local_file;
 pub mod modrinth_install;
 pub mod move_instance_to_group;
 pub mod select_icon;

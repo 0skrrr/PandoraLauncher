@@ -498,7 +498,9 @@ impl BackendState {
                 let this = self.clone();
 
                 tokio::spawn(async move {
+                    let undo = crate::undo_update::before_install(&this, &content);
                     this.install_content(content, modal_action.clone()).await;
+                    crate::undo_update::after_install(&this, undo);
                     modal_action.set_finished();
                     this.send.send(MessageToFrontend::Refresh);
                 });
@@ -1991,6 +1993,9 @@ impl BackendState {
             MessageToBackend::StartModSearch { id } => crate::mod_search::start(self, id),
             MessageToBackend::AnswerModSearch { id, still_broken } => crate::mod_search::answer(self, id, still_broken),
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
+            MessageToBackend::FindOldVersions { content } => {
+                tokio::spawn(crate::local_file::find_old_versions(self.clone(), content));
+            },
             MessageToBackend::UndoLastUpdate { id } => crate::undo_update::undo(self, id),
             MessageToBackend::RestoreDeletedInstance { entry } => {
                 crate::recently_deleted::restore_instance(self, &entry);

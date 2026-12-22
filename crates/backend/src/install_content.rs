@@ -727,6 +727,10 @@ impl BackendState {
 
                 tracker.set_count(3);
 
+                if self.mod_metadata_manager.read_content_sources().get(&hash).should_replace_with(&content_file.content_source) {
+                    self.mod_metadata_manager.set_content_source(hash, content_file.content_source.clone());
+                }
+
                 let install_path = resolve_install_path(content_file.path.clone(), &mod_summary, || {
                     let Some(file_name) = copy_path.file_name() else {
                         return Err(ContentInstallError::NoFilename);

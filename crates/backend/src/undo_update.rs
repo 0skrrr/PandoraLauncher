@@ -7,7 +7,7 @@
 use std::{io, path::{Path, PathBuf}};
 
 use bridge::{
-    install::{ContentDownload, ContentInstall, ContentInstallPath},
+    install::{ContentDownload, ContentInstall, ContentInstallPath, InstallTarget},
     instance::{ContentFolder, InstanceID, InstancePath},
     message::MessageToFrontend,
     recently_deleted::DATE_FORMAT,
@@ -75,8 +75,10 @@ fn keep_files(instance_folder: &Path, directories: &InstanceContentDirectories, 
         let ContentInstallPath::InContentFolder { path: Some(new), .. } = &file.path else {
             continue;
         };
-        let ContentDownload::Url { sha1, .. } = &file.download else {
-            continue;
+        let new_sha1 = match &file.download {
+            ContentDownload::Url { sha1, .. } => hex::encode(sha1),
+            ContentDownload::File { path } => hex::encode(Sha1::digest(std::fs::read(path)?)),
+            _ => continue,
         };
         let kept = old.to_path(&entry.join(folder.folder_name()));
         if let Some(parent) = kept.parent() {
@@ -87,7 +89,7 @@ fn keep_files(instance_folder: &Path, directories: &InstanceContentDirectories, 
             folder: folder.folder_name().into(),
             old: old.as_str().into(),
             new: new.as_str().into(),
-            new_sha1: hex::encode(sha1),
+            new_sha1,
         });
     }
     std::fs::create_dir_all(&entry)?;
@@ -156,7 +158,7 @@ fn put_back(
 
 /// Call this before an update. Returns what to give to [`after_update`].
 pub fn before_update(backend: &BackendState, id: InstanceID, installs: &[ContentInstall]) -> Option<PathBuf> {
-    if installs.is_empty() {
+    if installs.iter().flat_map(|install| install.files.iter()).all(|file| file.replace_old.is_none()) {
         return None;
     }
     let mut instance_state = backend.instance_state.write();
@@ -172,6 +174,20 @@ pub fn after_update(backend: &BackendState, id: InstanceID, entry: Option<PathBu
             log::error!("Unable to finish {entry:?}: {err}");
         }
         send_last_update(backend, instance);
+    }
+}
+
+/// Like [`before_update`], for files that the user picked.
+pub fn before_install(backend: &BackendState, install: &ContentInstall) -> Option<(InstanceID, PathBuf)> {
+    let InstallTarget::Instance(id) = install.target else {
+        return None;
+    };
+    Some((id, before_update(backend, id, std::slice::from_ref(install))?))
+}
+
+pub fn after_install(backend: &BackendState, undo: Option<(InstanceID, PathBuf)>) {
+    if let Some((id, entry)) = undo {
+        after_update(backend, id, Some(entry));
     }
 }
 

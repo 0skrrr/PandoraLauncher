@@ -5329,3 +5329,13 @@ en = "Continue"
 en = "Undo last update (${count: usize})"
 [undo_update.crash_hint]
 en = "You installed updates on ${date: &str}. If the game worked before that, undo them."
+[local_file.title]
+en = "Replace the old version?"
+[local_file.intro]
+en = "This looks like a new version of something you have. Turn the switch off to keep both."
+[local_file.replaces]
+en = "Replaces ${name: &str} ${version: &str} (${file: &str})"
+[local_file.next_to]
+en = "Added next to ${name: &str} ${version: &str} (${file: &str})"
+[local_file.add]
+en = "Add"

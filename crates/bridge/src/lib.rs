@@ -8,6 +8,7 @@ pub mod instance;
 pub mod keep_alive;
 pub mod message;
 pub mod meta;
+pub mod local_file;
 pub mod mod_search;
 pub mod undo_update;
 pub mod modal_action;

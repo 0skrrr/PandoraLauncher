@@ -248,7 +248,7 @@ impl InstanceContentSubpage {
         }
     }
 
-    fn install_paths(&self, paths: &[PathBuf], window: &mut Window, cx: &mut App) {
+    fn install_paths(&self, paths: &[PathBuf]) {
         let content_install = ContentInstall {
             target: InstallTarget::Instance(self.instance),
             loader: self.instance_loader,
@@ -266,7 +266,8 @@ impl InstanceContentSubpage {
                 })
             }).collect(),
         };
-        crate::root::start_install(content_install, &self.backend_handle, window, cx);
+        // Installs it, after asking about files that look like a new version of something.
+        self.backend_handle.send(bridge::message::MessageToBackend::FindOldVersions { content: content_install });
     }
 }
 
@@ -417,8 +418,8 @@ impl Render for InstanceContentSubpage {
                 .drag_over(|style, _: &ExternalPaths, _, cx| {
                     style.bg(cx.theme().accent)
                 })
-                .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                    this.install_paths(paths.paths(), window, cx);
+                .on_drop(cx.listener(|this, paths: &ExternalPaths, _, _| {
+                    this.install_paths(paths.paths());
                 }))
                 .size_full()
                 .border_1()
@@ -490,7 +491,7 @@ impl InstanceContentSubpage {
             _ = cx.update_window_entity(&entity, move |this, window, cx| {
                 match result {
                     Ok(Some(paths)) => {
-                        this.install_paths(&paths, window, cx);
+                        this.install_paths(&paths);
                     },
                     Ok(None) => {},
                     Err(error) => {

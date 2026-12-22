@@ -352,6 +352,8 @@ pub enum MessageToBackend {
     AnswerModSearch { id: InstanceID, still_broken: bool },
     StopModSearch { id: InstanceID },
     UndoLastUpdate { id: InstanceID },
+    /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
+    FindOldVersions { content: ContentInstall },
     /// Moves an entry of the Recently deleted folder back into the instances folder.
     RestoreDeletedInstance {
         entry: Arc<str>,
@@ -392,6 +394,11 @@ pub enum MessageToFrontend {
     ModSearchUpdated {
         id: InstanceID,
         status: Option<crate::mod_search::ModSearchStatus>,
+    },
+    OldVersionsFound {
+        content: ContentInstall,
+        /// For each file in `content`.
+        old_versions: Vec<Option<crate::local_file::OldVersion>>,
     },
     LastUpdateChanged {
         id: InstanceID,
