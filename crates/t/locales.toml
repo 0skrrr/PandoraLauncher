@@ -5396,7 +5396,7 @@ en = "Back"
 [mod_list.add]
 en = "Add ${count: usize}"
 [world.details]
-en = "Backups and size"
+en = "Data packs, backups and size"
 [world.scanning]
 en = "Looking through the world"
 [world.size]
@@ -5435,3 +5435,17 @@ en = "Restoring"
 en = "Moving to Recently deleted"
 [world.running]
 en = "Close the game to change this world."
+[world.data_packs]
+en = "Data packs"
+[world.no_data_packs]
+en = "None yet."
+[world.add_data_pack]
+en = "Add data pack"
+[world.adding]
+en = "Adding"
+[world.find_data_packs]
+en = "Find on Modrinth"
+[world.switching]
+en = "Changing"
+[world.off_in_game]
+en = "Off in the game"

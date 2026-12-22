@@ -355,10 +355,10 @@ pub enum MessageToBackend {
     /// Answered with `ModGroupsChanged`.
     LoadModGroups { id: InstanceID },
     SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
-    ListWorldBackups {
+    LoadWorldExtras {
         id: InstanceID,
         world: crate::safe_path::SafePath,
-        channel: tokio::sync::oneshot::Sender<Vec<crate::worlds::WorldBackup>>,
+        channel: tokio::sync::oneshot::Sender<crate::worlds::WorldExtras>,
     },
     /// Stops when the other end of `channel` is dropped.
     ScanWorld {

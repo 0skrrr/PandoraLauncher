@@ -2002,7 +2002,7 @@ impl BackendState {
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
             MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
             MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
-            MessageToBackend::ListWorldBackups { id, world, channel } => _ = channel.send(crate::worlds::backups(self, id, &world)),
+            MessageToBackend::LoadWorldExtras { id, world, channel } => _ = channel.send(crate::worlds::extras(self, id, &world)),
             MessageToBackend::ScanWorld { id, world, channel } => {
                 let backend = self.clone();
                 tokio::spawn(async move {

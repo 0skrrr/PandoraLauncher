@@ -1,17 +1,17 @@
-//! A world's size, backups and unexplored chunks, and the mods it needs.
+//! A world's size, data packs, backups and unexplored chunks, and the mods it needs.
 
 use bridge::{
     handle::BackendHandle,
     instance::{InstanceStatus, InstanceWorldSummary},
     message::MessageToBackend,
     safe_path::SafePath,
-    worlds::{WorldBackup, WorldChange, WorldScan},
+    worlds::{DataPackState, WorldChange, WorldExtras, WorldScan},
 };
 use gpui::{prelude::*, *};
 use gpui_component::{ActiveTheme, h_flex, spinner::Spinner, v_flex, WindowExt};
 
 use crate::{
-    component::{pixel::display_font, pixel_button::PxButton, pixel_dialog::PixelDialog},
+    component::{pixel::display_font, pixel_button::PxButton, pixel_dialog::PixelDialog, pixel_toggle::PxToggle},
     entity::instance::InstanceEntry,
     icon::PandoraIcon,
 };
@@ -21,7 +21,7 @@ struct WorldDetails {
     world: SafePath,
     backend_handle: BackendHandle,
     scan: Option<Result<WorldScan, SharedString>>,
-    backups: Vec<WorldBackup>,
+    extras: WorldExtras,
     /// What is happening to the world now.
     busy: Option<&'static str>,
     error: Option<SharedString>,
@@ -38,7 +38,7 @@ pub fn open(instance: Entity<InstanceEntry>, world: &InstanceWorldSummary, backe
             world: world.relative_path.clone(),
             backend_handle,
             scan: None,
-            backups: Vec::new(),
+            extras: WorldExtras::default(),
             busy: None,
             error: None,
             scan_task: Task::ready(()),
@@ -74,16 +74,16 @@ impl WorldDetails {
                 cx.notify();
             });
         });
-        self.load_backups(cx);
+        self.load_extras(cx);
     }
 
-    fn load_backups(&self, cx: &mut Context<Self>) {
-        let (channel, backups) = tokio::sync::oneshot::channel();
-        self.backend_handle.send(MessageToBackend::ListWorldBackups { id: self.instance.read(cx).id, world: self.world.clone(), channel });
+    fn load_extras(&self, cx: &mut Context<Self>) {
+        let (channel, extras) = tokio::sync::oneshot::channel();
+        self.backend_handle.send(MessageToBackend::LoadWorldExtras { id: self.instance.read(cx).id, world: self.world.clone(), channel });
         cx.spawn(async move |view, cx| {
-            let Ok(backups) = backups.await else { return };
+            let Ok(extras) = extras.await else { return };
             _ = view.update(cx, |view, cx| {
-                view.backups = backups;
+                view.extras = extras;
                 cx.notify();
             });
         }).detach();
@@ -107,16 +107,61 @@ impl WorldDetails {
                 if changes_world {
                     view.load(cx);
                 } else {
-                    view.load_backups(cx);
+                    view.load_extras(cx);
                 }
                 cx.notify();
             });
         }).detach();
     }
 
+    fn can_change(&self, cx: &App) -> bool {
+        self.busy.is_none() && self.instance.read(cx).status == InstanceStatus::NotRunning
+    }
+
     fn change_button(&self, id: impl Into<ElementId>, change: WorldChange, busy: &'static str, cx: &mut Context<Self>) -> PxButton {
-        let can_change = self.busy.is_none() && self.instance.read(cx).status == InstanceStatus::NotRunning;
-        PxButton::new(id).disabled(!can_change).on_click(cx.listener(move |view, _, _, cx| view.change(change.clone(), busy, cx)))
+        PxButton::new(id).disabled(!self.can_change(cx)).on_click(cx.listener(move |view, _, _, cx| view.change(change.clone(), busy, cx)))
+    }
+
+    fn add_data_packs(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let files = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(t::world::add_data_pack().into()) });
+        cx.spawn(async move |view, cx| {
+            let result = files.await;
+            _ = view.update(cx, |view, cx| match result {
+                Ok(Ok(Some(files))) => view.change(WorldChange::AddDataPacks { files }, t::world::adding(), cx),
+                Ok(Err(error)) => {
+                    view.error = Some(error.to_string().into());
+                    cx.notify();
+                },
+                Ok(Ok(None)) | Err(_) => {},
+            });
+        }).detach();
+    }
+
+    fn render_data_packs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let muted = cx.theme().muted_foreground;
+        let can_change = self.can_change(cx);
+        let version = self.instance.read(cx).configuration.minecraft_version;
+        let rows = self.extras.data_packs.iter().enumerate().map(|(index, pack)| {
+            let switch = WorldChange::SwitchDataPack { name: pack.name.clone() };
+            let delete = self.change_button(("delete-data-pack", index), WorldChange::DeleteDataPack { name: pack.name.clone() }, t::world::deleting(), cx);
+            h_flex().w_full().gap_2()
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(pack.name.trim_end_matches(".zip").to_string())))
+                .map(|row| match pack.state {
+                    DataPackState::OffInGame => row.child(div().text_color(muted).child(t::world::off_in_game())),
+                    state => row.child(PxToggle::new(("switch-data-pack", index)).checked(state == DataPackState::On).disabled(!can_change)
+                        .on_click(cx.listener(move |view, _: &bool, _, cx| view.change(switch.clone(), t::world::switching(), cx)))),
+                })
+                .child(delete.ghost().icon(PandoraIcon::Trash2))
+        }).collect::<Vec<_>>();
+        v_flex().w_full().gap_1()
+            .child(div().font_family(display_font(cx)).child(t::world::data_packs()))
+            .when(rows.is_empty(), |this| this.child(div().text_color(muted).child(t::world::no_data_packs())))
+            .child(v_flex().id("data-packs").max_h_40().overflow_y_scroll().gap_1().pr_2().children(rows))
+            .child(h_flex().pt_1().gap_2()
+                .child(PxButton::new("add-data-pack").disabled(!can_change).label(t::world::add_data_pack()).on_click(cx.listener(Self::add_data_packs)))
+                .child(PxButton::new("find-data-packs").ghost().label(t::world::find_data_packs()).on_click(move |_, _, cx| {
+                    cx.open_url(&format!("https://modrinth.com/datapacks?v={version}"));
+                })))
     }
 }
 
@@ -157,7 +202,7 @@ impl Render for WorldDetails {
             },
         };
 
-        let backups = self.backups.iter().enumerate().map(|(index, backup)| {
+        let backups = self.extras.backups.iter().enumerate().map(|(index, backup)| {
             let restore = self.change_button(("restore-backup", index), WorldChange::Restore { backup: backup.filename.clone() }, t::world::restoring(), cx);
             let delete = self.change_button(("delete-backup", index), WorldChange::DeleteBackup { backup: backup.filename.clone() }, t::world::deleting(), cx);
             h_flex().w_full().gap_2()
@@ -171,7 +216,7 @@ impl Render for WorldDetails {
             .child(v_flex().id("world-backups").max_h_40().overflow_y_scroll().gap_1().pr_2().children(backups))
             .child(h_flex().pt_1().child(self.change_button("back-up-world", WorldChange::BackUp, t::world::backing_up(), cx).label(t::world::back_up())));
 
-        content.child(section)
+        content.child(self.render_data_packs(cx)).child(section)
             .when(self.instance.read(cx).status != InstanceStatus::NotRunning, |this| this.child(hint(t::world::running().into())))
             .children(self.busy.map(working))
             .children(self.error.clone().map(|error| div().text_color(danger).child(error)))

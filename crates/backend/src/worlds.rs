@@ -8,13 +8,13 @@ use std::{fs::File, io::{self, BufReader, BufWriter}, path::{Path, PathBuf}, syn
 use bridge::{
     instance::{ContentFolder, InstanceID},
     safe_path::SafePath,
-    worlds::{NeededMod, WorldBackup, WorldChange, WorldScan},
+    worlds::{NeededMod, WorldBackup, WorldChange, WorldExtras, WorldScan},
 };
 use chrono::NaiveDateTime;
 use walkdir::WalkDir;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-use crate::{BackendState, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, instance::Instance, recently_deleted, world_scan};
+use crate::{BackendState, cloud_sync::SYNC_LOCK, data_packs, directories::LauncherDirectories, instance::Instance, recently_deleted, world_scan};
 
 const DATE_FORMAT: &str = "%Y-%m-%d_%H-%M-%S";
 const DATE_LEN: usize = "2026-12-22_01-30-00".len();
@@ -142,9 +142,9 @@ fn unzip(backup: &Path, to: &Path) -> io::Result<()> {
     if to.join("level.dat").is_file() { Ok(()) } else { Err(io::Error::other("The backup has no world in it")) }
 }
 
-pub fn backups(backend: &BackendState, id: InstanceID, world: &SafePath) -> Vec<WorldBackup> {
+pub fn extras(backend: &BackendState, id: InstanceID, world: &SafePath) -> WorldExtras {
     let world = backend.instance_state.write().instances.get_mut(id).map(|instance| World::of(instance, world));
-    world.and_then(Result::ok).map(|world| world.backups()).unwrap_or_default()
+    world.and_then(Result::ok).map(|world| WorldExtras { backups: world.backups(), data_packs: data_packs::list(&world.path) }).unwrap_or_default()
 }
 
 /// Reads the whole world, which can take a while. Stops when `cancelled`.
@@ -188,6 +188,9 @@ pub async fn change(backend: Arc<BackendState>, id: InstanceID, world: SafePath,
             world.back_up()?;
             world_scan::trim(&world.path)
         },
+        WorldChange::AddDataPacks { files } => data_packs::add(&world.path, &files),
+        WorldChange::SwitchDataPack { name } => data_packs::switch(&world.path, &name),
+        WorldChange::DeleteDataPack { name } => data_packs::delete(&world.path, &name, &backend.directories),
     }).await.map_err(io::Error::other)?
 }
 

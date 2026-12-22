@@ -26,6 +26,7 @@ mod launcher_import;
 mod log_reader;
 mod metadata;
 mod mod_metadata;
+mod data_packs;
 mod dependencies;
 mod local_file;
 mod mod_groups;
