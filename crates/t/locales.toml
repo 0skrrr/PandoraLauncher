@@ -5483,3 +5483,27 @@ en = "Pandora can only show text files up to 1 MB. Use the button above to open 
 en = "Save"
 [files.discard]
 en = "Discard changes"
+[import_folder.button]
+en = "Import a Minecraft folder"
+[import_folder.pick]
+en = "Choose"
+[import_folder.nothing]
+en = "There is no Minecraft in this folder. Choose a .minecraft folder, or an instance of another launcher."
+[import_folder.title]
+en = "Import a Minecraft folder"
+[import_folder.found]
+en = "Mods: ${mods: usize}, worlds: ${worlds: usize}, ${size: &str}"
+[import_folder.name]
+en = "Name"
+[import_folder.name_taken]
+en = "You have an instance with this name already."
+[import_folder.version]
+en = "Minecraft version"
+[import_folder.version_example]
+en = "1.21.4"
+[import_folder.version_unknown]
+en = "Pandora can't tell which version this folder is for."
+[import_folder.loader]
+en = "Mod loader"
+[import_folder.copies]
+en = "Pandora makes a copy, and the folder stays as it is."

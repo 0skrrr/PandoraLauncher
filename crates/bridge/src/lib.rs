@@ -1,6 +1,7 @@
 pub mod account;
 pub mod crash;
 pub mod game_output;
+pub mod folder_import;
 pub mod handle;
 pub mod import;
 pub mod install;

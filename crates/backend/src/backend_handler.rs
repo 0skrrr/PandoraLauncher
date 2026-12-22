@@ -2002,6 +2002,12 @@ impl BackendState {
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
             MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
             MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
+            MessageToBackend::FindMinecraftFolder { path, channel } => {
+                tokio::task::spawn_blocking(move || channel.send(crate::folder_import::find(&path)));
+            },
+            MessageToBackend::ImportMinecraftFolder { folder, modal_action } => {
+                tokio::spawn(crate::folder_import::import(self.clone(), folder, modal_action));
+            },
             MessageToBackend::SaveInstanceFile { id, path, old, new, keep_old, channel } => {
                 let backend = self.clone();
                 tokio::spawn(async move {

@@ -12,6 +12,7 @@ use strum::IntoEnumIterator;
 use crate::{component::{path_label::PathLabel, responsive_grid::ResponsiveGrid}, entity::{DataEntities, instance::InstanceEntries}, icon::PandoraIcon, pages::page::Page};
 
 pub struct ImportPage {
+    data: DataEntities,
     backend_handle: BackendHandle,
     instances: Entity<InstanceEntries>,
     import_from: Option<OtherLauncher>,
@@ -28,6 +29,7 @@ pub struct ImportPage {
 impl ImportPage {
     pub fn new(data: &DataEntities, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
+            data: data.clone(),
             backend_handle: data.backend_handle.clone(),
             instances: data.instances.clone(),
             import_from: None,
@@ -120,6 +122,11 @@ impl Render for ImportPage {
                              })).pixel(PxButtonKind::Secondary)
                      })
                 })
+                .child(Button::new("minecraft-folder")
+                    .label(t::import_folder::button())
+                    .w_full()
+                    .on_click(cx.listener(|page, _, window, cx| crate::modals::import_folder::pick(page.data.clone(), window, cx)))
+                    .pixel(PxButtonKind::Secondary))
                 .child(Button::new("mrpack")
                     .label(t::import::from::modrinth())
                     .w_full()

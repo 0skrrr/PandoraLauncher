@@ -355,6 +355,16 @@ pub enum MessageToBackend {
     /// Answered with `ModGroupsChanged`.
     LoadModGroups { id: InstanceID },
     SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
+    /// Answers `None` if there's no Minecraft in the folder.
+    FindMinecraftFolder {
+        path: Arc<Path>,
+        channel: tokio::sync::oneshot::Sender<Option<crate::folder_import::FoundFolder>>,
+    },
+    /// Copies a Minecraft folder into a new instance.
+    ImportMinecraftFolder {
+        folder: crate::folder_import::FoundFolder,
+        modal_action: ModalAction,
+    },
     /// Changes the text of a file, unless it's no longer `old`. The path is relative to `.minecraft`.
     SaveInstanceFile {
         id: InstanceID,

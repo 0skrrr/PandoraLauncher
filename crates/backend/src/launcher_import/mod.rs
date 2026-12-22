@@ -12,6 +12,8 @@ mod modrinth;
 mod atlauncher;
 mod curseforge;
 
+pub use curseforge::try_load_from_curseforge;
+
 pub fn get_import_from_other_launcher_job(other_launcher: OtherLauncher, path: Arc<Path>) -> Option<ImportFromOtherLauncherJob> {
     if !path.is_dir() {
         return None;
