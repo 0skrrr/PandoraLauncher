@@ -1,4 +1,5 @@
 pub mod account;
+pub mod bedrock;
 pub mod crash;
 pub mod game_output;
 pub mod folder_import;

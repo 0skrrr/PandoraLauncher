@@ -371,6 +371,19 @@ pub enum MessageToBackend {
         folder: crate::folder_import::FoundFolder,
         modal_action: ModalAction,
     },
+    LoadBedrock {
+        channel: tokio::sync::oneshot::Sender<crate::bedrock::Bedrock>,
+    },
+    /// Adds the packs in these `.mcpack` and `.mcaddon` files. Answers how many there were.
+    AddBedrockPacks {
+        files: Vec<PathBuf>,
+        channel: tokio::sync::oneshot::Sender<Result<usize, String>>,
+    },
+    /// Moves a pack to Recently deleted.
+    DeleteBedrockPack {
+        path: Arc<str>,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
     LoadSharedPack {
         id: InstanceID,
         channel: tokio::sync::oneshot::Sender<crate::shared_pack::SharedPack>,

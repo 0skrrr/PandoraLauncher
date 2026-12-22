@@ -2009,6 +2009,17 @@ impl BackendState {
             MessageToBackend::ImportMinecraftFolder { folder, modal_action } => {
                 tokio::spawn(crate::folder_import::import(self.clone(), folder, modal_action));
             },
+            MessageToBackend::LoadBedrock { channel } => {
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::find()));
+            },
+            MessageToBackend::AddBedrockPacks { files, channel } => {
+                let directories = self.directories.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::add(&files, &directories).map_err(|err| err.to_string())));
+            },
+            MessageToBackend::DeleteBedrockPack { path, channel } => {
+                let directories = self.directories.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::delete(&path, &directories).map_err(|err| err.to_string())));
+            },
             MessageToBackend::LoadSharedPack { id, channel } => _ = channel.send(crate::shared_pack::load(self, id)),
             MessageToBackend::FollowSharedPack { source, modal_action } => {
                 tokio::spawn(crate::shared_pack::follow(self.clone(), source, modal_action));

@@ -1,4 +1,5 @@
 pub mod instance;
+pub mod bedrock_page;
 pub mod import;
 pub mod home_page;
 pub mod instance_card;

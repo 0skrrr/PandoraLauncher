@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     component::{generic_title_bar::TitleBarState, main_title_bar::MainTitleBar, menu::{MenuGroup, MenuGroupItem}, page_path::PagePath, resize_panel::{ResizePanel, ResizePanelState}, shrinking_text::ShrinkingText}, entity::{
         DataEntities, account::AccountExt, instance::{InstanceAddedEvent, InstanceEntries, InstanceEntry, InstanceModifiedEvent, InstanceMovedToTopEvent, InstanceRemovedEvent}
-    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{home_page::HomePage, library_page::LibraryPage, curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, screenshots_page::ScreenshotsPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
+    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{bedrock_page::BedrockPage, home_page::HomePage, library_page::LibraryPage, curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, screenshots_page::ScreenshotsPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
 };
 
 pub struct LauncherUI {
@@ -53,6 +53,7 @@ pub enum PageType {
     Syncing,
     Library,
     Screenshots,
+    Bedrock,
     Home,
     ModrinthProject {
         project_id: SharedString,
@@ -88,6 +89,7 @@ impl PageType {
             PageType::Syncing => t::instance::sync::label().into(),
             PageType::Library => t::shell::library().into(),
             PageType::Screenshots => t::screenshots::title().into(),
+            PageType::Bedrock => t::bedrock::title().into(),
             PageType::Home => t::shell::home().into(),
             PageType::ModrinthProject { project_title, .. } => project_title.clone(),
             PageType::InstancePage { name } => {
@@ -109,6 +111,7 @@ pub enum LauncherPage {
     Syncing(Entity<SyncingPage>),
     Library(Entity<LibraryPage>),
     Screenshots(Entity<ScreenshotsPage>),
+    Bedrock(Entity<BedrockPage>),
     Home(Entity<HomePage>),
     ModrinthProject(Entity<ModrinthProjectPage>),
     InstancePage(Entity<InstancePage>),
@@ -132,6 +135,7 @@ impl LauncherPage {
             LauncherPage::Syncing(entity) => process(entity, window, cx),
             LauncherPage::Library(entity) => process(entity, window, cx),
             LauncherPage::Screenshots(entity) => process(entity, window, cx),
+            LauncherPage::Bedrock(entity) => process(entity, window, cx),
             LauncherPage::Home(entity) => process(entity, window, cx),
             LauncherPage::ModrinthProject(entity) => process(entity, window, cx),
             LauncherPage::InstancePage(entity) => process(entity, window, cx),
@@ -342,6 +346,9 @@ impl LauncherUI {
             },
             PageType::Screenshots => {
                 Ok(LauncherPage::Screenshots(cx.new(|cx| ScreenshotsPage::new(data, window, cx))))
+            },
+            PageType::Bedrock => {
+                Ok(LauncherPage::Bedrock(cx.new(|cx| BedrockPage::new(data, window, cx))))
             },
             PageType::Home => {
                 Ok(LauncherPage::Home(cx.new(|cx| HomePage::new(data, window, cx))))

@@ -5565,3 +5565,39 @@ en = "Don't open the same world in both, because that can damage it. To play one
 en = "Account for this copy"
 [second_copy.one_account]
 en = "With the same account you can't be in one world or server twice. Add another account from the bottom left first."
+[bedrock.title]
+en = "Bedrock Edition"
+[bedrock.description]
+en = "Play Minecraft for Windows, and manage its add-ons."
+[bedrock.windows]
+en = "Your add-ons for Minecraft for Windows. Turn them on in the game, in the settings of a world."
+[bedrock.none]
+en = "You have no add-ons yet. Add .mcpack or .mcaddon files."
+[bedrock.add]
+en = "Add an add-on"
+[bedrock.added]
+en = "Packs added: ${count: usize}. Turn them on in the game, in the settings of a world."
+[bedrock.deleted]
+en = "${name: &str} moved to Recently deleted"
+[bedrock.open_folder]
+en = "Open folder"
+[bedrock.behavior]
+en = "Behavior pack"
+[bedrock.resources]
+en = "Resource pack"
+[bedrock.skins]
+en = "Skin pack"
+[bedrock.error]
+en = "Unable to open it: ${error: &str}"
+[bedrock.windows_missing]
+en = "Minecraft for Windows isn't on this computer. If you just installed it, start it once from its own icon first."
+[bedrock.get_windows]
+en = "Get Minecraft for Windows"
+[bedrock.blockintosh]
+en = "Blockintosh runs Minecraft for Windows on this Mac, and keeps its add-ons. Pandora starts it, and hands it the add-ons that you pick."
+[bedrock.blockintosh_missing]
+en = "Minecraft Bedrock Edition doesn't run on a Mac by itself. Blockintosh, an app by fans and not by Mojang, can run it. You need Minecraft for Windows on your Microsoft account."
+[bedrock.get_blockintosh]
+en = "Get Blockintosh"
+[bedrock.unavailable]
+en = "Bedrock Edition is only for Windows, and with another app for Mac."

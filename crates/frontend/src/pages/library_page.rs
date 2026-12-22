@@ -1,5 +1,5 @@
 //! Library: the place for everything that isn't one instance. It links to Screenshots, Import,
-//! Syncing and Skins, which keep their own pages.
+//! Syncing, Skins and Bedrock, which keep their own pages.
 
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -40,6 +40,11 @@ impl Render for LibraryPage {
         ];
         if !InterfaceConfig::get(cx).hide_skins {
             entries.push((PandoraIcon::FaceSlightlySmiling, t::skins::title(), t::shell::skins_desc(), PageType::Skins));
+        }
+
+        // There's no Bedrock for Linux.
+        if cfg!(any(windows, target_os = "macos")) {
+            entries.push((PandoraIcon::Mountain, t::bedrock::title(), t::bedrock::description(), PageType::Bedrock));
         }
 
         let theme = cx.theme();
