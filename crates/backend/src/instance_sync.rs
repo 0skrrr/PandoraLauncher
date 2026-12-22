@@ -443,7 +443,7 @@ impl InstanceSync<'_> {
         fs::create_dir_all(&cloud)?;
         let (state, summary) = self.sync_contents(name, &local, &cloud, state)?;
         write_json(&self.state_path(name), &state)?;
-        followed.conflicts.extend(summary.conflict_messages().map(|message| format!("Instance '{name}': {message}")));
+        followed.conflicts.extend(summary.conflict_messages().chain(summary.waiting_message()).map(|message| format!("Instance '{name}': {message}")));
         summary.error().map_or(Ok(()), |error| Err(io::Error::other(error)))
     }
 
@@ -474,7 +474,7 @@ impl InstanceSync<'_> {
                     }
                 }
                 InstanceSyncState {
-                    files: SyncState { files: older },
+                    files: SyncState::new(older),
                     settings: if here_is_newer { settings_there.clone() } else { settings_here.clone().map(shared_settings) }.unwrap_or_default(),
                     ..Default::default()
                 }
