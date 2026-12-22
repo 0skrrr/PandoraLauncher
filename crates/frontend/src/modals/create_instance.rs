@@ -29,6 +29,7 @@ struct CreateInstanceModalState {
     original_fallback_name: SharedString,
     unique_fallback_name: SharedString,
     icon: Option<EmbeddedOrRaw>,
+    default_instance: Option<SharedString>,
     _versions_updated_subscription: Subscription,
     _name_input_subscription: Subscription,
     _version_selected_subscription: Subscription,
@@ -38,6 +39,8 @@ impl CreateInstanceModalState {
     pub fn new(metadata: Entity<FrontendMetadata>, instances: Entity<InstanceEntries>, backend_handle: BackendHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let instance_names: Arc<[SharedString]> =
             instances.read(cx).entries.iter().map(|(_, v)| v.read(cx).name.clone()).collect();
+        let default_instance = instances.read(cx).entries.values().map(|instance| instance.read(cx))
+            .find(|instance| instance.configuration.default_for_new).map(|instance| instance.name.clone());
 
         let minecraft_version_dropdown =
             cx.new(|cx| SelectState::new(VersionList::default(), None, window, cx).searchable(true));
@@ -87,6 +90,7 @@ impl CreateInstanceModalState {
             original_fallback_name: Default::default(),
             unique_fallback_name: Default::default(),
             icon: None,
+            default_instance,
             _versions_updated_subscription,
             _name_input_subscription,
             _version_selected_subscription,
@@ -295,6 +299,9 @@ impl CreateInstanceModalState {
 
                 this.child(icon)
             }));
+
+        let content = content.children(self.default_instance.as_ref()
+            .map(|name| div().text_color(cx.theme().muted_foreground).child(t::instance::settings_from(name))));
 
         let name_is_invalid = self.name_invalid;
         modal

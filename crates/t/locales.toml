@@ -5613,3 +5613,19 @@ en = "Delete"
 
 [instance.not_a_picture]
 en = "Pandora can't read this file as a picture. Try a PNG, JPG, WebP or SVG."
+
+[instance_menu.default]
+en = "Use for new instances"
+[instance_menu.not_default]
+en = "Don't use for new instances"
+[instance.settings_from]
+en = "Starts with the settings and controls of ${name: &str}."
+
+[instance_sync.choose]
+en = "Choose what to sync"
+[instance_sync.title]
+en = "What this instance syncs"
+[instance_sync.about]
+en = "Turn off what this instance shouldn't share with the others. A folder that you turn off starts empty here, and the shared one keeps everything in it."
+[instance_sync.nothing]
+en = "Nothing is synced between instances yet. Choose files and folders in Library, Syncing."

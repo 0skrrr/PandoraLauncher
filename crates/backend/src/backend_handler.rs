@@ -161,6 +161,8 @@ impl BackendState {
                 }
                 self.apply_syncing_to_instance(id);
             },
+            MessageToBackend::SetInstanceSync { id, target, on } => crate::instance_defaults::set_sync(&self, id, target, on),
+            MessageToBackend::SetDefaultInstance { id, value } => crate::instance_defaults::set_default(&self, id, value),
             MessageToBackend::SetInstanceHideStarterTips { id, hide_starter_tips } => {
                 if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
                     instance.configuration.modify(|configuration| {

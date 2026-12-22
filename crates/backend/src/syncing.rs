@@ -114,7 +114,7 @@ fn find_latest(filename: &SafePath, instances: &mut BackendStateInstances) -> Op
     let mut latest_path = None;
 
     for instance in instances.instances.iter_mut() {
-        if instance.configuration.get().disable_file_syncing {
+        if !instance.configuration.get().syncs(filename.as_str()) {
             continue;
         }
 
@@ -146,7 +146,7 @@ fn create_combined_options_txt(fallback: &Path, current: &Path, instances: &mut 
     let mut paths = Vec::new();
 
     for instance in instances.instances.iter_mut() {
-        if instance.configuration.get().disable_file_syncing {
+        if !instance.configuration.get().syncs("options.txt") {
             continue;
         }
 
@@ -233,6 +233,20 @@ pub fn hide_starter_tips(dot_minecraft: &Path) {
     _ = crate::fs::write_safe(&target, create_options_txt(values).as_bytes());
 }
 
+/// The options of an instance for another one, which doesn't have the same resource packs.
+pub fn copy_options(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut values = read_options_txt(from);
+    values.remove("resourcePacks");
+    values.remove("incompatibleResourcePacks");
+    if values.is_empty() {
+        return Ok(());
+    }
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::fs::write_safe(to, create_options_txt(values).as_bytes())
+}
+
 fn create_options_txt(values: FxHashMap<String, String>) -> String {
     let mut options = String::new();
 
@@ -262,18 +276,23 @@ fn read_options_txt(path: &Path) -> FxHashMap<String, String> {
 }
 
 pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateInstances, directories: &LauncherDirectories) -> std::io::Result<SyncState> {
-    let mut syncable_instances: Vec<(Arc<str>, Arc<Path>)> = Vec::new();
+    let mut all_instances = Vec::new();
 
     for instance in instances.instances.iter_mut() {
-        if !instance.configuration.get().disable_file_syncing {
-            syncable_instances.push((instance.name.as_str().into(), instance.dot_minecraft_path.clone()));
+        let configuration = instance.configuration.get();
+        if !configuration.disable_file_syncing {
+            all_instances.push((Arc::<str>::from(instance.name.as_str()), instance.dot_minecraft_path.clone(), configuration.sync_off.clone()));
         }
     }
 
-    let total = syncable_instances.len();
+    let total = all_instances.len();
+    let syncable = |target: &Arc<str>| -> Vec<(Arc<str>, Arc<Path>)> {
+        all_instances.iter().filter(|(_, _, off)| !off.contains(target)).map(|(name, path, _)| (name.clone(), path.clone())).collect()
+    };
     let mut entries = BTreeMap::default();
 
     for file_target in sync_targets.files.iter() {
+        let syncable_instances = syncable(file_target);
         if let Some(safe_file_target) = SafePath::new(file_target) {
             let mut cannot_sync_instances = Vec::new();
 
@@ -289,7 +308,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
             entries.insert(file_target.clone(), SyncTargetState {
                 enabled: true,
                 is_file: true,
-                sync_count: total.saturating_sub(cannot_sync_count),
+                sync_count: syncable_instances.len().saturating_sub(cannot_sync_count),
                 cannot_sync_count,
                 cannot_sync_instances,
             });
@@ -315,6 +334,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
     let disabled_iter = disabled.iter().map(|f| (f, false));
 
     for (folder_target, enabled) in enabled_iter.chain(disabled_iter) {
+        let syncable_instances = syncable(folder_target);
         let Some(safe_path) = SafePath::new(folder_target) else {
             entries.insert(folder_target.clone(), SyncTargetState {
                 enabled,
@@ -402,7 +422,7 @@ pub fn enable_all(name: &str, is_file: bool, instances: &mut BackendStateInstanc
 
     let mut paths = Vec::new();
     for instance in instances.instances.iter_mut() {
-        if !instance.configuration.get().disable_file_syncing {
+        if instance.configuration.get().syncs(name) {
             paths.push(safe_path.to_path(&instance.dot_minecraft_path));
         }
     }

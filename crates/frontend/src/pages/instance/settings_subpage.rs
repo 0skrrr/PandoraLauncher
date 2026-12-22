@@ -890,14 +890,15 @@ impl Render for InstanceSettingsSubpage {
             ))
             .child(crate::labelled(
                 t::instance::sync::label(),
-                Checkbox::new("syncing").label(t::instance::sync::disable_syncing()).checked(self.disable_file_syncing).on_click(cx.listener(|page, value, _, _| {
+                Checkbox::new("syncing").label(t::instance::sync::disable_syncing()).checked(self.disable_file_syncing).on_click(cx.listener(|page, value, _, cx| {
                     page.disable_file_syncing = *value;
                     page.backend_handle.send(MessageToBackend::SetInstanceDisableFileSyncing {
                         id: page.instance_id,
                         disable_file_syncing: *value
                     });
+                    cx.notify();
                 }))
-            ))
+            ).child(div().mt_2().child(crate::modals::instance_sync::button(self.instance.clone(), self.backend_handle.clone(), self.disable_file_syncing))))
             .child(crate::labelled(
                 t::instance::starter_tips::label(),
                 Checkbox::new("starter_tips").label(t::instance::starter_tips::hide()).checked(self.hide_starter_tips).on_click(cx.listener(|page, value, _, _| {

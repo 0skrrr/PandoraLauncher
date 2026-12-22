@@ -819,9 +819,11 @@ impl BackendState {
     pub fn apply_syncing_to_instance(&self, id: InstanceID) {
         let mut instances = self.instance_state.write();
 
-        let (disable, hide_starter_tips, path) = if let Some(instance) = instances.instances.get_mut(id) {
+        let config = self.config.lock().get().clone();
+        let (disable, hide_starter_tips, path, sync_targets) = if let Some(instance) = instances.instances.get_mut(id) {
             let configuration = instance.configuration.get();
-            (configuration.disable_file_syncing, configuration.hide_starter_tips, instance.dot_minecraft_path.clone())
+            (configuration.disable_file_syncing, configuration.hide_starter_tips, instance.dot_minecraft_path.clone(),
+                crate::instance_defaults::without(&config.sync_targets, configuration))
         } else {
             return;
         };
@@ -829,8 +831,7 @@ impl BackendState {
         if disable {
             crate::syncing::apply_to_instance(&SyncTargets::default(), 0, &self.directories, path.clone(), &mut instances);
         } else {
-            let config = self.config.lock().get().clone();
-            crate::syncing::apply_to_instance(&config.sync_targets, config.sizing_preset, &self.directories, path.clone(), &mut instances);
+            crate::syncing::apply_to_instance(&sync_targets, config.sizing_preset, &self.directories, path.clone(), &mut instances);
         }
 
         if hide_starter_tips {
@@ -1401,6 +1402,7 @@ impl BackendState {
         _ = std::fs::create_dir_all(&instance_dir);
 
         let mut instance_info = InstanceConfiguration::new(version.into(), loader);
+        crate::instance_defaults::start_from_default(&mut self.instance_state.write(), &mut instance_info, &instance_dir);
 
         match icon {
             Some(EmbeddedOrRaw::Embedded(e)) => {

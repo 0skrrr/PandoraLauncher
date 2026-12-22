@@ -18,6 +18,7 @@ mod export;
 mod fs;
 mod install_content;
 mod instance;
+mod instance_defaults;
 mod instance_sync;
 mod java_manifest;
 mod launch;

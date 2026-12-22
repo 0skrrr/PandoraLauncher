@@ -35,6 +35,7 @@ pub fn build(menu: PopupMenu, instance: &InstanceEntry, data: &DataEntities, cx:
         }),
     };
     let pinned = is_pinned(&name, cx);
+    let default = instance.configuration.default_for_new;
 
     menu.item(start)
         .item(PopupMenuItem::new(t::shell::settings()).on_click({
@@ -60,6 +61,10 @@ pub fn build(menu: PopupMenu, instance: &InstanceEntry, data: &DataEntities, cx:
                 }
                 cx.refresh_windows();
             }
+        }))
+        .item(PopupMenuItem::new(if default { t::instance_menu::not_default() } else { t::instance_menu::default() }).on_click({
+            let backend = backend.clone();
+            move |_, _, _| backend.send(MessageToBackend::SetDefaultInstance { id, value: !default })
         }))
         .item(PopupMenuItem::new(t::instance_menu::move_to_group()).on_click({
             let (name, instances, backend) = (name.clone(), instances.clone(), backend.clone());

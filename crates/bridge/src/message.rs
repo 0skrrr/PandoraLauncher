@@ -113,6 +113,17 @@ pub enum MessageToBackend {
         id: InstanceID,
         disable_file_syncing: bool,
     },
+    /// Turns the sync of one file or folder on or off for one instance.
+    SetInstanceSync {
+        id: InstanceID,
+        target: Arc<str>,
+        on: bool,
+    },
+    /// Whether new instances take their settings from this one.
+    SetDefaultInstance {
+        id: InstanceID,
+        value: bool,
+    },
     SetInstanceHideStarterTips {
         id: InstanceID,
         hide_starter_tips: bool,
