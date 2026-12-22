@@ -611,6 +611,8 @@ impl BackendState {
                 let mut original_mod_changes = instance.frozen_mods_folder.then(|| FolderChanges::no_changes());
 
                 let mut deletion = crate::dependencies::Deletion::new(instance, &directories);
+                let root_path = instance.root_path.clone();
+                let trash = crate::recently_deleted::FileBatch::new(&self.directories, &root_path, format!("{} (deleted content)", instance.name));
 
                 for mod_id in mod_ids {
                     let Some((instance_mod, folder)) = instance.try_get_content(mod_id) else {
@@ -620,7 +622,11 @@ impl BackendState {
 
                     let content_path = directories.resolve(instance_mod.instance_path());
                     deletion.before_delete(&content_path);
-                    _ = std::fs::remove_file(&content_path);
+                    if let Err(err) = trash.move_in(&content_path) {
+                        self.send.send_error(format!("Unable to delete {}: {err}", instance_mod.relative_path.as_str()));
+                        continue;
+                    }
+                    log::info!("Moved {content_path:?} to Recently deleted");
 
                     let aux_path = crate::fs::pandora_aux_path_for_content(&directories, instance_mod);
                     if let Some(aux_path) = aux_path {
