@@ -85,6 +85,8 @@ pub struct ContentListDelegate {
     selected: FxHashSet<u64>,
     selected_range: FxHashSet<u64>,
     last_clicked_non_range: Option<u64>,
+    /// Only shows these mods, if set.
+    pub only: Option<std::collections::BTreeSet<String>>,
 }
 
 impl ContentListDelegate {
@@ -116,6 +118,7 @@ impl ContentListDelegate {
             selected: FxHashSet::default(),
             selected_range: FxHashSet::default(),
             last_clicked_non_range: None,
+            only: None,
         }
     }
 
@@ -555,6 +558,10 @@ impl ContentListDelegate {
         let mut items = Vec::with_capacity(new_content.len());
 
         for modification in new_content.iter() {
+            if self.only.as_ref().is_some_and(|only| !only.contains(&crate::pages::instance::content_subpage::groups::key(modification))) {
+                continue;
+            }
+
             let mut inner_children = Vec::new();
 
             let extra = &modification.content_summary.extra;
@@ -768,6 +775,10 @@ impl ContentListDelegate {
 
     fn is_selected(&self, element_id: u64) -> bool {
         self.selected.contains(&element_id) || self.selected_range.contains(&element_id)
+    }
+
+    pub fn selected_content(&self) -> impl Iterator<Item = &InstanceContentSummary> {
+        self.content.iter().filter(|summary| self.is_selected(summary.filename_hash))
     }
 
     pub fn clear_selection(&mut self) {

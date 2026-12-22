@@ -1,5 +1,6 @@
 use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
+pub mod groups;
 mod toolbar;
 
 use std::{path::{Path, PathBuf}, sync::Arc};
@@ -33,6 +34,8 @@ pub struct InstanceContentSubpage {
 
     needs_update_check: bool,
     update_count: usize,
+    /// The mod group that is shown.
+    group: Option<String>,
 
     _add_from_file_task: Option<Task<()>>,
 }
@@ -230,7 +233,7 @@ impl InstanceContentSubpage {
             cx.notify();
         }).detach();
 
-        Self {
+        let this = Self {
             content_type,
             instance: instance_id,
             instance_loader,
@@ -244,8 +247,11 @@ impl InstanceContentSubpage {
             sort_dropdown,
             needs_update_check,
             update_count,
+            group: None,
             _add_from_file_task: None,
-        }
+        };
+        this.init_groups(cx);
+        this
     }
 
     fn install_paths(&self, paths: &[PathBuf]) {
@@ -409,9 +415,11 @@ impl Render for InstanceContentSubpage {
             .top(px(4.0))
             .right(px(12.0));
 
+        let groups = self.render_groups(cx);
         let theme = cx.theme();
         v_flex().p_4().size_full()
             .child(header)
+            .children(groups)
             .child(div()
                 .id("content-list-area")
                 .relative()

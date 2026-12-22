@@ -5349,3 +5349,21 @@ en = "Removed mods go to Recently deleted."
 en = "Keep"
 [unused_mods.remove]
 en = "Remove"
+[mod_groups.all]
+en = "All"
+[mod_groups.add_to_group]
+en = "Add ${count: usize} to group"
+[mod_groups.new_group]
+en = "New group"
+[mod_groups.take_out]
+en = "Take out of group"
+[mod_groups.rename]
+en = "Rename group"
+[mod_groups.ungroup]
+en = "Ungroup"
+[mod_groups.on_count]
+en = "${on: usize} of ${total: usize} on"
+[mod_groups.name]
+en = "Name, such as Performance"
+[mod_groups.save]
+en = "Save"

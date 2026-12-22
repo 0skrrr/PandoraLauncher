@@ -988,13 +988,16 @@ impl BackendState {
                 };
 
                 let modpack_path = directories.resolve(summary.instance_path());
+                let modpack_name = summary.content_summary.name.clone().unwrap_or_else(|| summary.filename.clone());
 
                 let mod_copies = self.apply_modpack_and_collect_mods(loader, minecraft_version,
                     &[summary], &directories, &modal_action).await;
 
                 let copy_tracker = modal_action.push_tracker("Copying mod files".into());
+                let unzipped = mod_copies.iter().map(|copy| copy.path.to_path(&directories.content_folders[ContentFolder::Mods])).collect();
                 self.apply_copies_to_mods_dir(mod_copies, &directories.content_folders[ContentFolder::Mods], &copy_tracker);
                 copy_tracker.set_finished(ProgressTrackerFinishType::Normal);
+                crate::mod_groups::add_unzipped(self, id, &modpack_name, unzipped);
 
                 if let Err(err) = std::fs::remove_file(modpack_path) {
                     self.send.send_error(format!("Unable to delete original modpack: {err}"));
@@ -1997,6 +2000,8 @@ impl BackendState {
             MessageToBackend::StartModSearch { id } => crate::mod_search::start(self, id),
             MessageToBackend::AnswerModSearch { id, still_broken } => crate::mod_search::answer(self, id, still_broken),
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
+            MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
+            MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
             MessageToBackend::RemoveUnusedMods { id, files } => crate::dependencies::remove_unused(self, id, &files),
             MessageToBackend::FindOldVersions { content } => {
                 tokio::spawn(crate::local_file::find_old_versions(self.clone(), content));

@@ -352,6 +352,9 @@ pub enum MessageToBackend {
     AnswerModSearch { id: InstanceID, still_broken: bool },
     StopModSearch { id: InstanceID },
     UndoLastUpdate { id: InstanceID },
+    /// Answered with `ModGroupsChanged`.
+    LoadModGroups { id: InstanceID },
+    SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
     RemoveUnusedMods { id: InstanceID, files: Vec<Arc<str>> },
     /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
     FindOldVersions { content: ContentInstall },
@@ -400,6 +403,10 @@ pub enum MessageToFrontend {
     UnusedModsFound {
         id: InstanceID,
         mods: Vec<crate::dependencies::UnusedMod>,
+    },
+    ModGroupsChanged {
+        id: InstanceID,
+        groups: Vec<schema::mod_groups::ModGroup>,
     },
     OldVersionsFound {
         content: ContentInstall,

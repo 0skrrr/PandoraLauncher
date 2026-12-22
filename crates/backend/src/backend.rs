@@ -1781,7 +1781,7 @@ pub enum LoginError {
 }
 
 pub struct PrelaunchModCopy {
-    path: SafePath,
+    pub path: SafePath,
     source: PrelaunchModCopySource
 }
 

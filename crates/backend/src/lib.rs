@@ -28,6 +28,7 @@ mod metadata;
 mod mod_metadata;
 mod dependencies;
 mod local_file;
+mod mod_groups;
 mod mod_search;
 mod undo_update;
 mod id_slab;

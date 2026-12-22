@@ -136,6 +136,9 @@ impl Processor {
             MessageToFrontend::ModSearchUpdated { id, status } => {
                 crate::modals::find_broken_mod::set_status(id, status, cx);
             },
+            MessageToFrontend::ModGroupsChanged { id, groups } => {
+                crate::pages::instance::content_subpage::groups::set_groups(id, groups, cx);
+            },
             MessageToFrontend::UnusedModsFound { .. } => {
                 self.with_main_window(message, cx, |processor, message, window, cx| {
                     let MessageToFrontend::UnusedModsFound { id, mods } = message else { unreachable!() };
