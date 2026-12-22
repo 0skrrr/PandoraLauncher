@@ -72,7 +72,7 @@ fn guess_configuration(minecraft: &Path) -> InstanceConfiguration {
 /// Mod loaders write the version in the log when the game starts.
 fn from_log(log: &str) -> Option<(String, Loader)> {
     log.lines().find_map(|line| {
-        if let Some((_, rest)) = line.split_once(": Loading Minecraft ") {
+        if let Some((_, rest)) = line.split_once(" Loading Minecraft ") {
             let (version, loader) = rest.split_once(" with ")?;
             return (loader.starts_with("Fabric") || loader.starts_with("Quilt")).then(|| (version.into(), Loader::Fabric));
         }
@@ -147,7 +147,21 @@ fn to_copy(minecraft: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 fn size_of(path: &Path) -> u64 {
-    WalkDir::new(path).into_iter().flatten().filter_map(|entry| entry.metadata().ok()).filter(|metadata| metadata.is_file()).map(|metadata| metadata.len()).sum()
+    walk(path).flatten().filter_map(|entry| entry.metadata().ok()).filter(|metadata| metadata.is_file()).map(|metadata| metadata.len()).sum()
+}
+
+/// Everything in a file or folder, with what's behind links. A link that leads nowhere or back to a
+/// folder above it is left out.
+fn walk(path: &Path) -> impl Iterator<Item = io::Result<walkdir::DirEntry>> {
+    let leads_up = |link: &Path| {
+        let (target, folder) = (link.canonicalize().ok(), link.parent().and_then(|folder| folder.canonicalize().ok()));
+        target.zip(folder).is_some_and(|(target, folder)| folder.starts_with(target))
+    };
+    WalkDir::new(path).follow_links(true).into_iter().filter_entry(move |entry| !entry.path_is_symlink() || !leads_up(entry.path())).filter_map(|entry| match entry {
+        Ok(entry) => Some(Ok(entry)),
+        Err(err) if err.loop_ancestor().is_some() || err.path().is_some_and(|path| path.is_symlink() && !path.exists()) => None,
+        Err(err) => Some(Err(err.into())),
+    })
 }
 
 /// Copies the folder into a new instance called `folder.name`.
@@ -187,24 +201,24 @@ fn copy_files(folder: &FoundFolder, instance: &Path, progress: &dyn Fn(u64)) -> 
     std::fs::create_dir(&minecraft)?;
     let mut done = 0;
     for path in to_copy(&folder.minecraft)? {
-        let to = minecraft.join(path.file_name().unwrap_or_default());
-        if path.is_dir() {
-            std::fs::create_dir(&to)?;
-            let copied = std::cell::Cell::new(0);
-            crate::fs::copy_content_recursive(&path, &to, true, &|now, _| {
-                copied.set(now);
-                progress(done + now);
-            })?;
-            done += copied.get();
-        } else {
-            done += std::fs::copy(&path, &to)?;
-            progress(done);
+        // Links are copied as what they lead to, or the new instance would change the old one's files.
+        for entry in walk(&path) {
+            let entry = entry?;
+            let to = minecraft.join(entry.path().strip_prefix(&folder.minecraft).map_err(io::Error::other)?);
+            if entry.file_type().is_dir() {
+                std::fs::create_dir(&to)?;
+            } else if entry.file_type().is_file() {
+                done += std::fs::copy(entry.path(), &to)?;
+                progress(done);
+            }
         }
     }
     if let Some(icon) = &folder.icon {
         std::fs::copy(icon, instance.join("icon.png"))?;
     }
-    crate::fs::write_safe(&instance.join("info_v1.json"), &serde_json::to_vec(&folder.configuration)?)
+    // An instance of Pandora can be the one that new instances copy, but there's only one.
+    let configuration = InstanceConfiguration { default_for_new: false, ..folder.configuration.clone() };
+    crate::fs::write_safe(&instance.join("info_v1.json"), &serde_json::to_vec(&configuration)?)
 }
 
 #[cfg(test)]
@@ -224,6 +238,35 @@ mod tests {
         assert_eq!(guess("[main/INFO]: ModLauncher running: args [--username, A, --fml.forgeVersion, 47.2.0, --fml.mcVersion, 1.20.1, --fml.mcpVersion, 1]"), Some(("1.20.1".into(), Loader::Forge)));
         assert_eq!(guess("[main/INFO]: ModLauncher running: args [--fml.neoForgeVersion, 21.1.72, --fml.mcVersion, 1.21.1]"), Some(("1.21.1".into(), Loader::NeoForge)));
         assert_eq!(guess("Loading"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copies_what_is_behind_links() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDir::new(line!());
+        let minecraft = temp.path().join("old/.minecraft");
+        write(minecraft.join("options.txt"), "fov:1");
+        write(temp.path().join("old/worlds/World/level.dat"), "abc");
+        write(temp.path().join("old/mods/a.jar"), "jar");
+        std::fs::create_dir(minecraft.join("mods")).unwrap();
+        symlink("../worlds", minecraft.join("saves")).unwrap();
+        symlink("../../mods/a.jar", minecraft.join("mods/a.jar")).unwrap();
+        symlink("nowhere", minecraft.join("mods/gone.jar")).unwrap();
+        symlink("..", minecraft.join("mods/loop")).unwrap();
+
+        let mut found = find(&minecraft).unwrap();
+        found.configuration.default_for_new = true;
+        assert_eq!(found.size, 11);
+        let instance = temp.path().join("Copy");
+        copy(&found, &instance, &|_| {}).unwrap();
+        let copied = instance.join(".minecraft");
+        std::fs::write(copied.join("saves/World/level.dat"), "new").unwrap();
+        std::fs::write(copied.join("mods/a.jar"), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(minecraft.join("saves/World/level.dat")).unwrap(), "abc");
+        assert_eq!(std::fs::read_to_string(minecraft.join("mods/a.jar")).unwrap(), "jar");
+        assert!(!copied.join("mods/gone.jar").is_symlink() && !copied.join("mods/loop").exists());
+        assert!(!find(&instance).unwrap().configuration.default_for_new);
     }
 
     #[test]
