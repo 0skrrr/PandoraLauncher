@@ -48,7 +48,10 @@ fn is_pack(path: &Path) -> bool {
 /// Whether the zip file is a data pack, and not a resource pack or something else.
 fn has_data(path: &Path) -> io::Result<bool> {
     let zip = ZipArchive::new(io::BufReader::new(std::fs::File::open(path)?))?;
-    let has_data = zip.file_names().any(|name| name.starts_with("data/"));
+    // A pack can also have its data in folders that are only for some versions of the game.
+    let has_data = zip.file_names().any(|name| {
+        name.starts_with("data/") || name.split_once('/').is_some_and(|(folder, path)| folder != "assets" && path.starts_with("data/"))
+    });
     Ok(has_data && zip.index_for_name("pack.mcmeta").is_some())
 }
 
@@ -62,14 +65,20 @@ pub fn add(world: &Path, files: &[PathBuf]) -> io::Result<()> {
         if !is_pack(file) || !has_data(file).unwrap_or(false) {
             return Err(io::Error::other(format!("{shown} isn't a data pack")));
         }
-        if world.join(ON).join(name).exists() || world.join(OFF).join(name).exists() {
+        if copies.iter().any(|(_, to)| *to == folder.join(name)) || world.join(ON).join(name).exists() || world.join(OFF).join(name).exists() {
             return Err(io::Error::other(format!("The world has a data pack called {shown} already")));
         }
         copies.push((file, folder.join(name)));
     }
     std::fs::create_dir_all(&folder)?;
-    for (file, to) in copies {
-        std::fs::copy(file, to)?;
+    for (index, (file, to)) in copies.iter().enumerate() {
+        if let Err(err) = std::fs::copy(file, to) {
+            // Half of a pack would keep the world from loading.
+            for (_, to) in &copies[..=index] {
+                _ = std::fs::remove_file(to);
+            }
+            return Err(err);
+        }
     }
     Ok(())
 }
@@ -127,6 +136,12 @@ mod tests {
         assert!(show(&world).is_empty());
         add(&world, &[good.clone()]).unwrap();
         assert!(add(&world, &[good]).is_err());
+
+        // Its data is only for some versions of the game.
+        let overlay = temp.path().join("Overlay.zip");
+        zip(&overlay, &["pack.mcmeta", "v88/data/minecraft/x.json"]);
+        add(&world, &[overlay]).unwrap();
+        std::fs::remove_file(world.join("datapacks/Overlay.zip")).unwrap();
 
         // A pack can be a folder too. Other folders and files aren't packs.
         std::fs::create_dir_all(world.join("datapacks/mine")).unwrap();
