@@ -37,6 +37,8 @@ use crate::{
     },
 };
 
+mod server;
+
 #[derive(Debug)]
 enum ExportError {
     Cancelled,
@@ -139,6 +141,7 @@ pub async fn export_instance(
         ExportFormat::Zip => export_instance_zip(&backend, &instance, &options, &output, &modal_action).await,
         ExportFormat::Modrinth => export_modrinth_pack(&backend, &instance, &options, &output, &modal_action).await,
         ExportFormat::Curseforge => export_curseforge_pack(&backend, &instance, &options, &output, &modal_action).await,
+        ExportFormat::Server => server::export_server_pack(&backend, id, &instance, &options, &output, &modal_action).await,
     };
 
     if let Err(error) = result {

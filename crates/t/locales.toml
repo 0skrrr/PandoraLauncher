@@ -5551,3 +5551,7 @@ en = "Mods are programs that run on your computer, so only follow people you tru
 en = "Follow"
 [shared_pack.follow_error]
 en = "Unable to follow the pack"
+[instance.export.format.server]
+en = "Server Pack (.zip)"
+[instance.export.server_about]
+en = "The mods that a server needs, with their settings, to unzip into the server's folder. Mods that only do something in the game itself, such as shaders and minimaps, are left out. A README in it lists them."

@@ -8,7 +8,7 @@ use std::{io::{self, Read, Write}, path::{Path, PathBuf}, sync::Arc, time::Durat
 
 use bridge::{
     install::{ContentDownload, ContentInstall, ContentInstallFile, ContentInstallPath, InstallTarget},
-    instance::{ContentFolder, ContentSummary, ContentType, InstanceID, InstancePath},
+    instance::{ContentFolder, ContentSummary, ContentType, InstanceContentSummary, InstanceID, InstancePath},
     message::{EmbeddedOrRaw, ExportCurseforgeOptions, ExportFormat, ExportModrinthOptions, ExportOptions, MessageToFrontend},
     modal_action::{ModalAction, ProgressTrackerFinishType},
     safe_path::SafePath,
@@ -364,10 +364,7 @@ async fn try_share(backend: &Arc<BackendState>, id: InstanceID, to: PathBuf, mod
         (instance.root_path.clone(), instance.name)
     };
     let mods = Instance::load_content(backend.clone(), id, ContentFolder::Mods).await.unwrap_or_default();
-    if let Some(modpack) = mods.iter().find(|summary| is_modpack(&summary.content_summary)) {
-        let name = modpack.content_summary.name.as_deref().unwrap_or(modpack.relative_path.as_str());
-        return Err(format!("{name} is a modpack, and a pack can't have another one in it. Unzip it in the Content tab first."));
-    }
+    no_modpacks(&mods)?;
 
     // Friends see this as the version, so it tells them how new it is.
     let version: Arc<str> = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string().into();
@@ -395,8 +392,13 @@ async fn try_share(backend: &Arc<BackendState>, id: InstanceID, to: PathBuf, mod
     Ok(())
 }
 
-fn is_modpack(summary: &ContentSummary) -> bool {
-    matches!(summary.extra, ContentType::ModrinthModpack { .. } | ContentType::CurseforgeModpack { .. })
+/// The mods of a modpack aren't in the mods folder, so they would be missing from an export.
+pub fn no_modpacks(mods: &[InstanceContentSummary]) -> Result<(), String> {
+    let Some(modpack) = mods.iter().find(|summary| summary.content_summary.extra.modpack_files().is_some()) else {
+        return Ok(());
+    };
+    let name = modpack.content_summary.name.as_deref().unwrap_or(modpack.relative_path.as_str());
+    Err(format!("{name} is a modpack, and its mods can't be exported while they are inside it. Unzip it in the Content tab first."))
 }
 
 #[cfg(test)]

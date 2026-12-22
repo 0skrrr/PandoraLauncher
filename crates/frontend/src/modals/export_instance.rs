@@ -57,6 +57,7 @@ impl ExportInstanceModalState {
             SharedString::new_static(t::instance::export::format::zip()),
             SharedString::new_static(t::instance::export::format::modrinth()),
             SharedString::new_static(t::instance::export::format::curseforge()),
+            SharedString::new_static(t::instance::export::format::server()),
         ];
         let format_select_state = cx.new(|cx| {
             let mut state = SelectState::new(format_options.clone(), None, window, cx);
@@ -118,6 +119,7 @@ impl ExportInstanceModalState {
                 0 => ExportFormat::Zip,
                 1 => ExportFormat::Modrinth,
                 2 => ExportFormat::Curseforge,
+                3 => ExportFormat::Server,
                 _ => ExportFormat::Zip,
             };
             cx.notify();
@@ -255,7 +257,10 @@ impl ExportInstanceModalState {
         let content = v_flex()
             .gap_3()
             .child(labelled(t::instance::export::format::label(), format_group))
-            .child(labelled(t::instance::export::options(), common_options))
+            .map(|this| match self.format {
+                ExportFormat::Server => this.child(t::instance::export::server_about()),
+                _ => this.child(labelled(t::instance::export::options(), common_options)),
+            })
             .when(self.format == ExportFormat::Modrinth, |this| {
                 this.child(labelled(t::instance::export::modrinth_options(), modrinth_options))
             })
@@ -292,6 +297,7 @@ impl ExportInstanceModalState {
                                     ExportFormat::Zip => format!("{}.zip", instance_name),
                                     ExportFormat::Modrinth => format!("{}.mrpack", instance_name),
                                     ExportFormat::Curseforge => format!("{}.zip", instance_name),
+                                    ExportFormat::Server => format!("{} server.zip", instance_name),
                                 };
 
                                 let user_dirs = directories::UserDirs::new();
@@ -312,7 +318,7 @@ impl ExportInstanceModalState {
                                     let extension = match format {
                                         ExportFormat::Zip => "zip",
                                         ExportFormat::Modrinth => "mrpack",
-                                        ExportFormat::Curseforge => "zip",
+                                        ExportFormat::Curseforge | ExportFormat::Server => "zip",
                                     };
                                     if path.extension().is_none() {
                                         path.set_extension(extension);

@@ -22,6 +22,8 @@ pub enum ExportFormat {
     Zip,
     Modrinth,
     Curseforge,
+    /// The mods that a server needs and their settings.
+    Server,
 }
 
 #[derive(Debug, Clone)]
