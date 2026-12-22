@@ -238,7 +238,13 @@ mod tests {
 
     fn make_old(path: &Path) {
         let old = SystemTime::now() - Duration::from_secs(3 * 24 * 60 * 60);
-        File::options().write(true).open(path).unwrap().set_times(FileTimes::new().set_modified(old)).unwrap();
+        let mut options = File::options();
+        #[cfg(not(windows))]
+        options.read(true);
+        // The right to change the time, and FILE_FLAG_BACKUP_SEMANTICS to open folders too.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, 0x100), 0x0200_0000);
+        options.open(path).unwrap().set_times(FileTimes::new().set_modified(old)).unwrap();
     }
 
     fn in_library(library: &Path, content: &str) -> Hash {
