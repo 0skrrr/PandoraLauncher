@@ -587,7 +587,12 @@ impl BackendState {
             if killed && instance.processes.is_empty() && instance.closing_processes.is_empty() {
                 tokio::task::spawn(crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance.root_path.clone()));
                 let (directories, name) = (self.directories.clone(), instance.name);
-                tokio::task::spawn_blocking(move || crate::skins_met::collect(&directories, &name, played));
+                let (client, log) = (self.http_client_provider.client(), instance.dot_minecraft_path.join("logs/latest.log"));
+                tokio::task::spawn(async move {
+                    let collecting = directories.clone();
+                    _ = tokio::task::spawn_blocking(move || crate::skins_met::collect(&collecting, &name, played)).await;
+                    _ = crate::skin_names::find(client, directories, vec![log], &Default::default()).await;
+                });
                 closed_any = true;
             }
             any_process_alive |= !instance.processes.is_empty() || !instance.closing_processes.is_empty();

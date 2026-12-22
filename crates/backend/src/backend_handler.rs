@@ -166,6 +166,29 @@ impl BackendState {
                 let backend = self.clone();
                 tokio::task::spawn_blocking(move || channel.send(crate::skins_met::list(&backend.directories)));
             },
+            MessageToBackend::FindSkinNames { channel, modal_action } => {
+                let folders: Vec<_> = self.instance_state.read().instances.iter().map(|instance| instance.dot_minecraft_path.join("logs")).collect();
+                let backend = self.clone();
+                tokio::task::spawn(async move {
+                    let mut logs: Vec<_> = folders.iter().flat_map(|folder| crate::skin_names::logs(folder)).collect();
+                    logs.sort_by(|a, b| b.cmp(a));
+                    let logs = logs.into_iter().map(|(_, log)| log).collect();
+                    let find = crate::skin_names::find(backend.http_client_provider.client(), backend.directories.clone(), logs, &modal_action);
+                    let result = tokio::select! {
+                        result = find => result.map(Some),
+                        _ = modal_action.request_cancel.cancelled() => Ok(None),
+                    };
+                    match result {
+                        Ok(Some(0)) => backend.send.send_info("No new names found"),
+                        Ok(Some(found)) => backend.send.send_success(format!("Found the names for {found} skins")),
+                        Ok(None) => {},
+                        Err(err) => modal_action.set_finished_with_error(err),
+                    }
+                    modal_action.set_finished();
+                    // What was found before it stopped is kept.
+                    _ = tokio::task::spawn_blocking(move || channel.send(crate::skins_met::list(&backend.directories))).await;
+                });
+            },
             MessageToBackend::FindUnusedFiles { channel } => {
                 let backend = self.clone();
                 tokio::task::spawn(async move { channel.send(crate::unused_files::find(&backend).await) });
@@ -2293,7 +2316,7 @@ impl BackendState {
         Some(id)
     }
 
-    fn extract_skin_url_from_profile(profile_json: &str) -> Option<Arc<str>> {
+    pub(crate) fn extract_skin_url_from_profile(profile_json: &str) -> Option<Arc<str>> {
         use base64::Engine;
         let parsed: serde_json::Value = serde_json::from_str(profile_json).ok()?;
         for prop in parsed["properties"].as_array()? {

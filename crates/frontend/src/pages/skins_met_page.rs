@@ -2,20 +2,23 @@
 
 use std::ops::Range;
 
-use bridge::{message::{MessageToBackend, UrlOrFile}, skins_met::SkinMet};
+use bridge::{message::{MessageToBackend, UrlOrFile}, modal_action::ModalAction, skins_met::SkinMet};
 use chrono::{DateTime, Local};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, button::Button, h_flex, menu::{DropdownMenu, PopupMenuItem}, scroll::Scrollbar, v_flex};
+use gpui_component::{ActiveTheme as _, button::Button, h_flex, input::{Input, InputEvent, InputState}, menu::{DropdownMenu, PopupMenuItem}, scroll::Scrollbar, v_flex};
 use schema::minecraft_profile::SkinVariant;
 
 use crate::{
     component::{
         pixel::{Frame, FrameColors, display_font, keyboard_focus, token_color},
         pixel_button::PxButton,
+        pixel_field::PixelField,
         player_model_widget::PlayerModelWidget,
     },
     entity::DataEntities,
     icon::PandoraIcon,
+    interface_config::InterfaceConfig,
+    modals::generic::show_modal,
     pages::page::Page,
     skin_renderer::determine_skin_variant,
     skin_thumbnail_cache::{SkinThumbnailCache, THUMB_HEIGHT, THUMB_WIDTH},
@@ -31,9 +34,11 @@ pub struct SkinsMetPage {
     /// `None` while looking for them.
     all: Option<Vec<SkinMet>>,
     _find_task: Task<()>,
-    /// The ones of the chosen instance.
+    /// The ones of the chosen instance, whose player has the name searched for.
     shown: Vec<SkinMet>,
     only: Option<SharedString>,
+    search: Entity<InputState>,
+    _search_changed: Subscription,
     selected: Option<SkinMet>,
     model: Option<Entity<PlayerModelWidget>>,
     thumbnails: Entity<SkinThumbnailCache>,
@@ -46,30 +51,33 @@ fn instance_name(met: &SkinMet) -> SharedString {
     met.instance.clone().map_or_else(|| t::skins_met::unknown_instance().into(), SharedString::from)
 }
 
+/// Everyone known to wear it.
+fn players(met: &SkinMet, cx: &App) -> Option<SharedString> {
+    (!met.players.is_empty() && !InterfaceConfig::get(cx).hide_usernames).then(|| met.players.join(", ").into())
+}
+
 fn variant(met: &SkinMet) -> SkinVariant {
     determine_skin_variant(&met.skin).unwrap_or(SkinVariant::Classic)
 }
 
 impl SkinsMetPage {
-    pub fn new(data: &DataEntities, _: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(data: &DataEntities, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (channel, found) = tokio::sync::oneshot::channel();
         data.backend_handle.send(MessageToBackend::FindSkinsMet { channel });
-        let find_task = cx.spawn(async move |page, cx| {
-            let found = found.await.unwrap_or_default();
-            _ = page.update(cx, |page: &mut Self, cx| {
-                if let Some(first) = found.first() {
-                    page.select(first.clone(), cx);
-                }
-                page.all = Some(found);
-                page.filter(None, cx);
-            });
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t::skins_met::search()).clean_on_escape());
+        let search_changed = cx.subscribe(&search, |page: &mut Self, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                page.filter(cx);
+            }
         });
         Self {
             data: data.clone(),
             all: None,
-            _find_task: find_task,
+            _find_task: Self::show_found(found, cx),
             shown: Vec::new(),
             only: None,
+            search,
+            _search_changed: search_changed,
             selected: None,
             model: None,
             thumbnails: SkinThumbnailCache::new(cx),
@@ -78,9 +86,34 @@ impl SkinsMetPage {
         }
     }
 
-    fn filter(&mut self, only: Option<SharedString>, cx: &mut Context<Self>) {
-        self.shown = self.all.iter().flatten().filter(|met| only.is_none() || only == Some(instance_name(met))).cloned().collect();
-        self.only = only;
+    fn show_found(found: tokio::sync::oneshot::Receiver<Vec<SkinMet>>, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |page, cx| {
+            let Ok(found) = found.await else { return };
+            _ = page.update(cx, |page, cx| {
+                let selected = page.selected.as_ref().and_then(|selected| found.iter().find(|met| met.path == selected.path));
+                if let Some(met) = selected.or(found.first()) {
+                    page.select(met.clone(), cx);
+                }
+                page.all = Some(found);
+                page.filter(cx);
+            });
+        })
+    }
+
+    fn find_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let modal_action = ModalAction::default();
+        let (channel, found) = tokio::sync::oneshot::channel();
+        self.data.backend_handle.send(MessageToBackend::FindSkinNames { channel, modal_action: modal_action.clone() });
+        self._find_task = Self::show_found(found, cx);
+        show_modal(window, cx, t::skins_met::find_names().into(), t::skins_met::find_names_error().into(), modal_action);
+    }
+
+    fn filter(&mut self, cx: &mut Context<Self>) {
+        let search = self.search.read(cx).value().trim().to_lowercase();
+        self.shown = self.all.iter().flatten()
+            .filter(|met| self.only.is_none() || self.only == Some(instance_name(met)))
+            .filter(|met| search.is_empty() || players(met, cx).is_some_and(|players| players.to_lowercase().contains(&search)))
+            .cloned().collect();
         cx.notify();
     }
 
@@ -126,7 +159,11 @@ impl SkinsMetPage {
 
         let cell = div().id(id.clone()).group(group).w(CELL).flex_none().cursor_pointer()
             .child(frame)
-            .child(div().pt_1().text_sm().truncate().child(instance_name(met)))
+            .child(div().pt_1().text_sm().truncate().map(|this| match players(met, cx) {
+                Some(players) => this.child(players),
+                None => this.text_color(muted).child(t::skins_met::unknown_player()),
+            }))
+            .child(div().text_sm().text_color(muted).truncate().child(instance_name(met)))
             .child(div().text_sm().text_color(muted).child(date))
             .on_click(cx.listener({
                 let met = met.clone();
@@ -146,7 +183,10 @@ impl SkinsMetPage {
             .icon(PandoraIcon::ChevronDown)
             .dropdown_menu(move |menu, window, _| {
                 let item = |label: SharedString, only: Option<SharedString>| {
-                    PopupMenuItem::new(label).on_click(window.listener_for(&page, move |page, _, _, cx| page.filter(only.clone(), cx)))
+                    PopupMenuItem::new(label).on_click(window.listener_for(&page, move |page, _, _, cx| {
+                        page.only = only.clone();
+                        page.filter(cx);
+                    }))
                 };
                 let menu = menu.item(item(t::screenshots::all_instances().into(), None));
                 names.iter().fold(menu, |menu, name| menu.item(item(name.clone(), Some(name.clone()))))
@@ -200,6 +240,9 @@ impl Render for SkinsMetPage {
         let list = v_flex().flex_1().min_w_0().h_full().gap_4()
             .child(h_flex().gap_3()
                 .child(self.render_filter(cx))
+                .child(Input::new(&self.search).w(px(200.0)).pixel_field(cx))
+                .child(PxButton::new("find-names").icon(PandoraIcon::Search).label(t::skins_met::find_names())
+                    .on_click(cx.listener(|page, _, window, cx| page.find_names(window, cx))))
                 .child(div().text_color(muted).child(t::skins_met::count(self.shown.len()))))
             .child(div().relative().flex_1().min_h_0().w_full()
                 .child(measure)

@@ -5461,6 +5461,14 @@ en = "Looking for skins"
 en = "No skins yet. Play on a server, and the skins of the players you meet show up here."
 [skins_met.unknown_instance]
 en = "Unknown instance"
+[skins_met.unknown_player]
+en = "Unknown player"
+[skins_met.search]
+en = "Player name"
+[skins_met.find_names]
+en = "Find names"
+[skins_met.find_names_error]
+en = "Can't find names"
 [skins_met.add]
 en = "Add to my skins"
 [skins_met.added]

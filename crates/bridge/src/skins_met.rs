@@ -10,4 +10,6 @@ pub struct SkinMet {
     pub seen: SystemTime,
     /// `None` if Pandora didn't see which instance downloaded it.
     pub instance: Option<Arc<str>>,
+    /// The players known to wear it.
+    pub players: Vec<Arc<str>>,
 }

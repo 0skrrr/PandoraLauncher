@@ -1,6 +1,6 @@
 //! The skins of the players you met. The game keeps every skin it shows in `assets/skins`, one
 //! folder for all instances, so after a game what's new there is written down with the name of
-//! the instance. Whose skin it is isn't kept anywhere: the files are named after the picture.
+//! the instance. `skin_names` finds out whose skin it is.
 
 use std::{collections::BTreeMap, fs::DirEntry, path::Path, sync::Arc, time::{Duration, SystemTime}};
 
@@ -8,16 +8,17 @@ use bridge::skins_met::SkinMet;
 use image::GenericImageView;
 use parking_lot::Mutex;
 use schema::unique_bytes::UniqueBytes;
+use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{directories::LauncherDirectories, skin_manager::SkinManager};
+use crate::{directories::LauncherDirectories, skin_manager::SkinManager, skin_names::Names};
 
 /// File name of a skin to the instance that downloaded it.
 type Instances = BTreeMap<String, Arc<str>>;
 
-static WRITING: Mutex<()> = Mutex::new(());
+pub static WRITING: Mutex<()> = Mutex::new(());
 
 /// The files in `assets/skins`, which are in folders named after the start of their name.
-fn files(directories: &LauncherDirectories) -> impl Iterator<Item = (String, DirEntry, SystemTime)> {
+pub fn files(directories: &LauncherDirectories) -> impl Iterator<Item = (String, DirEntry, SystemTime)> {
     let folders = std::fs::read_dir(directories.assets_root_dir.join("skins")).into_iter().flatten().flatten();
     folders.flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten()).filter_map(|file| {
         let metadata = file.metadata().ok().filter(|metadata| metadata.is_file())?;
@@ -25,11 +26,18 @@ fn files(directories: &LauncherDirectories) -> impl Iterator<Item = (String, Dir
     })
 }
 
-fn load(path: &Path) -> Instances {
+pub fn load<T: Default + DeserializeOwned>(path: &Path) -> T {
     if !path.exists() {
-        return Instances::new();
+        return T::default();
     }
     crate::fs::read_json(path).inspect_err(|err| log::error!("Can't read {}: {err:?}", path.display())).unwrap_or_default()
+}
+
+pub fn save(path: &Path, value: &impl Serialize) {
+    let result = serde_json::to_vec(value).map_err(std::io::Error::other).and_then(|bytes| crate::fs::write_safe(path, &bytes));
+    if let Err(err) = result {
+        log::error!("Can't write {}: {err}", path.display());
+    }
 }
 
 /// Remembers that the skins downloaded in the last `played` are from this instance.
@@ -38,7 +46,7 @@ pub fn collect(directories: &LauncherDirectories, instance: &str, played: Durati
     let Some(started) = SystemTime::now().checked_sub(played + Duration::from_secs(2)) else { return };
     let _guard = WRITING.lock();
     let path = directories.root_launcher_dir.join("skins_met.json");
-    let mut instances = load(&path);
+    let mut instances: Instances = load(&path);
     let before = instances.len();
     for (name, _, seen) in files(directories) {
         if seen >= started {
@@ -49,15 +57,13 @@ pub fn collect(directories: &LauncherDirectories, instance: &str, played: Durati
         return;
     }
     log::info!("{instance} met {} new skins and capes", instances.len() - before);
-    let result = serde_json::to_vec(&instances).map_err(std::io::Error::other).and_then(|bytes| crate::fs::write_safe(&path, &bytes));
-    if let Err(err) = result {
-        log::error!("Can't write {}: {err}", path.display());
-    }
+    save(&path, &instances);
 }
 
 /// Every skin that is still there, newest first.
 pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
-    let instances = load(&directories.root_launcher_dir.join("skins_met.json"));
+    let instances: Instances = load(&directories.root_launcher_dir.join("skins_met.json"));
+    let names: Names = load(&crate::skin_names::path(directories));
     let mut skins: Vec<_> = files(directories).filter_map(|(name, file, seen)| {
         let bytes = std::fs::read(file.path()).ok()?;
         is_skin(&bytes).then(|| SkinMet {
@@ -65,6 +71,7 @@ pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
             path: file.path().into(),
             seen,
             instance: instances.get(&name).cloned(),
+            players: names.get(&name).into_iter().flatten().cloned().collect(),
         })
     }).collect();
     skins.sort_by(|a, b| b.seen.cmp(&a.seen).then_with(|| a.path.cmp(&b.path)));

@@ -116,11 +116,16 @@ pub enum MessageToBackend {
     SetDiscordActivity {
         on: bool,
     },
-    /// Looks for files that Pandora downloaded and that no instance uses.
     /// The skins of players the game showed, newest first.
     FindSkinsMet {
         channel: tokio::sync::oneshot::Sender<Vec<crate::skins_met::SkinMet>>,
     },
+    /// Looks up whose skins they are, with the names in the logs of every instance.
+    FindSkinNames {
+        channel: tokio::sync::oneshot::Sender<Vec<crate::skins_met::SkinMet>>,
+        modal_action: ModalAction,
+    },
+    /// Looks for files that Pandora downloaded and that no instance uses.
     FindUnusedFiles {
         channel: tokio::sync::oneshot::Sender<crate::unused_files::UnusedFiles>,
     },
