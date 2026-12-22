@@ -5555,3 +5555,13 @@ en = "Unable to follow the pack"
 en = "Server Pack (.zip)"
 [instance.export.server_about]
 en = "The mods that a server needs, with their settings, to unzip into the server's folder. Mods that only do something in the game itself, such as shaders and minimaps, are left out. A README in it lists them."
+[second_copy.title]
+en = "Start another copy"
+[second_copy.same_files]
+en = "Both copies use the same folder. Settings that you change are kept from the copy that closes last, and some mods don't work when they run twice. The Stop button closes both."
+[second_copy.worlds]
+en = "Don't open the same world in both, because that can damage it. To play one together, open it to LAN in the first copy and join from the second."
+[second_copy.account]
+en = "Account for this copy"
+[second_copy.one_account]
+en = "With the same account you can't be in one world or server twice. Add another account from the bottom left first."

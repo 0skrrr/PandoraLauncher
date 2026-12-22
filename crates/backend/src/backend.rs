@@ -808,7 +808,11 @@ impl BackendState {
     }
 
     pub async fn prelaunch(self: &Arc<Self>, id: InstanceID, modal_action: &ModalAction) {
-        self.apply_syncing_to_instance(id);
+        // Another copy that is running uses the files already.
+        let is_running = self.instance_state.read().instances.get(id).is_some_and(|instance| !instance.processes.is_empty());
+        if !is_running {
+            self.apply_syncing_to_instance(id);
+        }
         self.prelaunch_setup_mods(id, modal_action).await
     }
 

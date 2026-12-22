@@ -158,6 +158,8 @@ pub enum MessageToBackend {
     },
     StartInstance {
         id: InstanceID,
+        /// Instead of the account that the instance uses.
+        account: Option<Uuid>,
         quick_play: Option<QuickPlayLaunch>,
         live_game_output: Option<tokio::sync::oneshot::Sender<tokio::sync::mpsc::UnboundedReceiver<GameOutputMsg>>>,
         modal_action: ModalAction,

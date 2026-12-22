@@ -157,6 +157,19 @@ pub fn start_instance(
     window: &mut Window,
     cx: &mut App,
 ) {
+    start_instance_as(id, name, None, quick_play, data, window, cx);
+}
+
+/// `account` is used instead of the instance's own.
+pub fn start_instance_as(
+    id: InstanceID,
+    name: SharedString,
+    account: Option<uuid::Uuid>,
+    quick_play: Option<QuickPlayLaunch>,
+    data: &DataEntities,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let modal_action = ModalAction::default();
 
     // Remove any stale live game outputs
@@ -177,6 +190,7 @@ pub fn start_instance(
 
     data.backend_handle.send(MessageToBackend::StartInstance {
         id,
+        account,
         quick_play,
         live_game_output,
         modal_action: modal_action.clone(),

@@ -212,7 +212,7 @@ impl InstancePage {
                 if running {
                     let (name, data) = (name.clone(), data.clone());
                     menu.item(PopupMenuItem::new(t::shell::start_another()).on_click(move |_, window, cx| {
-                        root::start_instance(id, name.clone(), None, &data, window, cx);
+                        crate::modals::second_copy::open(id, name.clone(), data.clone(), window, cx);
                     }))
                 } else {
                     menu

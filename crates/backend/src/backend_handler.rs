@@ -327,16 +327,17 @@ impl BackendState {
                 }
 
                 if let Some(id) = id {
-                    self.start_instance(id, quick_play, None, Default::default()).await
+                    self.start_instance(id, None, quick_play, None, Default::default()).await
                 }
             },
             MessageToBackend::StartInstance {
                 id,
+                account,
                 quick_play,
                 live_game_output,
                 modal_action,
             } => {
-                self.start_instance(id, quick_play, live_game_output, modal_action).await
+                self.start_instance(id, account, quick_play, live_game_output, modal_action).await
             },
             MessageToBackend::StartQuickplayInstance {
                 preset,
@@ -348,7 +349,7 @@ impl BackendState {
                 let Some(id) = self.setup_quickplay_instance(preset, minecraft_version, &modal_action).await else {
                     return;
                 };
-                self.start_instance(id, quick_play, live_game_output, modal_action).await
+                self.start_instance(id, None, quick_play, live_game_output, modal_action).await
             },
             MessageToBackend::SetContentEnabled { id, content_ids: mod_ids, enabled } => {
                 let mut instance_state = self.instance_state.write();
@@ -2078,6 +2079,7 @@ impl BackendState {
     async fn start_instance(
         self: &Arc<Self>,
         id: InstanceID,
+        account: Option<Uuid>,
         quick_play: Option<QuickPlayLaunch>,
         live_game_output: Option<tokio::sync::oneshot::Sender<tokio::sync::mpsc::UnboundedReceiver<GameOutputMsg>>>,
         modal_action: ModalAction
@@ -2118,7 +2120,7 @@ impl BackendState {
             }
         }
 
-        let Some(login_info) = self.get_login_info(&modal_action, configuration.preferred_account).await else {
+        let Some(login_info) = self.get_login_info(&modal_action, account.or(configuration.preferred_account)).await else {
             modal_action.set_finished_with_error("Unable to log in to Minecraft account".into());
             return;
         };
