@@ -134,7 +134,7 @@ pub struct SyncState {
     versions: BTreeMap<String, String>,
     /// Worlds and databases that are still arriving: how they looked, and since when.
     #[serde(default)]
-    pub waiting: BTreeMap<String, (u64, u64)>,
+    waiting: BTreeMap<String, (u64, u64)>,
 }
 
 impl SyncState {
