@@ -172,6 +172,11 @@ impl Lab {
 
     /// Waits until the cloud folder here is what the other computer had when it sent `name`.
     fn wait_cloud(&mut self, name: &str) -> Signal {
+        self.wait_cloud_for(name, true)
+    }
+
+    /// Without `strict`, files of this computer may still be on their way to the other one.
+    fn wait_cloud_for(&mut self, name: &str, strict: bool) -> Signal {
         let signal = self.wait_signal(name);
         let start = Instant::now();
         loop {
@@ -181,6 +186,10 @@ impl Lab {
             }
             if cloud == signal.cloud {
                 self.say(format!("      {name}: cloud folder matches {} s after the signal", start.elapsed().as_secs()));
+                return signal;
+            }
+            if !strict && start.elapsed() > Duration::from_secs(60) {
+                self.say(format!("note  {name}: cloud folders still differ after 60 s"));
                 return signal;
             }
             if start.elapsed() > Duration::from_secs(240) {
@@ -233,7 +242,7 @@ impl Lab {
                     self.sync();
                     self.signal(&step, BTreeSet::new());
                 } else {
-                    self.wait_cloud(&step);
+                    self.wait_cloud_for(&step, false);
                 }
             }
         }
@@ -343,6 +352,7 @@ impl Lab {
         self.play("New world", &format!("{role} same time new"), 6, 200_000);
         self.meet("same-time");
         self.sync();
+        self.meet("after-same-time");
         self.settle("synced at the same time");
         self.kept("synced at the same time", "same time");
 
@@ -414,6 +424,81 @@ impl Lab {
         }
     }
 
+    /// Which ways of changing a file reach the other computer, without Pandora's sync.
+    fn drive(&mut self) {
+        const WAYS: [&str; 7] = ["in place", "temp here", "temp here, old time", "temp elsewhere", "delete first", "other size", "copied over"];
+        let size = 100_000;
+        for writer_is_mac in [false, true] {
+            let writer = if writer_is_mac { "mac" } else { "pc" };
+            let folder = self.root.join("raw").join(writer);
+            let all = |folder: &Path| -> Vec<String> {
+                WAYS.iter().map(|way| fs::read(folder.join(way)).map_or("?".into(), |bytes| String::from_utf8_lossy(&bytes[..1.min(bytes.len())]).into_owned())).collect()
+            };
+            if writer_is_mac == self.is_mac() {
+                fs::create_dir_all(&folder).unwrap();
+                for way in WAYS {
+                    fs::write(folder.join(way), blob("A", size)).unwrap();
+                }
+                self.signal(&format!("raw-{writer}-a"), BTreeSet::new());
+                self.wait_signal(&format!("raw-{writer}-a-seen"));
+                std::thread::sleep(Duration::from_secs(10));
+                let new = blob("B", size);
+                for way in WAYS {
+                    let file = folder.join(way);
+                    let temp = folder.join(format!("{way}.pandora-sync-tmp"));
+                    let elsewhere = self.directories.root_launcher_dir.join("elsewhere");
+                    match way {
+                        "in place" => fs::write(&file, &new).unwrap(),
+                        "other size" => fs::write(&file, blob("B", size + 1)).unwrap(),
+                        "temp here" => {
+                            fs::write(&temp, &new).unwrap();
+                            fs::rename(&temp, &file).unwrap();
+                        },
+                        "temp here, old time" => {
+                            write(temp.clone(), "", 0);
+                            fs::write(&temp, &new).unwrap();
+                            fs::File::options().write(true).open(&temp).unwrap().set_modified(SystemTime::now() - Duration::from_secs(100_000)).unwrap();
+                            fs::rename(&temp, &file).unwrap();
+                        },
+                        "temp elsewhere" => {
+                            fs::write(&elsewhere, &new).unwrap();
+                            fs::rename(&elsewhere, &file).unwrap();
+                        },
+                        "copied over" => {
+                            fs::write(&elsewhere, &new).unwrap();
+                            fs::copy(&elsewhere, &file).unwrap();
+                        },
+                        _ => {
+                            fs::remove_file(&file).unwrap();
+                            std::thread::sleep(Duration::from_secs(5));
+                            fs::write(&file, &new).unwrap();
+                        },
+                    }
+                }
+                self.signal(&format!("raw-{writer}-b"), BTreeSet::new());
+                self.wait_signal(&format!("raw-{writer}-b-seen"));
+            } else {
+                self.wait_signal(&format!("raw-{writer}-a"));
+                let start = Instant::now();
+                while all(&folder).iter().any(|text| text != "A") && start.elapsed() < Duration::from_secs(240) {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                self.say(format!("      from the {writer}, first contents: {:?}", all(&folder)));
+                self.signal(&format!("raw-{writer}-a-seen"), BTreeSet::new());
+                self.wait_signal(&format!("raw-{writer}-b"));
+                let start = Instant::now();
+                while all(&folder).iter().any(|text| text != "B") && start.elapsed() < Duration::from_secs(240) {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                let waited = start.elapsed().as_secs();
+                for (way, text) in WAYS.iter().zip(all(&folder)) {
+                    self.check(&format!("from the {writer}, changed \"{way}\", within {waited} s"), text == "B", || format!("has {text:?}"));
+                }
+                self.signal(&format!("raw-{writer}-b-seen"), BTreeSet::new());
+            }
+        }
+    }
+
     fn instances(&mut self) {
         let sorted = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
         if self.is_mac() {
@@ -478,6 +563,7 @@ impl Lab {
         write(self.computer.instance("Renamed").join(".minecraft/saves/W/level.dat"), &role, 0);
         self.meet("i-both");
         self.sync_instances();
+        self.meet("i-after-both");
         for round in 0..3 {
             for mac in [true, false] {
                 let step = format!("i-settle-{round}-{mac}");
@@ -485,7 +571,7 @@ impl Lab {
                     self.sync_instances();
                     self.signal(&step, BTreeSet::new());
                 } else {
-                    self.wait_cloud(&step);
+                    self.wait_cloud_for(&step, false);
                 }
             }
         }
@@ -570,7 +656,7 @@ fn lab() {
     lab.say(format!("{} is ready", lab.role));
     lab.meet("start");
     let minutes = std::env::var("PANDORA_LAB_CHAOS").ok().and_then(|text| text.parse().ok()).unwrap_or(8.0);
-    let parts: [(&str, &dyn Fn(&mut Lab)); 3] = [("files", &Lab::files), ("instances", &Lab::instances), ("chaos", &|lab| lab.chaos(minutes))];
+    let parts: [(&str, &dyn Fn(&mut Lab)); 4] = [("drive", &Lab::drive), ("files", &Lab::files), ("instances", &Lab::instances), ("chaos", &|lab| lab.chaos(minutes))];
     for (name, part) in parts {
         lab.say(format!("== {name}"));
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| part(&mut lab))).is_err() {
