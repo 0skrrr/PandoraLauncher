@@ -46,6 +46,7 @@ struct OpenFile {
     changed: bool,
     /// The file as it was when it was opened is in Recently deleted.
     kept_old: bool,
+    saving: bool,
 }
 
 pub struct InstanceFilesSubpage {
@@ -75,7 +76,7 @@ impl InstanceFilesSubpage {
         let editor = cx.new(|cx| EditorState::new(window, cx));
         cx.subscribe(&editor, |page, editor, event: &InputEvent, cx| {
             if let InputEvent::Change = event && let Some(open) = &mut page.open && let Some(saved) = &open.saved {
-                open.changed = with_line_ends_of(saved, &editor.read(cx).value()) != *saved;
+                open.changed = is_changed(saved, &editor.read(cx).value());
                 cx.notify();
             }
         }).detach();
@@ -147,8 +148,8 @@ impl InstanceFilesSubpage {
                 page.keep_draft(cx);
                 page.error = None;
                 let (saved, edited) = text.map(|text| (text.saved, text.edited)).unzip();
-                let changed = saved.as_ref().zip(edited.as_ref()).is_some_and(|(saved, edited)| with_line_ends_of(saved, edited) != *saved);
-                page.open = Some(OpenFile { path, saved, changed, kept_old: false });
+                let changed = saved.as_ref().zip(edited.as_ref()).is_some_and(|(saved, edited)| is_changed(saved, edited));
+                page.open = Some(OpenFile { path, saved, changed, kept_old: false, saving: false });
                 page.editor.update(cx, |editor, cx| {
                     editor.set_value(edited.unwrap_or_default(), window, cx);
                     editor.set_scroll_offset(Point::default(), cx);
@@ -167,19 +168,40 @@ impl InstanceFilesSubpage {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(OpenFile { path, saved: Some(old), changed: true, kept_old }) = &self.open else { return };
-        let Some(safe_path) = SafePath::from_std_path(path) else { return };
-        let (path, old) = (path.clone(), old.clone());
+        let Some(OpenFile { path, saved: Some(old), changed: true, kept_old, saving }) = &mut self.open else { return };
+        // Until the first save is done, a second one would find a file that has changed.
+        if *saving {
+            return;
+        }
+        let Some(safe_path) = SafePath::from_std_path(path) else {
+            self.error = Some(t::files::bad_name().into());
+            return cx.notify();
+        };
+        *saving = true;
+        let (path, old, full_path) = (path.clone(), old.clone(), self.root.join(&*path));
         let new = with_line_ends_of(&old, &self.editor.read(cx).value());
         let (channel, result) = tokio::sync::oneshot::channel();
-        self.backend_handle.send(MessageToBackend::SaveInstanceFile { id: self.instance, path: safe_path, old, new: new.clone(), keep_old: !kept_old, channel });
+        self.backend_handle.send(MessageToBackend::SaveInstanceFile { id: self.instance, path: safe_path, old, new: new.clone(), keep_old: !*kept_old, channel });
         cx.spawn(async move |page, cx| {
             let Ok(result) = result.await else { return };
+            if result.is_ok() {
+                // The page can show another file by now, or be gone.
+                cx.update(|cx| {
+                    let drafts = &mut cx.default_global::<Drafts>().0;
+                    if let Some(draft) = drafts.get_mut(&full_path) {
+                        draft.saved = new.clone();
+                        if !is_changed(&draft.saved, &draft.edited) {
+                            drafts.remove(&full_path);
+                        }
+                    }
+                });
+            }
             _ = page.update(cx, |page, cx| {
                 let Some(open) = page.open.as_mut().filter(|open| open.path == path) else { return };
+                open.saving = false;
                 match result {
                     Ok(()) => {
-                        open.changed = with_line_ends_of(&new, &page.editor.read(cx).value()) != new;
+                        open.changed = is_changed(&new, &page.editor.read(cx).value());
                         open.saved = Some(new);
                         open.kept_old = true;
                         page.error = None;
@@ -193,7 +215,10 @@ impl InstanceFilesSubpage {
 
     fn delete(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.open.as_ref().map(|open| open.path.clone()) else { return };
-        let Some(safe_path) = SafePath::from_std_path(&path) else { return };
+        let Some(safe_path) = SafePath::from_std_path(&path) else {
+            self.error = Some(t::files::bad_name().into());
+            return cx.notify();
+        };
         let (channel, result) = tokio::sync::oneshot::channel();
         self.backend_handle.send(MessageToBackend::DeleteInstanceFile { id: self.instance, path: safe_path, channel });
         cx.spawn(async move |page, cx| {
@@ -347,6 +372,12 @@ fn read_text(path: &Path) -> Option<String> {
     String::from_utf8(std::fs::read(path).ok()?).ok().filter(|text| !text.contains('\0'))
 }
 
+/// Whether the text in the editor is another text than the one in the file. Some files use both kinds
+/// of line ends, which the editor doesn't keep, but that isn't a change of the user.
+fn is_changed(saved: &str, edited: &str) -> bool {
+    saved.replace("\r\n", "\n") != edited.replace("\r\n", "\n")
+}
+
 /// `text` with the line ends that `original` has.
 fn with_line_ends_of(original: &str, text: &str) -> String {
     let text = text.replace("\r\n", "\n");
@@ -355,12 +386,14 @@ fn with_line_ends_of(original: &str, text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Path, PathBuf, find, list, read_text, with_line_ends_of};
+    use super::{Path, PathBuf, find, is_changed, list, read_text, with_line_ends_of};
 
     #[test]
     fn keeps_line_ends() {
         assert_eq!(with_line_ends_of("a\r\nb", "a\nc\n"), "a\r\nc\r\n");
         assert_eq!(with_line_ends_of("a\nb", "a\nc"), "a\nc");
+        assert!(!is_changed("a\r\nb\nc", "a\nb\nc"));
+        assert!(is_changed("a\r\nb\nc", "a\nb"));
     }
 
     #[test]
