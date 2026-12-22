@@ -73,11 +73,11 @@ impl Page for InstancesPage {
 }
 
 impl Render for InstancesPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match InterfaceConfig::get(cx).instances_view_mode {
             InstancesViewMode::Cards => {
                 let cards = self.instance_table.update(cx, |table, cx| {
-                    table.delegate().render_cards(cx)
+                    table.delegate().render_cards(window, cx)
                 });
                 div().size_full().p_4().child(cards).into_any_element()
             },

@@ -16,7 +16,7 @@ use gpui_component::{
 
 use crate::{
     component::{
-        pixel::{token_color, token_px},
+        pixel::{keyboard_focus, token_color, token_px},
         pixel_button::PxButton,
     },
     entity::{DataEntities, instance::InstanceEntry},
@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The card for `item`. `None` keeps the old card.
-pub fn render(item: &InstanceEntry, data: &DataEntities, order: &Rc<[Arc<str>]>, cx: &mut App) -> Option<Div> {
+pub fn render(item: &InstanceEntry, data: &DataEntities, order: &Rc<[Arc<str>]>, window: &mut Window, cx: &mut App) -> Option<Div> {
     let index = item.id.index;
     let text = token_color("text", cx).unwrap_or(gpui_component::ActiveTheme::theme(cx).foreground);
     let faint = token_color("text-faint", cx).unwrap_or(gpui_component::ActiveTheme::theme(cx).muted_foreground);
@@ -55,9 +55,11 @@ pub fn render(item: &InstanceEntry, data: &DataEntities, order: &Rc<[Arc<str>]>,
         )
         .child(h_flex().child(play_button(item, data)));
 
+    let card = card_frame(cx).render(group.clone(), content, cx).id(group.clone());
+    let card = keyboard_focus(card, group.clone().into(), window, cx);
     Some(
         div().flex_1().w_full().min_w_56().child(
-            instance_menu::reorderable(card_frame(cx).render(group.clone(), content, cx).id(group.clone()), item, data, order)
+            instance_menu::reorderable(card, item, data, order)
                 .group(group).cursor_pointer()
                 .on_click(open_instance(item.name.clone()))
                 .context_menu({

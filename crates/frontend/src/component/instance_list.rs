@@ -88,14 +88,14 @@ impl InstanceList {
         })
     }
 
-    pub fn render_cards(&self, cx: &mut App) -> AnyElement {
+    pub fn render_cards(&self, window: &mut Window, cx: &mut App) -> AnyElement {
         let mut by_group = IndexMap::<Option<Arc<str>>, Vec<Div>>::default();
 
         let items = crate::instance_menu::in_order(&self.items, cx);
         let order: Rc<[Arc<str>]> = items.iter().map(|item| Arc::from(item.name.as_str())).collect();
         for item in items {
             let group = item.configuration.group.clone();
-            let rendered = self.render_card(item, &order, cx);
+            let rendered = self.render_card(item, &order, window, cx);
             by_group.entry(group).or_default().push(rendered);
         }
 
@@ -231,8 +231,8 @@ impl InstanceList {
             .into_any_element()
     }
 
-    fn render_card(&self, item: &InstanceEntry, order: &Rc<[Arc<str>]>, cx: &mut App) -> Div {
-        if let Some(card) = crate::pages::instance_card::render(item, &self.data, order, cx) {
+    fn render_card(&self, item: &InstanceEntry, order: &Rc<[Arc<str>]>, window: &mut Window, cx: &mut App) -> Div {
+        if let Some(card) = crate::pages::instance_card::render(item, &self.data, order, window, cx) {
             return card;
         }
         let index = item.id.index;

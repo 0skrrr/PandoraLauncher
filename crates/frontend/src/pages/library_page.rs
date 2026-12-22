@@ -5,7 +5,7 @@ use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use crate::{
-    component::pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px},
+    component::pixel::{Frame, FrameColors, display_font, is_pixel, keyboard_focus, token_color, token_px},
     entity::DataEntities,
     icon::PandoraIcon,
     interface_config::InterfaceConfig,
@@ -32,7 +32,7 @@ impl Page for LibraryPage {
 }
 
 impl Render for LibraryPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut entries: Vec<(PandoraIcon, &'static str, &'static str, PageType)> = vec![
             (PandoraIcon::Image, t::screenshots::title(), t::screenshots::description(), PageType::Screenshots),
             (PandoraIcon::Download, t::import::label(), t::shell::import_desc(), PageType::Import),
@@ -62,8 +62,7 @@ impl Render for LibraryPage {
         for (index, (icon, title, description, page)) in entries.into_iter().enumerate() {
             let group: SharedString = format!("library-row-{index}").into();
             rows = rows.child(
-                h_flex()
-                    .id(group.clone())
+                keyboard_focus(h_flex().id(group.clone()), group.clone().into(), window, cx)
                     .group(group)
                     .gap(token_px("space-3", 12.0, cx))
                     .px(px(14.0))
@@ -87,7 +86,7 @@ impl Render for LibraryPage {
         }
 
         let list = Frame::new(FrameColors {
-            fill: Some(token_color("bg-elevated", cx).unwrap_or(theme.background)),
+            fill: Some(token_color("bg-elevated", cx).unwrap_or(cx.theme().background)),
             border: Some(border),
             bevel_top: token_color("bevel-light", cx),
             bevel_bottom: None,

@@ -53,6 +53,7 @@ directories = "6.0.0"
 flate2 = "1.1.5"
 ftree = { path = "crates/ftree"}
 futures = "0.3.31"
+gilrs = "0.11.2"
 gpui = { git = "https://github.com/zed-industries/zed" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
 gpui-component = { git = "https://github.com/longbridge/gpui-component.git", rev = "ff3eb1128ac1058f1bb88e777744ce1237aa3b79" }

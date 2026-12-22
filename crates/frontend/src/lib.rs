@@ -21,6 +21,7 @@ use crate::{
 };
 
 pub mod component;
+pub mod controller;
 pub mod data_asset_loader;
 pub mod entity;
 pub mod game_output;
@@ -196,6 +197,8 @@ pub fn start(
                 deadlock_message,
             })
         };
+
+        controller::start(cx);
 
         let mut processor = Processor::new(data.clone(), main_window_hidden, quit_coordinator);
 

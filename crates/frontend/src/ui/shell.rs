@@ -12,7 +12,7 @@ use super::{LauncherUI, PageType};
 use crate::{
     component::{
         generic_title_bar::TitleBarState,
-        pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px},
+        pixel::{Frame, FrameColors, display_font, is_pixel, keyboard_focus, token_color, token_px},
         pixel_button::PxButton,
         shrinking_text::ShrinkingText,
     },
@@ -108,7 +108,8 @@ impl LauncherUI {
         for (label, icon, page) in places {
             let selected = selected_place.as_ref() == Some(&page) && !self.is_pinned_page(page_type, cx);
             let icon = if show_icons { nav_icon(icon, selected.then_some(accent).flatten(), cx) } else { div().into_any_element() };
-            nav = nav.child(nav_item(label, icon, label.into(), selected, iconized, None, cx).on_click(cx.listener(move |launcher, _, window, cx| {
+            let item = nav_item(label, icon, label.into(), selected, iconized, None, cx);
+            nav = nav.child(keyboard_focus(item, label.into(), window, cx).on_click(cx.listener(move |launcher, _, window, cx| {
                 launcher.switch_page(page.clone(), &[], window, cx);
             })));
         }
@@ -145,7 +146,8 @@ impl LauncherUI {
                     let color = token_color("success", cx).unwrap_or(cx.theme().success);
                     div().size(px(6.0)).flex_none().bg(color).when(!is_pixel(cx), |this| this.rounded_full()).into_any_element()
                 });
-                pinned = pinned.child(nav_item(name.clone(), art, name.clone(), selected, iconized, dot, cx).on_click(cx.listener(move |launcher, _, window, cx| {
+                let item = nav_item(name.clone(), art, name.clone(), selected, iconized, dot, cx);
+                pinned = pinned.child(keyboard_focus(item, name.clone().into(), window, cx).on_click(cx.listener(move |launcher, _, window, cx| {
                     launcher.switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx);
                 })).context_menu({
                     let (instance, data) = (instance.clone(), self.data.clone());

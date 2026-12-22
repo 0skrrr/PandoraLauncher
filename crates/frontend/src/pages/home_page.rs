@@ -8,7 +8,7 @@ use gpui_component::{ActiveTheme as _, Icon, h_flex, menu::{ContextMenuExt, Popu
 
 use crate::{
     component::{
-        pixel::{Frame, FrameColors, display_font, is_pixel, token_color, token_px},
+        pixel::{Frame, FrameColors, display_font, is_pixel, keyboard_focus, token_color, token_px},
         pixel_button::PxButton,
     },
     entity::{DataEntities, instance::{InstanceAddedEvent, InstanceEntry, InstanceModifiedEvent, InstanceMovedToTopEvent, InstanceRemovedEvent}},
@@ -95,7 +95,7 @@ fn instance_menu(entry: &InstanceEntry, data: &DataEntities) -> impl Fn(PopupMen
 }
 
 impl Render for HomePage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entries: Vec<InstanceEntry> = self.data.instances.read(cx).entries.values()
             .map(|entry| entry.read(cx).clone())
             .filter(|entry| entry.name != schema::quickplay::INSTANCE_NAME)
@@ -151,9 +151,10 @@ impl Render for HomePage {
                 )
                 .child(play);
 
+            let card = card_frame(cx).render("home-last", content, cx).id("home-last");
             page = page
                 .child(heading(t::shell::jump_back_in()))
-                .child(card_frame(cx).render("home-last", content, cx).id("home-last").group("home-last").cursor_pointer()
+                .child(keyboard_focus(card, "home-last".into(), window, cx).group("home-last").cursor_pointer()
                     .on_click(open_instance(last.name.clone()))
                     .context_menu(instance_menu(last, &self.data)));
         } else {
@@ -183,9 +184,10 @@ impl Render for HomePage {
                             .child(div().text_color(text).font_weight(FontWeight::SEMIBOLD).truncate().child(entry.name.clone()))
                             .child(div().text_sm().text_color(faint).truncate().child(loader_and_version(entry))),
                     );
+                let card = card_frame(cx).render(group.clone(), content, cx).id(group.clone());
                 row = row.child(
                     div().flex_1().min_w_0().child(
-                        card_frame(cx).render(group.clone(), content, cx).id(group.clone()).group(group).cursor_pointer()
+                        keyboard_focus(card, group.clone().into(), window, cx).group(group).cursor_pointer()
                             .on_click(open_instance(entry.name.clone()))
                             .context_menu(instance_menu(entry, &self.data)),
                     ),
@@ -203,8 +205,7 @@ impl Render for HomePage {
         }
 
         // Quickplay: one quiet row, so a fresh pack is one click away without being the page.
-        let quickplay = h_flex()
-            .id("home-quickplay")
+        let quickplay = keyboard_focus(h_flex().id("home-quickplay"), "home-quickplay".into(), window, cx)
             .gap(token_px("space-3", 12.0, cx))
             .py_2()
             .cursor_pointer()
