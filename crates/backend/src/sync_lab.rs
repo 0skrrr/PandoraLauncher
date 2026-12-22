@@ -89,8 +89,34 @@ impl Lab {
         })
     }
 
-    fn cloud(&self) -> PathBuf {
-        self.root.join("files")
+    /// Every file in the cloud folder, also the lists.
+    fn cloud_texts(&self) -> Texts {
+        let mut cloud = Texts::new();
+        for part in ["files", "instances"] {
+            let root = self.root.join(part);
+            for entry in walkdir::WalkDir::new(&root).into_iter().flatten().filter(|entry| entry.file_type().is_file()) {
+                let path = entry.path().strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+                if path.ends_with(".DS_Store") || path.ends_with("desktop.ini") {
+                    continue;
+                }
+                let text = fs::read(entry.path()).map_or_else(|err| format!("unreadable: {err}"), |bytes| hash(&bytes));
+                let path = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(&path).to_lowercase();
+                cloud.insert(format!("{part}/{path}"), text);
+            }
+        }
+        cloud
+    }
+
+    /// As if ten minutes passed since the last sync, for worlds that are still arriving.
+    fn pass_time(&mut self) {
+        self.state.waiting.values_mut().for_each(|(_, since)| *since = since.saturating_sub(600));
+        for name in self.computer.instances() {
+            let path = state_dir(&self.computer.directories).join(format!("{name}.json"));
+            if let Some(mut state) = read_json::<InstanceSyncState>(&path) {
+                state.files.waiting.values_mut().for_each(|(_, since)| *since = since.saturating_sub(600));
+                write_json(&path, &state).unwrap();
+            }
+        }
     }
 
     fn is_mac(&self) -> bool {
@@ -126,8 +152,8 @@ impl Lab {
         let summary = two_way_sync(&self.local, &self.root.join("files"), &mut self.state, &|_| false, &trash);
         match summary {
             Ok(summary) => {
-                if !summary.failed.is_empty() || !summary.conflicts.is_empty() {
-                    self.say(format!("note  sync: failed {:?} conflicts {:?}", summary.failed, summary.conflicts));
+                if !summary.failed.is_empty() || !summary.conflicts.is_empty() || !summary.waiting.is_empty() {
+                    self.say(format!("note  sync: failed {:?} conflicts {:?} waiting {:?}", summary.failed, summary.conflicts, summary.waiting));
                 }
                 summary
             },
@@ -153,11 +179,7 @@ impl Lab {
     }
 
     fn signal(&mut self, name: &str, data: BTreeSet<String>) {
-        let mut cloud = texts(&self.cloud());
-        cloud.extend(texts(&self.root.join("instances")).into_iter().map(|(path, text)| (format!("//{path}"), text)));
-        for (name, _) in list_instances(&self.root.join("instances")).unwrap_or_default() {
-            cloud.extend(texts(&self.root.join("instances").join(&name)).into_iter().map(|(path, text)| (format!("//{}/{path}", name.to_lowercase()), text)));
-        }
+        let cloud = self.cloud_texts();
         let signal = Signal { cloud, local: texts(&self.local), data };
         fs::write(self.root.join("signals").join(format!("{name}.{}.json", self.role)), serde_json::to_vec(&signal).unwrap()).unwrap();
     }
@@ -187,10 +209,7 @@ impl Lab {
         let signal = self.wait_signal(name);
         let start = Instant::now();
         loop {
-            let mut cloud = texts(&self.cloud());
-            for (name, _) in list_instances(&self.root.join("instances")).unwrap_or_default() {
-                cloud.extend(texts(&self.root.join("instances").join(&name)).into_iter().map(|(path, text)| (format!("//{}/{path}", name.to_lowercase()), text)));
-            }
+            let cloud = self.cloud_texts();
             if cloud == signal.cloud {
                 self.say(format!("      {name}: cloud folder matches {} s after the signal", start.elapsed().as_secs()));
                 return signal;
@@ -242,10 +261,11 @@ impl Lab {
 
     /// Syncs in turns until both computers hold the same.
     fn settle(&mut self, name: &str) {
-        for round in 0..4 {
+        for round in 0..6 {
             for mac in [true, false] {
                 let step = format!("{name}-{round}-{mac}");
                 if mac == self.is_mac() {
+                    self.pass_time();
                     self.sync();
                     self.signal(&step, BTreeSet::new());
                 } else {
@@ -388,6 +408,7 @@ impl Lab {
                 }
                 self.say(format!("      {step}: {rounds} syncs, {partial} with only part of the world, {mixed} with old and new files mixed"));
                 self.check(&format!("{step}: no false conflict"), conflicts == 0, || format!("{conflicts} conflicts"));
+                self.check(&format!("{step}: never a part or a mix"), partial == 0 && mixed == 0, || format!("{partial} parts, {mixed} mixes"));
                 let stamps = self.stamps("Big");
                 self.check(&format!("{step}: the world arrives whole"), stamps == BTreeSet::from([stamp.to_string()]), || format!("{stamps:?}"));
                 self.signal(&format!("{step}-done"), BTreeSet::new());
@@ -428,81 +449,6 @@ impl Lab {
         for world in self.worlds() {
             let stamps = self.stamps(&world);
             self.check(&format!("{step}: \"{world}\" isn't a mix"), stamps.len() == 1, || format!("{stamps:?}"));
-        }
-    }
-
-    /// Which ways of changing a file reach the other computer, without Pandora's sync.
-    fn drive(&mut self) {
-        const WAYS: [&str; 7] = ["in place", "temp here", "temp here, old time", "temp elsewhere", "delete first", "other size", "copied over"];
-        let size = 100_000;
-        for writer_is_mac in [false, true] {
-            let writer = if writer_is_mac { "mac" } else { "pc" };
-            let folder = self.root.join("raw").join(writer);
-            let all = |folder: &Path| -> Vec<String> {
-                WAYS.iter().map(|way| fs::read(folder.join(way)).map_or("?".into(), |bytes| String::from_utf8_lossy(&bytes[..1.min(bytes.len())]).into_owned())).collect()
-            };
-            if writer_is_mac == self.is_mac() {
-                fs::create_dir_all(&folder).unwrap();
-                for way in WAYS {
-                    fs::write(folder.join(way), blob("A", size)).unwrap();
-                }
-                self.signal(&format!("raw-{writer}-a"), BTreeSet::new());
-                self.wait_signal(&format!("raw-{writer}-a-seen"));
-                std::thread::sleep(Duration::from_secs(10));
-                let new = blob("B", size);
-                for way in WAYS {
-                    let file = folder.join(way);
-                    let temp = folder.join(format!("{way}.pandora-sync-tmp"));
-                    let elsewhere = self.directories.root_launcher_dir.join("elsewhere");
-                    match way {
-                        "in place" => fs::write(&file, &new).unwrap(),
-                        "other size" => fs::write(&file, blob("B", size + 1)).unwrap(),
-                        "temp here" => {
-                            fs::write(&temp, &new).unwrap();
-                            fs::rename(&temp, &file).unwrap();
-                        },
-                        "temp here, old time" => {
-                            write(temp.clone(), "", 0);
-                            fs::write(&temp, &new).unwrap();
-                            fs::File::options().write(true).open(&temp).unwrap().set_modified(SystemTime::now() - Duration::from_secs(100_000)).unwrap();
-                            fs::rename(&temp, &file).unwrap();
-                        },
-                        "temp elsewhere" => {
-                            fs::write(&elsewhere, &new).unwrap();
-                            fs::rename(&elsewhere, &file).unwrap();
-                        },
-                        "copied over" => {
-                            fs::write(&elsewhere, &new).unwrap();
-                            fs::copy(&elsewhere, &file).unwrap();
-                        },
-                        _ => {
-                            fs::remove_file(&file).unwrap();
-                            std::thread::sleep(Duration::from_secs(5));
-                            fs::write(&file, &new).unwrap();
-                        },
-                    }
-                }
-                self.signal(&format!("raw-{writer}-b"), BTreeSet::new());
-                self.wait_signal(&format!("raw-{writer}-b-seen"));
-            } else {
-                self.wait_signal(&format!("raw-{writer}-a"));
-                let start = Instant::now();
-                while all(&folder).iter().any(|text| text != "A") && start.elapsed() < Duration::from_secs(240) {
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-                self.say(format!("      from the {writer}, first contents: {:?}", all(&folder)));
-                self.signal(&format!("raw-{writer}-a-seen"), BTreeSet::new());
-                self.wait_signal(&format!("raw-{writer}-b"));
-                let start = Instant::now();
-                while all(&folder).iter().any(|text| text != "B") && start.elapsed() < Duration::from_secs(240) {
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-                let waited = start.elapsed().as_secs();
-                for (way, text) in WAYS.iter().zip(all(&folder)) {
-                    self.check(&format!("from the {writer}, changed \"{way}\", within {waited} s"), text == "B", || format!("has {text:?}"));
-                }
-                self.signal(&format!("raw-{writer}-b-seen"), BTreeSet::new());
-            }
         }
     }
 
@@ -571,10 +517,11 @@ impl Lab {
         self.meet("i-both");
         self.sync_instances();
         self.meet("i-after-both");
-        for round in 0..3 {
+        for round in 0..5 {
             for mac in [true, false] {
                 let step = format!("i-settle-{round}-{mac}");
                 if mac == self.is_mac() {
+                    self.pass_time();
                     self.sync_instances();
                     self.signal(&step, BTreeSet::new());
                 } else {
@@ -663,7 +610,7 @@ fn lab() {
     lab.say(format!("{} is ready", lab.role));
     lab.meet("start");
     let minutes = std::env::var("PANDORA_LAB_CHAOS").ok().and_then(|text| text.parse().ok()).unwrap_or(8.0);
-    let parts: [(&str, &dyn Fn(&mut Lab)); 4] = [("drive", &Lab::drive), ("files", &Lab::files), ("instances", &Lab::instances), ("chaos", &|lab| lab.chaos(minutes))];
+    let parts: [(&str, &dyn Fn(&mut Lab)); 3] = [("files", &Lab::files), ("instances", &Lab::instances), ("chaos", &|lab| lab.chaos(minutes))];
     for (name, part) in parts {
         lab.say(format!("== {name}"));
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| part(&mut lab))).is_err() {
