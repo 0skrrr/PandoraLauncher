@@ -113,7 +113,17 @@ pub fn renamed(old: &str, new: &str, cx: &mut App) {
         return;
     }
     let config = InterfaceConfig::get_mut(cx);
-    for name in config.instance_order.iter_mut().chain(&mut config.pinned_instances) {
+    rename_in(&mut config.instance_order, old, new);
+    rename_in(&mut config.pinned_instances, old, new);
+}
+
+fn rename_in(names: &mut Vec<Arc<str>>, old: &str, new: &str) {
+    if !names.iter().any(|name| **name == *old) {
+        return;
+    }
+    // A deleted instance could have had the new name.
+    names.retain(|name| **name != *new);
+    for name in names {
         if **name == *old {
             *name = new.into();
         }
@@ -177,7 +187,16 @@ fn moved(order: &[Arc<str>], name: &str, target: &str) -> Vec<Arc<str>> {
 
 #[cfg(test)]
 mod tests {
-    use super::moved;
+    use super::{moved, rename_in};
+
+    #[test]
+    fn a_new_name_replaces_the_one_of_a_deleted_instance() {
+        let mut names = ["gone", "a", "b"].map(Into::into).to_vec();
+        rename_in(&mut names, "a", "gone");
+        assert_eq!(names.join(" "), "gone b");
+        rename_in(&mut names, "other", "b");
+        assert_eq!(names.join(" "), "gone b");
+    }
 
     #[test]
     fn a_dragged_instance_takes_the_place_it_is_dropped_on() {
