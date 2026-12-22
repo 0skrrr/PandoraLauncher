@@ -13,7 +13,7 @@ use super::*;
 
 type Texts = BTreeMap<String, String>;
 
-const WAIT: Duration = Duration::from_secs(15 * 60);
+const WAIT: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// What one computer tells the other.
 #[derive(Default, Serialize, serde::Deserialize)]
@@ -259,18 +259,24 @@ impl Lab {
         worlds
     }
 
-    /// Syncs in turns until both computers hold the same.
+    /// Syncs in turns until both computers hold the same and have nothing left to do.
     fn settle(&mut self, name: &str) {
-        for round in 0..6 {
+        for round in 0..8 {
+            let mut quiet = true;
             for mac in [true, false] {
                 let step = format!("{name}-{round}-{mac}");
                 if mac == self.is_mac() {
                     self.pass_time();
-                    self.sync();
-                    self.signal(&step, BTreeSet::new());
+                    quiet &= self.sync() == SyncSummary::default();
+                    self.signal(&step, if quiet { BTreeSet::from(["quiet".to_string()]) } else { BTreeSet::new() });
                 } else {
-                    self.wait_cloud_for(&step, false);
+                    let signal = self.wait_cloud_for(&step, false);
+                    quiet &= signal.data.contains("quiet") && (!mac || self.cloud_texts() == signal.cloud);
                 }
+            }
+            // The PC goes last, and says whether both were quiet.
+            if quiet && round > 0 {
+                break;
             }
         }
         self.sync();
@@ -416,7 +422,18 @@ impl Lab {
         }
         self.settle("after downloads");
 
-        // 7. A deleted world.
+    }
+
+    /// A deleted world.
+    fn deleted_world(&mut self) {
+        self.meet("before-delete");
+        if self.is_mac() {
+            self.play("Big", "mac big again", 20, 700_000);
+            self.write("options.txt", b"o");
+        }
+        self.settle("before delete");
+        let arrived = self.stamps("Big");
+        self.check("the world that gets deleted is there", arrived.len() == 1, || format!("{arrived:?}"));
         if !self.is_mac() {
             fs::remove_dir_all(self.local.join("saves/Big")).unwrap();
             self.sync();
@@ -607,11 +624,21 @@ impl Lab {
 #[test]
 fn lab() {
     let Some(mut lab) = Lab::new() else { return };
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetThreadExecutionState(flags: u32) -> u32;
+        }
+        // Keeps the PC awake while the test runs.
+        unsafe { SetThreadExecutionState(0x8000_0001) };
+    }
     lab.say(format!("{} is ready", lab.role));
     lab.meet("start");
     let minutes = std::env::var("PANDORA_LAB_CHAOS").ok().and_then(|text| text.parse().ok()).unwrap_or(8.0);
-    let parts: [(&str, &dyn Fn(&mut Lab)); 3] = [("files", &Lab::files), ("instances", &Lab::instances), ("chaos", &|lab| lab.chaos(minutes))];
-    for (name, part) in parts {
+    let parts: [(&str, &dyn Fn(&mut Lab)); 4] = [("files", &Lab::files), ("delete", &Lab::deleted_world), ("instances", &Lab::instances), ("chaos", &|lab| lab.chaos(minutes))];
+    let only = std::env::var("PANDORA_LAB_PARTS").unwrap_or_default();
+    for (name, part) in parts.into_iter().filter(|(name, _)| only.is_empty() || only.split(',').any(|part| part == *name)) {
         lab.say(format!("== {name}"));
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| part(&mut lab))).is_err() {
             lab.check(name, false, || "stopped half way".into());
