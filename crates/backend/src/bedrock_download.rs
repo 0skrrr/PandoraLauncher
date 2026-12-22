@@ -7,17 +7,19 @@ use rustc_hash::FxHashSet;
 use schema::curseforge::{CURSEFORGE_RELATION_TYPE_REQUIRED_DEPENDENCY, CurseforgeFile, CurseforgeGetModFilesRequest, CurseforgeReleaseType};
 use zip::ZipArchive;
 
-use crate::{BackendState, bedrock, directories::LauncherDirectories, metadata::items::CurseforgeGetModFilesMetadataItem};
+use crate::{BackendState, bedrock, bedrock_mac, directories::LauncherDirectories, metadata::items::CurseforgeGetModFilesMetadataItem};
 
+const NOT_HERE: &str = "Bedrock Edition isn't on this computer yet. Get it on the Bedrock page first";
 const PACKS: [&str; 2] = ["mcpack", "mcaddon"];
-/// Only the game itself can add these.
+/// Only the game itself, or Blockintosh on a Mac, can add these.
 const FOR_THE_GAME: [&str; 3] = ["mcworld", "mctemplate", "mcskin"];
 
 /// Downloads a file and the add-ons that it needs, and adds them to the game.
 pub async fn install(backend: &BackendState, file: CurseforgeFile, modal_action: &ModalAction) -> Result<BedrockInstalled, String> {
-    let game = tokio::task::spawn_blocking(bedrock::find_game).await.map_err(|err| err.to_string())?;
-    if matches!(game, BedrockGame::Missing | BedrockGame::Unavailable) {
-        return Err("Bedrock Edition isn't on this computer".into());
+    let directories = backend.directories.clone();
+    let game = tokio::task::spawn_blocking(move || bedrock::find_game(&directories)).await.map_err(|err| err.to_string())?;
+    if bedrock::packs_folder(&game).is_none() {
+        return Err(NOT_HERE.into());
     }
 
     let mut downloads = Vec::new();
@@ -28,6 +30,17 @@ pub async fn install(backend: &BackendState, file: CurseforgeFile, modal_action:
     let directories = backend.directories.clone();
     tokio::task::spawn_blocking(move || add(&game, &downloads, &directories)).await
         .map_err(|err| err.to_string())?.map_err(|err| err.to_string())
+}
+
+/// Adds files that the user picked.
+pub fn add_files(files: &[PathBuf], directories: &LauncherDirectories) -> Result<BedrockInstalled, String> {
+    let game = bedrock::find_game(directories);
+    if let BedrockGame::Windows { folder } = &game {
+        let packs = bedrock::add_to(folder, files, directories).map_err(|err| err.to_string())?;
+        return Ok(BedrockInstalled { packs, ..Default::default() });
+    }
+    let files: Vec<_> = files.iter().map(|file| (file.file_name().unwrap_or_default().to_string_lossy().into_owned(), file.clone())).collect();
+    add(&game, &files, directories).map_err(|err| err.to_string())
 }
 
 /// The file, after the newest files of the projects that it needs.
@@ -66,15 +79,16 @@ fn add_from(game: &BedrockGame, downloads: &[(String, PathBuf)], folder: &Path, 
     for (name, path) in downloads {
         files.extend(prepare(name, path, folder).map_err(|err| io::Error::other(format!("{name}: {err}")))?);
     }
-    match game {
-        BedrockGame::Windows { folder } => {
-            let (packs, to_open): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| has_extension(file, &PACKS));
-            let packs = if packs.is_empty() { 0 } else { bedrock::add_to(folder, &packs, directories)? };
-            Ok(BedrockInstalled { packs, to_open, app: None })
-        },
-        BedrockGame::Blockintosh { app } => Ok(BedrockInstalled { packs: 0, to_open: files, app: Some(app.clone()) }),
-        BedrockGame::Missing | BedrockGame::Unavailable => Err(io::Error::other("Bedrock Edition isn't on this computer")),
+    let to = bedrock::packs_folder(game).ok_or_else(|| io::Error::other(NOT_HERE))?;
+    let (packs, others): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| has_extension(file, &PACKS));
+    let packs = if packs.is_empty() { 0 } else { bedrock::add_to(to, &packs, directories)? };
+    if !matches!(game, BedrockGame::Mac(_)) {
+        return Ok(BedrockInstalled { packs, others: 0, to_open: others });
     }
+    if !others.is_empty() {
+        bedrock_mac::import(&others, directories).map_err(io::Error::other)?;
+    }
+    Ok(BedrockInstalled { packs, others: others.len(), to_open: Vec::new() })
 }
 
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {
@@ -132,6 +146,8 @@ fn save(from: &mut impl Read, name: &Path, folder: &Path) -> io::Result<PathBuf>
 
 #[cfg(test)]
 mod tests {
+    use bridge::bedrock::BedrockMac;
+
     use super::*;
     use crate::{bedrock::tests::{manifest, zip}, world_scan::tests::TempDir};
 
@@ -155,17 +171,19 @@ mod tests {
                 (name.to_string(), path)
             }).collect();
 
-        let app = PathBuf::from("/Applications/Blockintosh.app");
-        let mac = add(&BedrockGame::Blockintosh { app: app.clone() }, &downloads, &directories).unwrap();
-        assert_eq!((mac.packs, mac.app), (0, Some(app)));
-        assert_eq!(names(&mac.to_open), ["one.mcpack", "map v1.2.mcworld", "pack.mcpack", "world.mcworld", "folder.mcaddon"]);
-        assert_eq!(std::fs::read(&mac.to_open[1]).unwrap(), world);
-        assert_eq!(std::fs::read(&mac.to_open[2]).unwrap(), pack);
+        // On a Mac the packs go to the same kind of folder. Blockintosh adds the worlds, so only packs are tried here.
+        let mac_packs = temp.path().join("mac");
+        let mac = BedrockGame::Mac(BedrockMac { packs: Some(mac_packs.clone()), ..Default::default() });
+        let mac = add(&mac, &downloads[..1], &directories).unwrap();
+        assert_eq!((mac.packs, mac.others, mac.to_open.len()), (1, 0, 0));
+        assert!(mac_packs.join("behavior_packs/Pack/manifest.json").is_file());
+        assert!(add(&BedrockGame::Mac(BedrockMac::default()), &downloads, &directories).is_err());
 
         let game = temp.path().join("com.mojang");
         let windows = add(&BedrockGame::Windows { folder: game.clone() }, &downloads, &directories).unwrap();
-        assert_eq!((windows.packs, windows.app), (3, None));
+        assert_eq!((windows.packs, windows.others), (3, 0));
         assert_eq!(names(&windows.to_open), ["map v1.2.mcworld", "world.mcworld"]);
+        assert_eq!(std::fs::read(&windows.to_open[0]).unwrap(), world);
         assert!(game.join("resource_packs/Folder/manifest.json").is_file());
     }
 
@@ -173,7 +191,7 @@ mod tests {
     fn refuses_other_files() {
         let temp = TempDir::new(line!());
         let directories = LauncherDirectories::new(temp.path().join("pandora").into());
-        let game = BedrockGame::Blockintosh { app: "/Applications/Blockintosh.app".into() };
+        let game = BedrockGame::Windows { folder: temp.path().join("com.mojang") };
         for (name, content) in [
             ("java.zip", zip(&[("pack.mcmeta", b"{}")])),
             ("nested.zip", zip(&[("My world/level.dat", b"x"), ("My world/packs/manifest.json", b"{}")])),

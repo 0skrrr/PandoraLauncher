@@ -6,7 +6,6 @@ use schema::unique_bytes::UniqueBytes;
 #[derive(Debug, Clone, Default)]
 pub struct Bedrock {
     pub game: BedrockGame,
-    /// Always empty if `game` manages its own add-ons.
     pub packs: Vec<BedrockPack>,
 }
 
@@ -14,13 +13,60 @@ pub struct Bedrock {
 pub enum BedrockGame {
     /// Minecraft for Windows, with the folder that its packs are in.
     Windows { folder: PathBuf },
-    /// The app that runs Minecraft for Windows on a Mac. It keeps the packs itself.
-    Blockintosh { app: PathBuf },
+    /// A Mac, where Blockintosh runs Minecraft for Windows.
+    Mac(BedrockMac),
     /// It's not on this computer, but could be.
     Missing,
     /// There's no Bedrock Edition for this system.
     #[default]
     Unavailable,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BedrockMac {
+    /// Blockintosh, which does the work.
+    pub app: Option<PathBuf>,
+    pub step: BedrockMacStep,
+    /// The name of the player.
+    pub account: Option<Arc<str>>,
+    /// The version that Play starts.
+    pub version: Option<Arc<str>>,
+    /// Other versions, and the folders that they're in.
+    pub old_versions: Vec<(Arc<str>, PathBuf)>,
+    /// The folder with the packs, once there is one.
+    pub packs: Option<PathBuf>,
+    /// Whether the game is starting or open.
+    pub running: bool,
+    /// Whether a `BedrockTask` is running.
+    pub busy: bool,
+}
+
+/// What has to be done next until the game can start.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum BedrockMacStep {
+    #[default]
+    SetUp,
+    Rosetta,
+    SignIn,
+    Download,
+    Ready,
+    /// Blockintosh doesn't work, with the reason.
+    Failed(Arc<str>),
+}
+
+/// Something that Blockintosh does on a Mac.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BedrockTask {
+    /// Downloads Blockintosh.
+    SetUp,
+    /// Also agrees to the license of Rosetta.
+    InstallRosetta,
+    SignIn,
+    /// The newest version if there's no `version`.
+    Download { version: Option<Arc<str>> },
+    DeleteVersion { folder: PathBuf },
+    Play,
+    Stop,
 }
 
 #[derive(Debug, Clone)]
@@ -34,15 +80,15 @@ pub struct BedrockPack {
     pub size: u64,
 }
 
-/// What became of a download.
+/// What became of files that were added.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BedrockInstalled {
     /// How many packs were added.
     pub packs: usize,
-    /// The files that the game, or the app that runs it, has to open itself.
+    /// How many worlds and other files were added.
+    pub others: usize,
+    /// The files that the game has to open itself.
     pub to_open: Vec<PathBuf>,
-    /// The app to open them with. `None` for the one that the system uses.
-    pub app: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

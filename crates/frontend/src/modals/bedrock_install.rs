@@ -1,7 +1,5 @@
 //! Picks which file of a Bedrock add-on or world to install.
 
-use std::path::Path;
-
 use bridge::{bedrock::BedrockInstalled, message::MessageToBackend, meta::MetadataRequest, modal_action::ModalAction};
 use gpui::{prelude::*, *};
 use gpui_component::{ActiveTheme as _, IndexPath, WindowExt, dialog::Dialog, h_flex, notification::NotificationType, select::{SearchableVec, Select, SelectItem, SelectState}, v_flex};
@@ -116,20 +114,16 @@ fn install(file: CurseforgeFile, name: SharedString, data: &DataEntities, window
 }
 
 /// Opens what the game has to add itself. Answers what to tell the user.
-fn open_files(installed: BedrockInstalled, name: &str) -> Result<String, String> {
-    let open = |file: &Path| match &installed.app {
-        Some(app) => open::with_detached(file, app.to_string_lossy()),
-        None => open::that_detached(file),
-    };
+pub fn open_files(installed: BedrockInstalled, name: &str) -> Result<String, String> {
     for file in &installed.to_open {
-        open(file).map_err(|err| t::bedrock::error(&err.to_string()).to_string())?;
+        open::that_detached(file).map_err(|err| t::bedrock::error(&err.to_string()).to_string())?;
     }
-    Ok(if installed.to_open.is_empty() {
-        t::bedrock::added(installed.packs).to_string()
-    } else if installed.app.is_some() {
-        t::bedrock::handed_over(name).to_string()
-    } else {
+    Ok(if !installed.to_open.is_empty() {
         t::bedrock::opened_in_game(name).to_string()
+    } else if installed.others > 0 {
+        t::bedrock::added_others(name).to_string()
+    } else {
+        t::bedrock::added(installed.packs).to_string()
     })
 }
 
