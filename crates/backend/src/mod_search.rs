@@ -172,11 +172,12 @@ impl ModSearch {
 
 /// What a mod file says about itself.
 #[derive(Debug, Default)]
-struct ModFile {
-    name: Option<String>,
+pub struct ModFile {
+    pub id: Option<String>,
+    pub name: Option<String>,
     /// The ids of the mod, and of the mods inside its file.
-    provides: HashSet<String>,
-    needs: HashSet<String>,
+    pub provides: HashSet<String>,
+    pub needs: HashSet<String>,
 }
 
 fn read_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Option<Vec<u8>> {
@@ -185,7 +186,7 @@ fn read_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Option
     Some(bytes)
 }
 
-fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut ModFile) {
+pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut ModFile) {
     let Ok(mut archive) = ZipArchive::new(reader) else {
         return;
     };
@@ -195,6 +196,7 @@ fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut ModFil
         out.provides.extend(json["provides"].as_array().into_iter().flatten().filter_map(|id| id.as_str()).map(str::to_string));
         out.needs.extend(json["depends"].as_object().into_iter().flatten().map(|(id, _)| id.clone()));
         if !inside_other {
+            out.id = json["id"].as_str().map(str::to_string);
             out.name = json["name"].as_str().or(json["id"].as_str()).map(str::to_string);
         }
     }
@@ -206,6 +208,7 @@ fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut ModFil
         for entry in toml.get("mods").and_then(|mods| mods.as_array()).into_iter().flatten() {
             out.provides.extend(entry.get("modId").and_then(|id| id.as_str()).map(str::to_string));
             if !inside_other && out.name.is_none() {
+                out.id = entry.get("modId").and_then(|id| id.as_str()).map(str::to_string);
                 out.name = entry.get("displayName").or(entry.get("modId")).and_then(|name| name.as_str()).map(str::to_string);
             }
         }

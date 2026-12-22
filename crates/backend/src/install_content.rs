@@ -234,6 +234,13 @@ impl BackendState {
                 self.instance_state.write()
             });
 
+            if let InstallTarget::Instance(instance_id) = content.target && let Some(instance) = instance_state.instances.get_mut(instance_id) {
+                // The files that were added to the ones asked for are their dependencies.
+                let reasons = content.files.iter().map(|file| file.reason).chain(std::iter::repeat(ContentInstallReason::Dependency));
+                let added: Vec<_> = files.iter().map(|file| file.mod_summary.id.clone()).zip(reasons).collect();
+                crate::dependencies::remember(instance, &added);
+            }
+
             for install in files {
                 let target_path = content_directories.resolve(install.install_path.clone());
 

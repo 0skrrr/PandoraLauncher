@@ -352,6 +352,7 @@ pub enum MessageToBackend {
     AnswerModSearch { id: InstanceID, still_broken: bool },
     StopModSearch { id: InstanceID },
     UndoLastUpdate { id: InstanceID },
+    RemoveUnusedMods { id: InstanceID, files: Vec<Arc<str>> },
     /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
     FindOldVersions { content: ContentInstall },
     /// Moves an entry of the Recently deleted folder back into the instances folder.
@@ -394,6 +395,11 @@ pub enum MessageToFrontend {
     ModSearchUpdated {
         id: InstanceID,
         status: Option<crate::mod_search::ModSearchStatus>,
+    },
+    /// Deleting a mod left these without a mod that needs them.
+    UnusedModsFound {
+        id: InstanceID,
+        mods: Vec<crate::dependencies::UnusedMod>,
     },
     OldVersionsFound {
         content: ContentInstall,

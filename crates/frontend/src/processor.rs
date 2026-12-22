@@ -136,6 +136,12 @@ impl Processor {
             MessageToFrontend::ModSearchUpdated { id, status } => {
                 crate::modals::find_broken_mod::set_status(id, status, cx);
             },
+            MessageToFrontend::UnusedModsFound { .. } => {
+                self.with_main_window(message, cx, |processor, message, window, cx| {
+                    let MessageToFrontend::UnusedModsFound { id, mods } = message else { unreachable!() };
+                    crate::modals::unused_mods::open(id, mods, processor.data.backend_handle.clone(), window, cx);
+                });
+            },
             MessageToFrontend::OldVersionsFound { .. } => {
                 self.with_main_window(message, cx, |processor, message, window, cx| {
                     let MessageToFrontend::OldVersionsFound { content, old_versions } = message else { unreachable!() };

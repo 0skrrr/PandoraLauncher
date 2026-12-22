@@ -5339,3 +5339,13 @@ en = "Replaces ${name: &str} ${version: &str} (${file: &str})"
 en = "Added next to ${name: &str} ${version: &str} (${file: &str})"
 [local_file.add]
 en = "Add"
+[unused_mods.title]
+en = "Remove mods you don't need?"
+[unused_mods.intro]
+en = "These were only added for a mod you deleted, and no other mod needs them."
+[unused_mods.recently_deleted]
+en = "Removed mods go to Recently deleted."
+[unused_mods.keep]
+en = "Keep"
+[unused_mods.remove]
+en = "Remove"

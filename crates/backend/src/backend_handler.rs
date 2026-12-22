@@ -569,6 +569,8 @@ impl BackendState {
                 let directories = instance.get_active_content_directories();
                 let mut original_mod_changes = instance.frozen_mods_folder.then(|| FolderChanges::no_changes());
 
+                let mut deletion = crate::dependencies::Deletion::new(instance, &directories);
+
                 for mod_id in mod_ids {
                     let Some((instance_mod, folder)) = instance.try_get_content(mod_id) else {
                         self.send.send_error("Unable to delete mod, invalid id");
@@ -576,6 +578,7 @@ impl BackendState {
                     };
 
                     let content_path = directories.resolve(instance_mod.instance_path());
+                    deletion.before_delete(&content_path);
                     _ = std::fs::remove_file(&content_path);
 
                     let aux_path = crate::fs::pandora_aux_path_for_content(&directories, instance_mod);
@@ -591,6 +594,7 @@ impl BackendState {
                 if let Some(original_mod_changes) = original_mod_changes {
                     instance.mark_content_dirty(self, ContentFolder::Mods, original_mod_changes, false);
                 }
+                deletion.finish(self, id);
             },
             MessageToBackend::UpdateCheck { instance: id, modal_action } => {
                 let (loader, version, update_channel) = if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
@@ -1993,6 +1997,7 @@ impl BackendState {
             MessageToBackend::StartModSearch { id } => crate::mod_search::start(self, id),
             MessageToBackend::AnswerModSearch { id, still_broken } => crate::mod_search::answer(self, id, still_broken),
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
+            MessageToBackend::RemoveUnusedMods { id, files } => crate::dependencies::remove_unused(self, id, &files),
             MessageToBackend::FindOldVersions { content } => {
                 tokio::spawn(crate::local_file::find_old_versions(self.clone(), content));
             },
