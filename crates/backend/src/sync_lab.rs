@@ -290,6 +290,25 @@ impl Lab {
             self.check("the replaced files are in Recently deleted", trashed.contains("v1") && trashed.contains(&hash(&blob("pack", 3_000_000))), || format!("{trashed:?}"));
         }
 
+        // 2b. New contents with the same size, like region files of a world.
+        for (step, stamp) in [("same-size-1", "A"), ("same-size-2", "B"), ("same-size-3", "C")] {
+            if self.is_mac() == (step == "same-size-2") {
+                std::thread::sleep(Duration::from_secs(5));
+                self.write("saves/Same/level.dat", stamp.as_bytes());
+                for i in 0..5 {
+                    self.write(&format!("saves/Same/region/r.{i}.mca"), &blob(stamp, 1_000_000));
+                }
+                self.sync();
+                self.signal(step, BTreeSet::new());
+            } else {
+                self.wait_cloud(step);
+                self.sync();
+                let stamps = self.stamps("Same");
+                self.check(&format!("{step}: new contents of the same size arrive"), stamps == BTreeSet::from([stamp.to_string()]), || format!("{stamps:?}"));
+            }
+            self.meet(&format!("{step}-end"));
+        }
+
         // 3. Renames that only change upper and lower case.
         if self.is_mac() {
             fs::rename(self.local.join("config/Mod.toml"), self.local.join("config/mod.toml")).unwrap();
