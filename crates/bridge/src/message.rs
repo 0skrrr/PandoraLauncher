@@ -355,6 +355,22 @@ pub enum MessageToBackend {
     /// Answered with `ModGroupsChanged`.
     LoadModGroups { id: InstanceID },
     SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
+    /// Changes the text of a file, unless it's no longer `old`. The path is relative to `.minecraft`.
+    SaveInstanceFile {
+        id: InstanceID,
+        path: crate::safe_path::SafePath,
+        old: String,
+        new: String,
+        /// Copy the old file to Recently deleted.
+        keep_old: bool,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Moves a file to Recently deleted. The path is relative to `.minecraft`.
+    DeleteInstanceFile {
+        id: InstanceID,
+        path: crate::safe_path::SafePath,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
     /// Moves a screenshot to Recently deleted.
     DeleteScreenshot {
         id: InstanceID,

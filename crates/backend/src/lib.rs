@@ -22,6 +22,7 @@ mod instance_sync;
 mod java_manifest;
 mod launch;
 mod launch_wrapper;
+mod instance_files;
 mod launcher_import;
 mod log_reader;
 mod metadata;

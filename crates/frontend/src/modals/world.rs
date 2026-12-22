@@ -49,7 +49,10 @@ pub fn open(instance: Entity<InstanceEntry>, world: &InstanceWorldSummary, backe
     window.open_dialog(cx, move |dialog, _, cx| dialog.pixel_title(title.clone(), cx).line_height(rems(1.25)).child(view.clone()));
 }
 
-fn format_size(bytes: u64) -> String {
+pub fn format_size(bytes: u64) -> String {
+    if bytes < 1000 {
+        return format!("{bytes} B");
+    }
     let units = ["kB", "MB", "GB", "TB"];
     let mut size = bytes as f64 / 1000.0;
     let mut unit = 0;
@@ -227,7 +230,7 @@ impl Render for WorldDetails {
 mod tests {
     #[test]
     fn formats_sizes() {
-        for (bytes, text) in [(400, "0 kB"), (81_920, "82 kB"), (999_600, "1.0 MB"), (52_400_000, "52 MB"), (1_234_000_000, "1.2 GB"), (9_960_000_000, "10 GB")] {
+        for (bytes, text) in [(400, "400 B"), (81_920, "82 kB"), (999_600, "1.0 MB"), (52_400_000, "52 MB"), (1_234_000_000, "1.2 GB"), (9_960_000_000, "10 GB")] {
             assert_eq!(super::format_size(bytes), text);
         }
     }

@@ -5471,3 +5471,15 @@ en = "Copy"
 en = "Screenshot copied"
 [screenshots.reveal]
 en = "Show in folder"
+[files.title]
+en = "Files"
+[files.nothing]
+en = "Nothing here."
+[files.choose]
+en = "Choose a file to look at or change it."
+[files.not_text]
+en = "Pandora can only show text files up to 1 MB. Use the button above to open this one in another app."
+[files.save]
+en = "Save"
+[files.discard]
+en = "Discard changes"

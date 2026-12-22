@@ -14,7 +14,7 @@ use gpui_component::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    entity::{DataEntities, instance::InstanceEntry}, game_output::GameOutputRoot, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{instance::{content_subpage::InstanceContentSubpage, logs_subpage::InstanceLogsSubpage, quickplay_subpage::InstanceQuickplaySubpage, settings_subpage::InstanceSettingsSubpage}, page::Page}, root
+    entity::{DataEntities, instance::InstanceEntry}, game_output::GameOutputRoot, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{instance::{content_subpage::InstanceContentSubpage, files_subpage::InstanceFilesSubpage, logs_subpage::InstanceLogsSubpage, quickplay_subpage::InstanceQuickplaySubpage, settings_subpage::InstanceSettingsSubpage}, page::Page}, root
 };
 
 use super::content_subpage::ContentType;
@@ -184,7 +184,7 @@ impl Render for InstancePage {
         let selected_index = match &self.subpage {
             InstanceSubpage::Quickplay(_) => 0,
             InstanceSubpage::Logs(_) => 1,
-            InstanceSubpage::Mods(_) => 2,
+            InstanceSubpage::Mods(_) | InstanceSubpage::Files(_) => 2,
             InstanceSubpage::ResourcePacks(_) => 3,
             InstanceSubpage::Shaders(_) => 4,
             InstanceSubpage::Settings(_) => if show_shader_tab { 5 } else { 4 },
@@ -253,6 +253,7 @@ pub enum InstanceSubpageType {
     Mods,
     ResourcePacks,
     Shaders,
+    Files,
     Settings,
     LiveGameOutput,
 }
@@ -282,6 +283,9 @@ impl InstanceSubpageType {
             InstanceSubpageType::Shaders => InstanceSubpage::Shaders(cx.new(|cx| {
                 InstanceContentSubpage::new(instance, ContentType::Shaders, data, backend_handle, window, cx)
             })),
+            InstanceSubpageType::Files => InstanceSubpage::Files(cx.new(|cx| {
+                InstanceFilesSubpage::new(instance, backend_handle, window, cx)
+            })),
             InstanceSubpageType::Settings => InstanceSubpage::Settings(cx.new(|cx| {
                 InstanceSettingsSubpage::new(instance, data, backend_handle, window, cx)
             })),
@@ -303,6 +307,7 @@ pub enum InstanceSubpage {
     Mods(Entity<InstanceContentSubpage>),
     ResourcePacks(Entity<InstanceContentSubpage>),
     Shaders(Entity<InstanceContentSubpage>),
+    Files(Entity<InstanceFilesSubpage>),
     Settings(Entity<InstanceSettingsSubpage>),
     LiveGameOutput(Entity<GameOutputRoot>),
 }
@@ -315,6 +320,7 @@ impl InstanceSubpage {
             InstanceSubpage::Mods(_) => InstanceSubpageType::Mods,
             InstanceSubpage::ResourcePacks(_) => InstanceSubpageType::ResourcePacks,
             InstanceSubpage::Shaders(_) => InstanceSubpageType::Shaders,
+            InstanceSubpage::Files(_) => InstanceSubpageType::Files,
             InstanceSubpage::Settings(_) => InstanceSubpageType::Settings,
             InstanceSubpage::LiveGameOutput(_) => InstanceSubpageType::LiveGameOutput,
         }
@@ -327,6 +333,7 @@ impl InstanceSubpage {
             Self::Mods(entity) => entity.into_any_element(),
             Self::ResourcePacks(entity) => entity.into_any_element(),
             Self::Shaders(entity) => entity.into_any_element(),
+            Self::Files(entity) => entity.into_any_element(),
             Self::Settings(entity) => entity.into_any_element(),
             Self::LiveGameOutput(entity) => entity.into_any_element(),
         }

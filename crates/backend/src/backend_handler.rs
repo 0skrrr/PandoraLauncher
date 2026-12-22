@@ -2002,6 +2002,18 @@ impl BackendState {
             MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
             MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
             MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
+            MessageToBackend::SaveInstanceFile { id, path, old, new, keep_old, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::instance_files::save(backend, id, path, &old, &new, keep_old).await.map_err(|err| err.to_string()));
+                });
+            },
+            MessageToBackend::DeleteInstanceFile { id, path, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::instance_files::delete(backend, id, path).await.map_err(|err| err.to_string()));
+                });
+            },
             MessageToBackend::DeleteScreenshot { id, filename, channel } => {
                 let backend = self.clone();
                 tokio::spawn(async move {

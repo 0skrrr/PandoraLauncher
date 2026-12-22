@@ -27,6 +27,12 @@ pub fn move_in_as(directories: &LauncherDirectories, path: &Path, name: &str) ->
     Ok(dest)
 }
 
+/// Copies a file into Recently deleted, before it's changed.
+pub fn copy_in(directories: &LauncherDirectories, file: &Path) -> io::Result<()> {
+    let name = file.file_name().ok_or_else(|| io::Error::other("Nothing to copy"))?;
+    std::fs::copy(file, new_entry(directories, &name.to_string_lossy())?).map(|_| ())
+}
+
 /// A free path in Recently deleted for something called `name`, deleted now.
 fn new_entry(directories: &LauncherDirectories, name: &str) -> io::Result<PathBuf> {
     let folder = folder(directories);
