@@ -908,12 +908,14 @@ fn compute_murmur2(path: &Path) -> Result<u32, String> {
     Ok(murmur2_32(&data))
 }
 
+/// The fingerprint CurseForge knows files by: MurmurHash2 with seed 1, without whitespace.
 pub fn murmur2_32(data: &[u8]) -> u32 {
     const M: u32 = 0x5bd1_e995;
     const R: u32 = 24;
 
+    let data: Vec<u8> = data.iter().copied().filter(|byte| !matches!(byte, b'\t' | b'\n' | b'\r' | b' ')).collect();
     let len = data.len() as u32;
-    let mut h = len;
+    let mut h = 1 ^ len;
 
     let mut i = 0;
     while i + 4 <= data.len() {

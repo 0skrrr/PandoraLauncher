@@ -167,11 +167,7 @@ fn check(name: &str, bytes: &[u8], format: &str, hash: &str) -> Result<(), Strin
         "sha512" => hex::encode(Sha512::digest(bytes)),
         "sha1" => hex::encode(Sha1::digest(bytes)),
         "md5" => hex::encode(Md5::digest(bytes)),
-        // CurseForge's version, which leaves out white space.
-        "murmur2" => {
-            let bytes: Vec<u8> = bytes.iter().copied().filter(|byte| !matches!(byte, 9 | 10 | 13 | 32)).collect();
-            crate::export::murmur2_32(&bytes).to_string()
-        },
+        "murmur2" => crate::export::murmur2_32(bytes).to_string(),
         _ => return Err(format!("{name} has an unknown kind of hash: {format}")),
     };
     if actual.eq_ignore_ascii_case(hash) { Ok(()) } else { Err(format!("{name} isn't the file that the pack means, because its hash is different")) }
@@ -421,8 +417,7 @@ mod tests {
             assert!(check("a", b"abc", format, hash).is_ok(), "{format}");
             assert!(check("a", b"abcd", format, hash).is_err(), "{format}");
         }
-        let murmur2 = crate::export::murmur2_32(b"abc").to_string();
-        assert!(check("a", b"a b\r\nc", "murmur2", &murmur2).is_ok());
+        assert!(check("a", b"a b\r\nc", "murmur2", "1621425345").is_ok());
         assert!(check("a", b"abc", "", "").is_ok());
         assert!(check("a", b"abc", "crc32", "1").is_err());
     }
