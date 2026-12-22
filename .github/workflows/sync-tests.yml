@@ -1,0 +1,13 @@
+name: sync tests (temporary)
+on:
+  push:
+    branches: ["claude/project-thread-wmkjp8"]
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p backend sync
+      - if: always()
+        run: cargo test -p backend
