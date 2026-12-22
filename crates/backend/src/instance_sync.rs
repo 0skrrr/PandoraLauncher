@@ -741,6 +741,10 @@ mod tests {
 
     use super::*;
 
+    mod lab {
+        include!("sync_lab.rs");
+    }
+
     /// Computers that share one sync folder.
     struct Computers(PathBuf);
 

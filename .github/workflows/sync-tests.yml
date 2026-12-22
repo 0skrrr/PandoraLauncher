@@ -11,3 +11,13 @@ jobs:
       - run: cargo test -p backend sync
       - if: always()
         run: cargo test -p backend
+      - if: always()
+        shell: bash
+        run: |
+          mkdir out
+          cp "$(ls -t target/debug/deps/backend-*.exe | head -1)" out/pandora-sync-lab.exe
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-lab
+          path: out
