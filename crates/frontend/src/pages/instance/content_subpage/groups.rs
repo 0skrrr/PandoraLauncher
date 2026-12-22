@@ -1,5 +1,5 @@
-//! Groups of mods: a row above the mod list that shows one group at a time and turns it on or
-//! off with one switch. Mods are put in a group by selecting them in the list.
+//! Groups of mods: a row above the mod list that shows all mods, all mods under the name of their
+//! group, or one group, which it turns on or off with one switch. Mods are put in a group by selecting them in the list.
 
 use std::{collections::BTreeSet, rc::Rc};
 
@@ -16,6 +16,7 @@ use super::{ContentType, InstanceContentSubpage};
 use crate::{
     component::{pixel::display_font, pixel_button::PxButton, pixel_dialog::PixelDialog, pixel_field::PixelField, pixel_tabs::PxSegmented, pixel_toggle::PxToggle},
     icon::PandoraIcon,
+    interface_config::InterfaceConfig,
 };
 
 #[derive(Default)]
@@ -56,12 +57,14 @@ impl InstanceContentSubpage {
 
     /// Shows only the mods of this group, or all mods if there is no such group.
     fn show_group(&mut self, name: Option<String>, cx: &mut Context<Self>) {
-        let group = name.and_then(|name| self.groups(cx).into_iter().find(|group| group.name == name));
+        let groups = self.groups(cx);
+        let group = name.and_then(|name| groups.iter().find(|group| group.name == name).cloned());
+        let by_group = group.is_none() && !groups.is_empty() && InterfaceConfig::get(cx).instance_mods_by_group;
         self.group = group.as_ref().map(|group| group.name.clone());
         let content = self.content.read(cx).clone();
         self.content_list.update(cx, |list, cx| {
             let delegate = list.delegate_mut();
-            delegate.only = group.map(|group| group.mods);
+            delegate.show_groups(group.map(|group| group.mods), if by_group { groups } else { Vec::new() });
             delegate.clear_selection();
             if let Some(content) = &content {
                 delegate.set_content(content);
@@ -86,14 +89,20 @@ impl InstanceContentSubpage {
         let in_group = |group: &ModGroup| mods.iter().filter(|(key, _)| group.mods.contains(key)).map(|(_, summary)| *summary).collect::<Vec<_>>();
 
         let shown = groups.iter().position(|group| Some(&group.name) == self.group.as_ref());
-        let mut names = PxSegmented::new("mod-groups").item(t::mod_groups::all(), Some(mods.len())).selected(shown.map_or(0, |index| index + 1));
+        let mut names = PxSegmented::new("mod-groups")
+            .item(t::mod_groups::all(), Some(mods.len()))
+            .item(t::mod_groups::by_group(), None)
+            .selected(shown.map_or(InterfaceConfig::get(cx).instance_mods_by_group as usize, |index| index + 2));
         for group in &groups {
             names = names.item(group.name.clone(), Some(in_group(group).len()));
         }
         let page = cx.entity();
         let targets: Vec<String> = groups.iter().map(|group| group.name.clone()).collect();
         let names = names.on_select(move |index, _, cx| {
-            let name = index.checked_sub(1).and_then(|index| targets.get(index).cloned());
+            let name = index.checked_sub(2).and_then(|index| targets.get(index).cloned());
+            if name.is_none() {
+                InterfaceConfig::get_mut(cx).instance_mods_by_group = index == 1;
+            }
             page.update(cx, |page, cx| page.show_group(name, cx));
         });
 
