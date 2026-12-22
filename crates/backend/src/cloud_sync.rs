@@ -161,8 +161,12 @@ impl UnitList {
         cloud.join(LISTS).join(format!("{}.json", unit.to_lowercase()))
     }
 
+    fn is_readable(&self) -> bool {
+        !self.id.is_empty()
+    }
+
     fn matches(&self, files: &BTreeMap<String, FileStamp>) -> bool {
-        files.len() == self.files.len()
+        self.is_readable() && files.len() == self.files.len()
             && files.iter().all(|(path, stamp)| self.files.get(path).is_some_and(|listed| listed.same_as(stamp)))
     }
 
@@ -183,11 +187,16 @@ impl UnitList {
         let (mut lists, mut copies) = (BTreeMap::new(), Vec::new());
         let normalizer = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
         for entry in walkdir::WalkDir::new(cloud.join(LISTS)).into_iter().flatten().filter(|entry| entry.file_type().is_file()) {
+            let path = entry.path().strip_prefix(cloud).unwrap_or(entry.path()).to_string_lossy();
+            let path = normalizer.normalize(&path);
             let Some(list) = std::fs::read(entry.path()).ok().and_then(|json| serde_json::from_slice::<UnitList>(&json).ok()) else {
+                // The cloud drive can't provide it right now, so nobody knows what is whole.
+                let name = Path::new(&*path).strip_prefix(LISTS).unwrap_or(Path::new("")).with_extension("");
+                let name = name.to_string_lossy().replace('\\', "/");
+                lists.insert(name.clone(), UnitList { name, ..Default::default() });
                 continue;
             };
-            let path = entry.path().strip_prefix(cloud).unwrap_or(entry.path()).to_string_lossy();
-            if Self::path(Path::new(""), &list.name) == Path::new(&*normalizer.normalize(&path)) {
+            if Self::path(Path::new(""), &list.name) == Path::new(&*path) {
                 lists.insert(list.name.to_lowercase(), list);
             } else {
                 copies.push((entry.into_path(), list));
@@ -502,7 +511,7 @@ impl TwoWaySync<'_> {
 
     /// The folders with a database, whose files only work together.
     fn databases(&self) -> BTreeSet<String> {
-        let listed = self.lists.values().map(|list| list.name.clone()).filter(|name| unit_of(&format!("{name}/_"), &BTreeSet::new()).is_none());
+        let listed = self.lists.values().filter(|list| list.is_readable()).map(|list| list.name.clone()).filter(|name| unit_of(&format!("{name}/_"), &BTreeSet::new()).is_none());
         self.here.scan.files.keys().chain(self.there.scan.files.keys())
             .filter(|path| is_protected(path) && path.ends_with("/CURRENT")
                 || path.ends_with(".sqlite") && path.split('/').any(|part| part == "Distant_Horizons_server_data"))
@@ -526,7 +535,7 @@ impl TwoWaySync<'_> {
                 *is_here |= here;
             }
         }
-        for list in self.lists.values() {
+        for list in self.lists.values().filter(|list| list.is_readable()) {
             units.entry(list.name.to_lowercase()).or_insert_with(|| (BTreeSet::from([list.name.clone()]), BTreeMap::new(), false));
         }
 
@@ -1466,6 +1475,18 @@ mod tests {
             assert_eq!(computers.world(1, "World"), computers.world(0, "World"));
             assert_eq!(computers.sync(1), SyncSummary::default());
         }
+    }
+
+    #[test]
+    fn a_world_waits_for_a_list_that_can_not_be_read() {
+        let mut computers = Computers::new("unreadable-list");
+        computers.play(0, &["level.dat"], "played", 100);
+        computers.sync(0);
+        computers.deliver(0, |path| path == "saves/World/level.dat");
+        std::fs::write(computers.0[1].0.cloud().join(".pandora_sync/saves/world.json"), "").unwrap();
+        assert_eq!(computers.sync(1), SyncSummary { waiting: vec!["saves/world".into()], ..Default::default() });
+        computers.deliver(0, |_| true);
+        assert_eq!(computers.sync(1), SyncSummary { copied_down: 1, ..Default::default() });
     }
 
     #[test]
