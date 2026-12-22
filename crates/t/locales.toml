@@ -5509,6 +5509,8 @@ en = "Pandora can only show text files up to 1 MB. Use the button above to open 
 en = "Save"
 [files.discard]
 en = "Discard changes"
+[files.bad_name]
+en = "Pandora can't change a file with this name. Use the button above to open it in another app."
 [import_folder.button]
 en = "Import a Minecraft folder"
 [import_folder.pick]
