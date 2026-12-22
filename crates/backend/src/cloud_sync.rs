@@ -83,6 +83,11 @@ const SYSTEM_FILES: &[&str] = &[".DS_Store", "desktop.ini", "Thumbs.db"];
 /// The end of the names of files that aren't complete yet.
 const TEMP_SUFFIX: &str = ".pandora-sync-tmp";
 
+/// OneDrive on a Mac stops syncing everything, and doesn't start anymore, when one path is too long.
+/// It took 388 characters and refused 429. The sync folder's own path is longer on a Mac than on
+/// other computers, which this leaves room for.
+const MAX_CLOUD_PATH: usize = 350;
+
 const STATE_FILE: &str = "cloud_sync_state.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -480,6 +485,9 @@ impl TwoWaySync<'_> {
         match step {
             Step::CopyDown(_) => copy_to_temp(&there, &here).map(Some),
             Step::CopyUp { keep_other, .. } => {
+                if there.to_string_lossy().chars().count() > MAX_CLOUD_PATH {
+                    return Err(io::Error::other("its path is too long for cloud drives"));
+                }
                 if *keep_other {
                     self.trash.copy_in(&there, relative)?;
                 }
@@ -1009,6 +1017,22 @@ mod tests {
         assert_eq!(run(&dir, &mut state).copied_down, 3);
         assert_eq!(texts(&dir.cloud()), texts(&dir.local()));
         assert_eq!(read(dir.local().join("saves/World/level.dat")).as_deref(), Some("newer"));
+    }
+
+    #[test]
+    fn a_path_that_would_stop_onedrive_is_not_copied_up() {
+        let dir = TempDir::new("long");
+        let long = format!("saves/World/{}/a.txt", ["d"; 6].map(|name| name.repeat(60)).join("/"));
+        for file in ["saves/World/level.dat", long.as_str(), "options.txt"] {
+            write(dir.local().join(file), "text", 1000);
+        }
+        let mut state = SyncState::default();
+
+        let failed = try_run(&dir, &mut state).unwrap().failed;
+        assert_eq!(failed, ["\"saves/World\": its path is too long for cloud drives"]);
+        assert_eq!(texts(&dir.cloud()), map(&[("options.txt", "text")]));
+        assert!(!dir.cloud().join("saves/World").join("d".repeat(60)).exists());
+        assert_eq!(read(dir.local().join(&long)).as_deref(), Some("text"));
     }
 
     #[test]
