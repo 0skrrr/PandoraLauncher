@@ -2,7 +2,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 #[cfg(target_os = "linux")]
-pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str]) {
+pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str], icon: Option<&Path>) {
     log::info!("Creating linux shortcut at {:?}", path);
 
     if !has_extension(&path, "desktop") {
@@ -14,20 +14,22 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str])
     };
     let exec = shell_words::join(std::iter::once(bin).chain(args.iter().map(|s| *s)));
 
+    let icon = icon.and_then(Path::to_str).map(|icon| format!("Icon={icon}\n")).unwrap_or_default();
+
     _ = std::fs::write(&path, format!(r#"[Desktop Entry]
 Type=Application
 Version=1.0
 Name={name}
 Exec=sh -c "{exec}"
 Categories=Games;Minecraft;Launcher;
-"#).as_bytes());
+{icon}"#).as_bytes());
 
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
 }
 
 #[cfg(target_os = "windows")]
-pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str]) {
+pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str], icon: Option<&Path>) {
     log::info!("Creating windows shortcut at {:?}", path);
 
     if !has_extension(&path, "lnk") {
@@ -39,12 +41,20 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str])
     let args_str = crate::join_windows_shell(args);
     sl.set_arguments(Some(args_str));
     sl.set_name(Some(name.into()));
+    if let Some(png) = icon
+        && let Some(bytes) = crate::shortcut_icon::ico(png)
+    {
+        let ico = png.with_extension("ico");
+        if crate::fs::write_safe(&ico, &bytes).is_ok() {
+            sl.set_icon_location(ico.to_str().map(Into::into));
+        }
+    }
     _ = sl.create_lnk(path);
 
 }
 
 #[cfg(target_os = "macos")]
-pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str]) {
+pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str], icon: Option<&Path>) {
     log::info!("Creating macos shortcut at {:?}", path);
 
     if !has_extension(&path, "app") {
@@ -55,6 +65,12 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str])
 
     _ = std::fs::create_dir_all(&path);
 
+    if let Some(icns) = icon.and_then(crate::shortcut_icon::icns) {
+        let resources = path.join("Resources");
+        _ = std::fs::create_dir_all(&resources);
+        _ = std::fs::write(resources.join("icon.icns"), icns);
+    }
+
     let info_plist = path.join("Info.plist");
     _ = std::fs::write(&info_plist, format!(r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -62,6 +78,8 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str])
 <dict>
     <key>CFBundleExecutable</key>
     <string>run.sh</string>
+    <key>CFBundleIconFile</key>
+    <string>icon</string>
     <key>CFBundleIdentifier</key>
     <string>com.moulberry.pandoralauncher.Shortcut</string>
     <key>CFBundleName</key>

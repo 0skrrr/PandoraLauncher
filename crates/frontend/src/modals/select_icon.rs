@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bridge::message::EmbeddedOrRaw;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    button::{Button, ButtonVariants}, v_flex, Icon, Sizable, WindowExt
+    button::{Button, ButtonVariants}, v_flex, notification::NotificationType, Icon, Sizable, WindowExt
 };
 use parking_lot::RwLock;
 
@@ -29,7 +29,7 @@ pub fn open_select_icon(
                     }
                     window.close_dialog(cx);
                 }
-            }).pixel(PxButtonKind::Primary)
+            }).pixel(PxButtonKind::Secondary)
         });
 
         let grid = div()
@@ -51,10 +51,11 @@ pub fn open_select_icon(
                         files: true,
                         directories: false,
                         multiple: false,
-                        prompt: Some(t::instance::select_png_icon().into())
+                        prompt: Some(t::instance::select_icon().into())
                     });
 
                     let selected = selected.clone();
+                    let svg_renderer = cx.svg_renderer();
                     *select_file_task.write() = window.spawn(cx, async move |cx| {
                         let Ok(Ok(Some(result))) = receiver.await else {
                             return;
@@ -65,7 +66,12 @@ pub fn open_select_icon(
                         let Ok(bytes) = std::fs::read(path) else {
                             return;
                         };
+                        let png = cx.background_spawn(async move { crate::icon_picture::to_png(bytes, &svg_renderer) }).await;
                         _ = cx.update(move |window, cx| {
+                            let Some(bytes) = png else {
+                                window.push_notification((NotificationType::Error, t::instance::not_a_picture()), cx);
+                                return;
+                            };
                             if let Some(selected) = selected.write().take() {
                                 (selected)(EmbeddedOrRaw::Raw(bytes.into()), cx);
                             }
@@ -73,7 +79,7 @@ pub fn open_select_icon(
                         });
                     });
                 }
-            }).pixel(PxButtonKind::Primary))
+            }).pixel(PxButtonKind::Secondary))
             .child(grid);
 
         dialog

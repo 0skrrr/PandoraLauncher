@@ -44,6 +44,7 @@ mod screenshots;
 mod server_list_pinger;
 mod shared_pack;
 mod shortcut;
+mod shortcut_icon;
 mod skin_manager;
 mod syncing;
 mod update;

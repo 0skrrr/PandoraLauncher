@@ -1475,11 +1475,12 @@ impl BackendState {
                         return;
                     };
 
+                    let icon = instance.root_path.join("icon.png");
                     let args = &[
                         "--run-instance",
                         instance.name.as_str()
                     ];
-                    crate::shortcut::create_shortcut(path, &format!("Launch {}", instance.name), &current_exe, args);
+                    crate::shortcut::create_shortcut(path, &format!("Launch {}", instance.name), &current_exe, args, icon.is_file().then_some(&icon));
                 }
             },
             MessageToBackend::RelocateInstance { id, path } => {

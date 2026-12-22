@@ -5610,3 +5610,6 @@ en = "Unpin from sidebar"
 en = "Move to group"
 [instance_menu.delete]
 en = "Delete"
+
+[instance.not_a_picture]
+en = "Pandora can't read this file as a picture. Try a PNG, JPG, WebP or SVG."
