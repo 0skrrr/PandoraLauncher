@@ -5389,6 +5389,8 @@ en = "Nothing in this list was found on Modrinth or CurseForge."
 en = "Already added"
 [mod_list.no_version]
 en = "Not for this version"
+[mod_list.blocked]
+en = "Only on CurseForge's website"
 [mod_list.unknown]
 en = "Not found (${count: usize}):"
 [mod_list.back]

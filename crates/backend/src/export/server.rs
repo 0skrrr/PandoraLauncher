@@ -20,7 +20,7 @@ pub(super) async fn export_server_pack(
     modal_action: &ModalAction,
 ) -> Result<(), ExportError> {
     let content = Instance::load_content(backend.clone(), id, ContentFolder::Mods).await.unwrap_or_default();
-    crate::shared_pack::no_modpacks(&content)?;
+    crate::shared_pack::no_modpacks(content.iter().filter(|summary| summary.enabled))?;
 
     let options = ExportOptions {
         include_mods: true,
@@ -83,11 +83,11 @@ fn readme(configuration: &InstanceConfiguration, loader_version: Option<Ustr>, l
 fn is_client_only(jar: impl Read + Seek) -> bool {
     let Ok(mut jar) = ZipArchive::new(jar) else { return false };
     let mut read = |name: &str| {
-        let mut text = String::new();
-        jar.by_name(name).ok()?.read_to_string(&mut text).ok()?;
-        Some(text)
+        let mut bytes = Vec::new();
+        jar.by_name(name).ok()?.read_to_end(&mut bytes).ok()?;
+        Some(bytes)
     };
-    let json = |text: String| serde_json::from_str::<serde_json::Value>(&text).ok();
+    let json = crate::mod_search::parse_fabric_json;
     if let Some(fabric) = read("fabric.mod.json").and_then(json) {
         return fabric["environment"] == "client";
     }
@@ -95,7 +95,7 @@ fn is_client_only(jar: impl Read + Seek) -> bool {
         return quilt["minecraft"]["environment"] == "client";
     }
     let forge = read("META-INF/neoforge.mods.toml").or_else(|| read("META-INF/mods.toml"));
-    forge.and_then(|text| text.parse::<toml::Table>().ok()).is_some_and(|forge| forge.get("clientSideOnly").and_then(toml::Value::as_bool) == Some(true))
+    forge.and_then(|text| toml::from_slice::<toml::Table>(&text).ok()).is_some_and(|forge| forge.get("clientSideOnly").and_then(toml::Value::as_bool) == Some(true))
 }
 
 #[cfg(test)]
@@ -114,6 +114,7 @@ mod tests {
     #[test]
     fn mods_say_that_they_are_for_the_client() {
         assert!(is_client_only(jar("fabric.mod.json", r#"{"id": "a", "environment": "client"}"#)));
+        assert!(is_client_only(jar("fabric.mod.json", "{\"id\": \"a\", \"description\": \"two\nlines\", \"environment\": \"client\"}")));
         assert!(is_client_only(jar("quilt.mod.json", r#"{"minecraft": {"environment": "client"}}"#)));
         assert!(is_client_only(jar("META-INF/mods.toml", "modLoader=\"javafml\"\nclientSideOnly=true\n[[mods]]\nmodId=\"a\"")));
         for (name, text) in [

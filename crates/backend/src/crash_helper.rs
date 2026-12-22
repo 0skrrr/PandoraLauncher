@@ -142,6 +142,13 @@ fn find_causes(log: &str, report: &str, jvm: &str) -> Vec<CrashCause> {
         ) else {
             continue;
         };
+        // Fabric treats Java as a mod: "requires version 21 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 17!"
+        if &*needs.id == "java" && let Some(has) = captures.name("has")
+            && let (Some(needs), Some(has)) = (first_number(&captures["range"]), first_number(has.as_str())) && needs > has
+        {
+            add(CrashCause::JavaTooOld { needs, has });
+            continue;
+        }
         add(match captures.name("has") {
             Some(has) => CrashCause::WrongVersion { by, needs, range: captures["range"].into(), has: has.as_str().into() },
             None => CrashCause::MissingMod { by, needs },
@@ -198,6 +205,10 @@ fn find_causes(log: &str, report: &str, jvm: &str) -> Vec<CrashCause> {
     }
     causes.truncate(MAX_CAUSES);
     causes
+}
+
+fn first_number(text: &str) -> Option<u32> {
+    text.split(|c: char| !c.is_ascii_digit()).find(|part| !part.is_empty())?.parse().ok()
 }
 
 /// Turns a Maven version range such as `[1.2,)` into words.
@@ -301,6 +312,11 @@ More details:
         assert_eq!(find_causes("java.lang.OutOfMemoryError: Java heap space", "", ""), vec![CrashCause::OutOfMemory]);
         let log = "java.lang.UnsupportedClassVersionError: com/example/Mod has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0";
         assert_eq!(find_causes(log, "", ""), vec![CrashCause::JavaTooOld { needs: 21, has: 17 }]);
+        let log = "\t - Mod 'Sodium' (sodium) 0.6.0 requires version 21 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 17!";
+        assert_eq!(find_causes(log, "", ""), vec![CrashCause::JavaTooOld { needs: 21, has: 17 }]);
+        // Older Java would be needed, so Pandora's own isn't the answer.
+        let log = "\t - Mod 'Old' (old) 1.0 requires any version before 17 of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 21!";
+        assert!(matches!(&find_causes(log, "", "")[..], [CrashCause::WrongVersion { .. }]));
         let jvm = "# JRE version: 21\n# Problematic frame:\n# C  [nvoglv64.dll+0x1234]\n#\n";
         assert_eq!(find_causes("", "", jvm), vec![CrashCause::GraphicsDriver]);
         let jvm = "# Problematic frame:\n# V  [libjvm.so+0x1234]\n#\n";
