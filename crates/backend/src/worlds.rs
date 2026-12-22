@@ -135,26 +135,6 @@ impl World {
     }
 }
 
-/// Backs up the worlds that changed since their last backup.
-pub async fn back_up_changed(worlds: Vec<World>, modal_action: &ModalAction) -> Result<(), String> {
-    let tracker = modal_action.push_tracker("Backing up worlds".into());
-    tracker.set_total(worlds.len());
-    for world in worlds {
-        if modal_action.has_requested_cancel() {
-            break;
-        }
-        let name = world.folder.clone();
-        let result = tokio::task::spawn_blocking(move || if world.needs_backup() { world.back_up() } else { Ok(()) }).await;
-        if let Err(err) = result.map_err(io::Error::other).flatten() {
-            tracker.set_finished(ProgressTrackerFinishType::Error);
-            return Err(format!("{name} can't be backed up, so nothing was updated: {err}"));
-        }
-        tracker.add_count(1);
-    }
-    tracker.set_finished(ProgressTrackerFinishType::Normal);
-    Ok(())
-}
-
 /// Unzips a backup without the folder that everything in it is in.
 fn unzip(backup: &Path, to: &Path) -> io::Result<()> {
     let mut zip = ZipArchive::new(BufReader::new(File::open(backup)?))?;
@@ -180,6 +160,26 @@ pub fn all(instance: &Instance) -> Vec<World> {
     std::fs::read_dir(&instance.saves_path).into_iter().flatten().flatten()
         .filter(|entry| entry.path().join("level.dat").is_file())
         .filter_map(|entry| World::of(instance, &SafePath::new(entry.file_name().to_str()?)?).ok()).collect()
+}
+
+/// Backs up the worlds that changed since their last backup.
+pub async fn back_up_changed(worlds: Vec<World>, modal_action: &ModalAction) -> Result<(), String> {
+    let tracker = modal_action.push_tracker("Backing up worlds".into());
+    tracker.set_total(worlds.len());
+    for world in worlds {
+        if modal_action.has_requested_cancel() {
+            break;
+        }
+        let name = world.folder.clone();
+        let result = tokio::task::spawn_blocking(move || if world.needs_backup() { world.back_up() } else { Ok(()) }).await;
+        if let Err(err) = result.map_err(io::Error::other).flatten() {
+            tracker.set_finished(ProgressTrackerFinishType::Error);
+            return Err(format!("{name} can't be backed up, so nothing was updated: {err}"));
+        }
+        tracker.add_count(1);
+    }
+    tracker.set_finished(ProgressTrackerFinishType::Normal);
+    Ok(())
 }
 
 pub fn extras(backend: &BackendState, id: InstanceID, world: &SafePath) -> WorldExtras {
