@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
-use crate::{bedrock_worlds, directories::LauncherDirectories, recently_deleted};
+use crate::{bedrock_worlds, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, recently_deleted};
 
 const MANIFEST: &str = "manifest.json";
 /// Minecraft can't read files whose whole path is too long.
@@ -97,11 +97,11 @@ pub fn find_game(directories: &LauncherDirectories) -> BedrockGame {
         folder("LOCALAPPDATA", r"Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang"),
     ];
     folders.into_iter().flatten().find(|folder| folder.is_dir()).map_or(BedrockGame::Missing, |folder| {
-        BedrockGame::Windows { folder, running: crate::bedrock_sync::PLAYING.load(Ordering::SeqCst) || is_open_on_windows() }
+        BedrockGame::Windows { folder, running: crate::bedrock_sync::PLAYING.load(Ordering::SeqCst) || is_open_on_windows().unwrap_or(true) }
     })
 }
 
-pub fn is_open_on_windows() -> bool {
+pub fn is_open_on_windows() -> io::Result<bool> {
     const PROGRAM: &str = "Minecraft.Windows.exe";
     let mut command = std::process::Command::new("tasklist");
     command.args(["/NH", "/FO", "CSV", "/FI", &format!("IMAGENAME eq {PROGRAM}")]);
@@ -111,7 +111,9 @@ pub fn is_open_on_windows() -> bool {
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    command.output().is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains(PROGRAM))
+    let output = command.output().and_then(|output| if output.status.success() { Ok(output) } else { Err(io::Error::other(output.status.to_string())) })
+        .inspect_err(|err| log::error!("Unable to see whether Minecraft is open: {err}"))?;
+    Ok(String::from_utf8_lossy(&output.stdout).contains(PROGRAM))
 }
 
 fn list(folder: &Path) -> Vec<BedrockPack> {
@@ -316,6 +318,7 @@ pub fn remove_doubles(game: &Path, directories: &LauncherDirectories) -> io::Res
 
 /// Moves a pack to Recently deleted.
 pub fn delete(path: &str, directories: &LauncherDirectories) -> io::Result<()> {
+    let _guard = SYNC_LOCK.blocking_lock();
     let game = find_game(directories);
     let folder = packs_folder(&game).ok_or_else(|| io::Error::other("Minecraft for Windows isn't on this computer"))?;
     delete_from(folder, path, directories)
