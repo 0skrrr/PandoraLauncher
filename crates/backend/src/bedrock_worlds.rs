@@ -49,8 +49,8 @@ fn paths(packs: &Path) -> Vec<(String, PathBuf)> {
 
 pub fn name(world: &Path) -> String {
     let name = std::fs::read_to_string(world.join(NAME_FILE)).unwrap_or_default();
-    let name = name.trim_start_matches('\u{feff}').trim();
-    if name.is_empty() { world.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { name.to_string() }
+    let name = bedrock::without_colours(name.trim_start_matches('\u{feff}'));
+    if name.is_empty() { world.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { name }
 }
 
 /// When the world was saved last, in seconds since the Unix epoch. `level.dat` can be older than the
@@ -210,7 +210,7 @@ pub(crate) mod tests {
         let temp = TempDir::new(line!());
         let packs = temp.path().join("Users/Shared/games/com.mojang");
         assert_eq!(last_player(&packs), None);
-        make_world(&packs, "1", "a=", "First");
+        make_world(&packs, "1", "a=", "§aFi§lrst");
         let first = packs.ancestors().nth(3).unwrap().join("1/games/com.mojang");
         assert_eq!(last_player(&packs), Some(first.clone()));
         let second = make_world(&packs, "2", "b=", "");

@@ -96,7 +96,7 @@ impl BedrockPage {
         self.changing_world
     }
 
-    pub fn can_change_worlds(&self) -> bool {
+    pub fn can_change(&self) -> bool {
         !self.busy && !self.is_running()
     }
 
@@ -154,6 +154,7 @@ impl BedrockPage {
     }
 
     pub fn run(&mut self, task: BedrockTask, window: &mut Window, cx: &mut Context<Self>) {
+        window.remove_notification::<BedrockTask>(cx);
         let modal_action = ModalAction::default();
         let (channel, finished) = tokio::sync::oneshot::channel();
         let (is_play, is_stop) = (task == BedrockTask::Play, task == BedrockTask::Stop);
@@ -180,7 +181,7 @@ impl BedrockPage {
             _ = cx.update(|window, cx| {
                 if let Err(err) = result {
                     let title = if is_play { t::bedrock::play_failed() } else { t::bedrock::failed() };
-                    window.push_notification(Notification::new().with_type(NotificationType::Error).title(title).message(SharedString::from(err)).autohide(false), cx);
+                    window.push_notification(Notification::new().id::<BedrockTask>().with_type(NotificationType::Error).title(title).message(SharedString::from(err)).autohide(false), cx);
                 }
                 _ = page.update(cx, |page, cx| {
                     if !is_stop {
@@ -242,7 +243,7 @@ impl BedrockPage {
     }
 
     fn add_button(&self, cx: &mut Context<Self>) -> PxButton {
-        PxButton::new("add-pack").icon(PandoraIcon::Plus).label(t::bedrock::add()).disabled(self.busy)
+        PxButton::new("add-pack").icon(PandoraIcon::Plus).label(t::bedrock::add()).disabled(!self.can_change())
             .on_click(cx.listener(|page, _, window, cx| page.add(window, cx)))
     }
 
@@ -301,7 +302,7 @@ impl BedrockPage {
             Some(folder) => t::bedrock::synced_with(folder).to_string(),
             None => t::bedrock::sync_about().to_string(),
         };
-        let can_sync = self.can_change_worlds();
+        let can_sync = self.can_change();
         let pick = PxButton::new("bedrock-sync-folder").disabled(!can_sync).on_click(cx.listener(|page, _, _, cx| page.pick_sync_folder(cx)));
         v_flex().gap(token_px("space-3", 12.0, cx)).child(self.heading(t::bedrock::sync(), cx))
             .child(div().text_color(muted).child(about))
@@ -462,7 +463,7 @@ impl BedrockPage {
             .child(v_flex().flex_1().min_w_0()
                 .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(SharedString::from(pack.name.clone())))
                 .child(div().truncate().text_sm().text_color(muted).child(format!("{kind} · {} · {}", pack.version, format_size(pack.size)))))
-            .child(PxButton::new(("delete-pack", index)).ghost().icon(PandoraIcon::Trash2).disabled(self.busy)
+            .child(PxButton::new(("delete-pack", index)).ghost().icon(PandoraIcon::Trash2).disabled(!self.can_change())
                 .on_click(cx.listener(move |page, _, window, cx| page.delete(&deleted, window, cx))))
     }
 }

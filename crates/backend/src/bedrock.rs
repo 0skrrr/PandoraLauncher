@@ -167,14 +167,18 @@ impl Manifest {
     fn name(&self, language: Option<&str>) -> String {
         let translated = language.into_iter().flat_map(str::lines).find_map(|line| line.trim_start_matches('\u{feff}').strip_prefix(&self.name)?.strip_prefix('='));
         let name = translated.map(|name| name.split("\t#").next().unwrap_or(name)).unwrap_or(&self.name);
-        // Colours are a § and one more character.
-        let mut characters = name.chars();
-        let mut plain = String::new();
-        while let Some(character) = characters.next() {
-            if character == '§' { characters.next(); } else { plain.push(character); }
-        }
-        plain.trim().to_string()
+        without_colours(name)
     }
+}
+
+/// Colours are a § and one more character.
+pub fn without_colours(name: &str) -> String {
+    let mut characters = name.chars();
+    let mut plain = String::new();
+    while let Some(character) = characters.next() {
+        if character == '§' { characters.next(); } else { plain.push(character); }
+    }
+    plain.trim().to_string()
 }
 
 /// The game allows comments in JSON.

@@ -21,12 +21,16 @@ pub fn ask_name(title: &'static str, name: &str, max_length: usize, window: &mut
         let name = input.read(cx).value().trim().to_string();
         let is_ok = (1..=max_length).contains(&name.chars().count());
         let on_name = on_name.clone();
-        dialog.pixel_title(title, cx).line_height(rems(1.25)).child(h_flex().gap_2()
-            .child(Input::new(&input).pixel_field(cx))
-            .child(PxButton::new("bedrock-name-ok").primary().label(t::bedrock::save()).disabled(!is_ok).on_click(move |_, window, cx| {
+        let save = std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+            if is_ok {
                 window.close_dialog(cx);
                 on_name(name.as_str().into(), window, cx);
-            })))
+            }
+        });
+        let on_enter = save.clone();
+        dialog.pixel_title(title, cx).line_height(rems(1.25)).submit_on_enter(&input, move |window, cx| on_enter(window, cx)).child(h_flex().gap_2()
+            .child(Input::new(&input).pixel_field(cx))
+            .child(PxButton::new("bedrock-name-ok").primary().label(t::bedrock::save()).disabled(!is_ok).on_click(move |_, window, cx| save(window, cx))))
     });
     field.update(cx, |input, cx| input.focus(window, cx));
 }
@@ -89,7 +93,7 @@ impl WorldDialog {
     fn button(&self, id: impl Into<ElementId>, change: BedrockWorldChange, cx: &App) -> PxButton {
         let (page, path) = (self.page.clone(), self.path.clone());
         let closes = matches!(change, BedrockWorldChange::Delete);
-        PxButton::new(id).disabled(!self.page.read(cx).can_change_worlds()).on_click(move |_, window, cx| {
+        PxButton::new(id).disabled(!self.page.read(cx).can_change()).on_click(move |_, window, cx| {
             if closes {
                 window.close_dialog(cx);
             }
@@ -102,7 +106,7 @@ impl Render for WorldDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let Some(world) = self.world(cx).cloned() else { return v_flex().text_color(muted).child(t::bedrock::world_gone()) };
-        let can_change = self.page.read(cx).can_change_worlds();
+        let can_change = self.page.read(cx).can_change();
         let (page, path, name) = (self.page.clone(), self.path.clone(), world.name.clone());
         let rename = PxButton::new("rename-world").label(t::bedrock::rename()).disabled(!can_change).on_click(move |_, window, cx| {
             let (page, path) = (page.clone(), path.clone());
