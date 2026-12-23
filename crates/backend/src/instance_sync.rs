@@ -78,6 +78,11 @@ fn is_synced_separately(relative: &str) -> bool {
     matches!(relative, ID_FILE | INFO_FILE | STATS_FILE) || crate::undo_update::is_undo_file(relative)
 }
 
+/// The hidden instance of the Quick play page, which every computer makes for itself.
+fn is_quick_play(name: &str) -> bool {
+    name == schema::quickplay::INSTANCE_NAME
+}
+
 /// Forgets what was synced with another folder than `cloud`.
 fn forget_other_folder(directories: &LauncherDirectories, cloud: &Path) -> io::Result<()> {
     let state_dir = state_dir(directories);
@@ -120,7 +125,7 @@ fn list_instances(folder: &Path) -> io::Result<BTreeMap<String, Option<String>>>
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if !name.starts_with('.') && entry.file_type()?.is_dir() && entry.path().join(INFO_FILE).is_file() {
+        if !is_quick_play(&name) && !name.starts_with('.') && entry.file_type()?.is_dir() && entry.path().join(INFO_FILE).is_file() {
             instances.insert(name, read_id(&entry.path()));
         }
     }
@@ -403,6 +408,9 @@ impl InstanceSync<'_> {
 
     /// Syncs the files, settings and stats of one instance both ways.
     fn sync_instance(&self, name: &str, followed: &mut Followed) -> io::Result<()> {
+        if is_quick_play(name) {
+            return Ok(());
+        }
         let local = self.local_path(name);
         let cloud = self.cloud_path(name);
         let state: Option<InstanceSyncState> = read_json(&self.state_path(name));
@@ -875,6 +883,21 @@ mod tests {
         assert!(!a.instance("One").join(".minecraft/mods/a.jar").exists());
         assert!(a.instance("One").join(".minecraft/mods/a-2.jar").exists());
         assert_eq!(a.recently_deleted(), names(&["One (files replaced by sync)"]));
+    }
+
+    #[test]
+    fn quick_play_is_not_synced() {
+        let computers = Computers::new("quick-play");
+        let (mut a, mut b) = synced_pair(&computers);
+        let name = schema::quickplay::INSTANCE_NAME;
+        a.create(name);
+        assert_eq!(a.sync(), Followed::default());
+        assert!(!computers.cloud().join(name).exists());
+
+        // An earlier version did sync it.
+        write(computers.cloud().join(name).join(INFO_FILE), "{}", 1000);
+        assert_eq!(b.sync(), Followed::default());
+        assert!(!b.instance(name).exists() && a.instance(name).exists());
     }
 
     #[test]
