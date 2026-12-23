@@ -11,18 +11,21 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bridge::{bedrock::{BedrockPackKind, BedrockTask}, handle::FrontendHandle};
+use bridge::{bedrock::{BedrockPackKind, BedrockSyncWith, BedrockTask}, handle::FrontendHandle};
+use parking_lot::Mutex;
+use schema::backend_config::BackendConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     BackendState, bedrock, bedrock_worlds::{self, WORLDS},
     cloud_sync::{PendingSync, SYNC_LOCK, SyncState, SyncSummary, are_nested, two_way_sync},
-    directories::LauncherDirectories, recently_deleted::FileBatch,
+    directories::LauncherDirectories, persistent::Persistent, recently_deleted::FileBatch,
 };
 
 const TIMER: Duration = Duration::from_secs(5 * 60);
-/// The folder that is made in the one that the user picked.
-const FOLDER: &str = "Pandora Bedrock";
+/// The folder that is made in the one that the user picked. Versions of Pandora that can lose worlds
+/// call it "Pandora Bedrock", so they never sync with this one.
+const FOLDER: &str = "Pandora Bedrock Sync";
 
 /// Whether Pandora is starting the game, or it's open since then.
 pub static PLAYING: AtomicBool = AtomicBool::new(false);
@@ -112,44 +115,67 @@ fn sync(packs: &Path, cloud: &Path, directories: &LauncherDirectories) -> io::Re
     Ok(summaries)
 }
 
+/// The folder that's used if the user didn't choose one. It's next to the cloud folder of Java Edition
+/// and not in it, because everything in that one is synced already.
+pub fn automatic_folder(cloud_folder: Option<&Path>) -> Option<PathBuf> {
+    let parent = cloud_folder?.parent()?;
+    // Then the cloud folder is the whole cloud drive, and next to it nothing is synced.
+    let is_outside = parent.parent().is_none() || std::env::home_dir().is_some_and(|home| parent == home)
+        || parent.ends_with("Library/CloudStorage") || parent.ends_with("Library/Mobile Documents");
+    (!is_outside).then(|| parent.join(FOLDER))
+}
+
+/// The folder to sync with, unless that's turned off.
+pub fn folder(settings: &bedrock::Settings, cloud_folder: Option<&Path>) -> Option<PathBuf> {
+    if settings.no_sync { None } else { settings.sync_with.clone().or_else(|| automatic_folder(cloud_folder)) }
+}
+
 #[derive(Clone)]
 pub struct BedrockSync {
     directories: Arc<LauncherDirectories>,
+    config: Arc<Mutex<Persistent<BackendConfig>>>,
     send: FrontendHandle,
 }
 
 impl BedrockSync {
     pub fn new(backend: &BackendState) -> Self {
-        Self { directories: backend.directories.clone(), send: backend.send.clone() }
+        Self { directories: backend.directories.clone(), config: backend.config.clone(), send: backend.send.clone() }
     }
 
-    /// Syncs now, unless the game is open. `before` runs before anything else can use the folders.
+    fn cloud_folder(&self) -> Option<PathBuf> {
+        self.config.lock().get().cloud_folder.clone()
+    }
+
+    /// Backs up and syncs now, unless the game is open. `before` runs before anything else can use the folders.
     async fn sync_and(&self, show_errors: bool, before: impl FnOnce()) {
         let _pending = PendingSync::new();
         let _guard = SYNC_LOCK.lock().await;
         let settings = bedrock::Settings::load(&self.directories);
         // Every setup would need its own folder, so only the first one is synced.
-        if let Some(cloud) = settings.sync_folder.filter(|_| settings.setup.is_none()) {
-            let directories = self.directories.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                let game = bedrock::find_game(&directories);
-                match bedrock::packs_folder(&game) {
-                    Some(packs) if !game.is_running() && packs.is_dir() => sync(packs, &cloud, &directories),
-                    _ => Ok(Vec::new()),
+        let cloud = folder(&settings, self.cloud_folder().as_deref()).filter(|_| settings.setup.is_none());
+        let (directories, send) = (self.directories.clone(), self.send.clone());
+        let result = tokio::task::spawn_blocking(move || {
+            let game = bedrock::find_game(&directories);
+            let Some(packs) = bedrock::packs_folder(&game).filter(|packs| !game.is_running() && packs.is_dir()) else { return Ok(Vec::new()) };
+            if let Err(err) = bedrock_worlds::back_up_changed(packs, &bedrock::backups_folder(&game, &directories)) {
+                log::error!("Unable to back up the Bedrock worlds: {err}");
+                if show_errors {
+                    send.send_error(format!("Unable to back up the Bedrock worlds: {err}"));
                 }
-            }).await.map_err(io::Error::other).flatten();
-            match result {
-                Ok(summaries) => for summary in summaries {
-                    log::info!("Synced Bedrock Edition: {summary:?}");
-                    summary.conflict_messages().for_each(|message| self.send.send_warning(message));
-                    if show_errors {
-                        summary.waiting_message().into_iter().for_each(|message| self.send.send_warning(message));
-                        summary.error().into_iter().for_each(|error| self.send.send_error(error));
-                    }
-                },
-                Err(err) if show_errors => self.send.send_error(format!("Unable to sync Bedrock Edition: {err}")),
-                Err(err) => log::error!("Unable to sync Bedrock Edition: {err}"),
             }
+            cloud.map_or(Ok(Vec::new()), |cloud| sync(packs, &cloud, &directories))
+        }).await.map_err(io::Error::other).flatten();
+        match result {
+            Ok(summaries) => for summary in summaries {
+                log::info!("Synced Bedrock Edition: {summary:?}");
+                summary.conflict_messages().for_each(|message| self.send.send_warning(message));
+                if show_errors {
+                    summary.waiting_message().into_iter().for_each(|message| self.send.send_warning(message));
+                    summary.error().into_iter().for_each(|error| self.send.send_error(error));
+                }
+            },
+            Err(err) if show_errors => self.send.send_error(format!("Unable to sync Bedrock Edition: {err}")),
+            Err(err) => log::error!("Unable to sync Bedrock Edition: {err}"),
         }
         before();
     }
@@ -168,12 +194,18 @@ impl BedrockSync {
         }
     }
 
-    /// Sets the folder to sync with, or turns syncing off.
-    pub async fn set_folder(&self, folder: Option<PathBuf>, cloud_folder: Option<PathBuf>) {
-        let folder = folder.map(|folder| if folder.ends_with(FOLDER) { folder } else { folder.join(FOLDER) });
+    /// Sets what to sync with, and syncs.
+    pub async fn sync_with(&self, with: BedrockSyncWith) {
+        let no_sync = matches!(with, BedrockSyncWith::Nothing);
+        let folder = match with {
+            BedrockSyncWith::Folder(folder) => Some(if folder.ends_with(FOLDER) { folder } else { folder.join(FOLDER) }),
+            BedrockSyncWith::Automatic | BedrockSyncWith::Nothing => None,
+        };
+        // This one can be in the instance sync folder, because it isn't an instance.
+        let folder = folder.filter(|folder| automatic_folder(self.cloud_folder().as_deref()).as_ref() != Some(folder));
         if let Some(folder) = &folder {
             // Those would sync the files a second time.
-            let others = [cloud_folder, crate::instance_sync::sync_folder(), Some(self.directories.root_launcher_dir.to_path_buf())];
+            let others = [self.cloud_folder(), crate::instance_sync::sync_folder(), Some(self.directories.root_launcher_dir.to_path_buf())];
             if others.into_iter().flatten().any(|other| are_nested(folder, &other)) {
                 self.send.send_warning("Choose a folder that isn't in Pandora's own folder, the cloud folder or the instance sync folder");
                 return;
@@ -181,7 +213,7 @@ impl BedrockSync {
         }
         {
             let _guard = SYNC_LOCK.lock().await;
-            if let Err(err) = bedrock::Settings::change(&self.directories, |settings| settings.sync_folder = folder) {
+            if let Err(err) = bedrock::Settings::change(&self.directories, |settings| (settings.sync_with, settings.no_sync) = (folder, no_sync)) {
                 self.send.send_error(format!("Unable to save the Bedrock sync folder: {err}"));
                 return;
             }
@@ -195,6 +227,7 @@ impl BedrockSync {
         let started = Instant::now();
         let result = tokio::task::spawn_blocking(start).await.map_err(|err| err.to_string()).flatten();
         PLAYING.store(false, Ordering::SeqCst);
+        log::info!("Bedrock Edition ended after {} seconds: {result:?}", started.elapsed().as_secs());
         _ = bedrock::Settings::change(&self.directories, |settings| settings.seconds_played += started.elapsed().as_secs());
         self.sync_now(true).await;
         result
@@ -214,14 +247,19 @@ pub async fn run(task: BedrockTask, backend: &BackendState, modal_action: bridge
 fn play_on_windows() -> Result<(), String> {
     open::that_detached("minecraft://").map_err(|err| err.to_string())?;
     let started = Instant::now();
-    while !bedrock::is_open_on_windows().unwrap_or(false) {
+    while !bedrock::is_open_on_windows() {
         if started.elapsed() > Duration::from_secs(90) {
             return Err("Minecraft didn't start".into());
         }
         std::thread::sleep(Duration::from_secs(2));
     }
-    while bedrock::is_open_on_windows().unwrap_or(false) {
-        std::thread::sleep(Duration::from_secs(5));
+    // It can restart itself, so it's only closed once it stays away.
+    let mut last_seen = Instant::now();
+    while last_seen.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_secs(2));
+        if bedrock::is_open_on_windows() {
+            last_seen = Instant::now();
+        }
     }
     Ok(())
 }
@@ -277,6 +315,26 @@ mod tests {
     fn computers(temp: &TempDir) -> [Computer; 2] {
         std::fs::create_dir(temp.path().join("cloud")).unwrap();
         ["mac", "pc"].map(|name| Computer::new(temp, name))
+    }
+
+    #[test]
+    fn finds_the_folder_to_sync_with() {
+        let automatic = |cloud: &str| automatic_folder(Some(Path::new(cloud)));
+        assert_eq!(automatic("/x/OneDrive/PandoraSync/synced"), Some(Path::new("/x/OneDrive/PandoraSync").join(FOLDER)));
+        assert_eq!(automatic_folder(None), None);
+        // These are the whole cloud drive.
+        let home = std::env::home_dir().unwrap().join("Dropbox");
+        for cloud in ["/x/Library/CloudStorage/OneDrive-Personal", "/x/Library/Mobile Documents/com~apple~CloudDocs", "/My Drive", home.to_str().unwrap()] {
+            assert_eq!(automatic(cloud), None);
+        }
+
+        let cloud = Some(Path::new("/x/PandoraSync/synced"));
+        let mut settings = bedrock::Settings::default();
+        assert_eq!(folder(&settings, cloud), automatic_folder(cloud));
+        settings.sync_with = Some("/chosen".into());
+        assert_eq!(folder(&settings, cloud), Some("/chosen".into()));
+        settings.no_sync = true;
+        assert_eq!(folder(&settings, cloud), None);
     }
 
     #[test]

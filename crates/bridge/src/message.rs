@@ -438,9 +438,9 @@ pub enum MessageToBackend {
         change: crate::bedrock::BedrockWorldChange,
         channel: tokio::sync::oneshot::Sender<Result<(), String>>,
     },
-    /// Sets the folder that Bedrock's worlds and packs are synced with, and syncs.
-    SetBedrockSyncFolder {
-        folder: Option<PathBuf>,
+    /// Sets what Bedrock's worlds and packs are synced with, and syncs.
+    SetBedrockSync {
+        with: crate::bedrock::BedrockSyncWith,
         channel: tokio::sync::oneshot::Sender<()>,
     },
     SyncBedrock {

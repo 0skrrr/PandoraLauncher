@@ -4,17 +4,21 @@
 //! game from before October 2025 has one folder for everything. Backups are made the way those of
 //! Java Edition are, in Pandora's own folder.
 
-use std::{io, path::{Path, PathBuf}, time::UNIX_EPOCH};
+use std::{collections::BTreeSet, io, path::{Path, PathBuf}, time::UNIX_EPOCH};
 
 use bridge::bedrock::{BedrockWorld, BedrockWorldChange};
 use walkdir::WalkDir;
 
-use crate::{bedrock, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, recently_deleted, worlds::World};
+use crate::{bedrock, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, recently_deleted, worlds::{self, World}};
 
 pub const WORLDS: &str = "minecraftWorlds";
 const NAME_FILE: &str = "levelname.txt";
 const LEVEL_FILE: &str = "level.dat";
 const MAX_NAME: usize = 100;
+/// The names of the backups that Pandora made by itself.
+const AUTOMATIC: &str = "automatic.json";
+/// How many of those a world keeps.
+const KEPT_BACKUPS: usize = 5;
 
 /// The folders that can have worlds, with the name of the player's folder. `packs` is the folder that
 /// the packs are in.
@@ -47,6 +51,10 @@ fn paths(packs: &Path) -> Vec<(String, PathBuf)> {
     }).collect()
 }
 
+pub fn is_any_open(packs: &Path) -> bool {
+    paths(packs).iter().any(|(_, world)| worlds::is_open(world))
+}
+
 pub fn name(world: &Path) -> String {
     let name = std::fs::read_to_string(world.join(NAME_FILE)).unwrap_or_default();
     let name = bedrock::without_colours(name.trim_start_matches('\u{feff}'));
@@ -59,6 +67,32 @@ fn played(world: &Path) -> i64 {
     let database = std::fs::read_dir(world.join("db")).into_iter().flatten().flatten().filter_map(|entry| entry.metadata().ok());
     database.chain(world.join(LEVEL_FILE).metadata()).filter_map(|metadata| metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok())
         .map(|time| time.as_secs() as i64).max().unwrap_or(0)
+}
+
+/// Backs up the worlds that changed since their last backup, and deletes old backups that were made
+/// this way. Those that the user made stay.
+pub fn back_up_changed(packs: &Path, backups: &Path) -> io::Result<()> {
+    let list = backups.join(AUTOMATIC);
+    let mut automatic: BTreeSet<String> = crate::fs::read_json(&list).unwrap_or_default();
+    let mut result = Ok(());
+    for (_, folder) in paths(packs) {
+        let world = World::at(folder.clone(), backups.to_path_buf())?;
+        if !world.needs_backup() {
+            continue;
+        }
+        if let Err(err) = world.back_up() {
+            result = Err(io::Error::other(format!("{}: {err}", name(&folder))));
+            continue;
+        }
+        let made = world.backups();
+        automatic.extend(made.first().map(|backup| backup.filename.to_string()));
+        for old in made.iter().filter(|backup| automatic.contains(&*backup.filename)).skip(KEPT_BACKUPS) {
+            std::fs::remove_file(world.backup_path(&old.filename)?)?;
+        }
+        automatic.retain(|filename| backups.join(filename).is_file());
+        crate::fs::write_safe(&list, &serde_json::to_vec(&automatic).map_err(io::Error::other)?)?;
+    }
+    result
 }
 
 pub fn list(packs: &Path, backups: &Path) -> Vec<BedrockWorld> {
@@ -228,6 +262,34 @@ pub(crate) mod tests {
         std::fs::create_dir_all(old.join(WORLDS).join("c=")).unwrap();
         std::fs::write(old.join(WORLDS).join("c=/level.dat"), "").unwrap();
         assert_eq!(list(&old, temp.path())[0].path, "Shared/c=".into());
+    }
+
+    #[test]
+    fn backs_up_what_changed_and_keeps_the_newest() {
+        let temp = TempDir::new(line!());
+        let (packs, backups) = (temp.path().join("Users/Shared/games/com.mojang"), temp.path().join("backups"));
+        let world = make_world(&packs, "1", "a=", "World");
+        let count = || list(&packs, &backups)[0].backups.len();
+        // Five that Pandora made, and an older one of the user.
+        std::fs::create_dir_all(&backups).unwrap();
+        let old: Vec<_> = (1..=5).map(|day| format!("2020-01-0{day}_10-00-00_a=.zip")).collect();
+        for name in old.iter().map(String::as_str).chain(["2019-01-01_10-00-00_a=.zip"]) {
+            std::fs::write(backups.join(name), "").unwrap();
+        }
+        assert_eq!(count(), 6);
+        std::fs::write(backups.join(AUTOMATIC), serde_json::to_vec(&old).unwrap()).unwrap();
+
+        back_up_changed(&packs, &backups).unwrap();
+        assert_eq!(count(), 6);
+        assert!(!backups.join(&old[0]).exists() && backups.join(&old[1]).exists() && backups.join("2019-01-01_10-00-00_a=.zip").exists());
+
+        // Nothing changed since then.
+        for file in WalkDir::new(&world).into_iter().flatten().filter(|entry| entry.file_type().is_file()) {
+            let an_hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+            std::fs::File::options().write(true).open(file.path()).unwrap().set_modified(an_hour_ago).unwrap();
+        }
+        back_up_changed(&packs, &backups).unwrap();
+        assert!(backups.join(&old[1]).exists());
     }
 
     #[test]

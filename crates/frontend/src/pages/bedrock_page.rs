@@ -1,8 +1,8 @@
 //! Minecraft Bedrock Edition: starting it, and its worlds and add-ons.
 
-use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
-use bridge::{bedrock::{Bedrock, BedrockGame, BedrockMac, BedrockMacStep, BedrockPack, BedrockPackKind, BedrockSetup, BedrockTask, BedrockVersions, BedrockWorld, BedrockWorldChange}, message::MessageToBackend, modal_action::ModalAction};
+use bridge::{bedrock::{Bedrock, BedrockGame, BedrockMac, BedrockMacStep, BedrockPack, BedrockPackKind, BedrockSetup, BedrockSyncWith, BedrockTask, BedrockVersions, BedrockWorld, BedrockWorldChange}, message::MessageToBackend, modal_action::ModalAction};
 use chrono::{DateTime, Local};
 use gpui::{prelude::*, *};
 use gpui_component::{ActiveTheme as _, Icon, WindowExt, button::Button, h_flex, menu::{DropdownMenu, PopupMenuItem}, notification::{Notification, NotificationType}, v_flex};
@@ -21,6 +21,8 @@ const GET_WINDOWS: &str = "https://apps.microsoft.com/detail/9NBLGGH2JHXJ";
 const ROSETTA_LICENSE: &str = "https://www.apple.com/legal/sla/";
 /// How often to look again while something runs that this page didn't start.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
+/// The same while nothing happens. The game can also be opened without Pandora.
+const LOOK_AGAIN_LATER: Duration = Duration::from_secs(30);
 /// What Blockintosh allows.
 const MAX_SETUP_NAME: usize = 40;
 
@@ -50,12 +52,11 @@ impl BedrockPage {
             let Ok(bedrock) = bedrock.await else { return };
             _ = page.update(cx, |page, cx| {
                 let is_busy = matches!(&bedrock.game, BedrockGame::Mac(mac) if mac.busy);
-                if !page.busy && (is_busy || bedrock.game.is_running()) {
-                    page._look_again = cx.spawn(async move |page, cx| {
-                        cx.background_executor().timer(LOOK_AGAIN).await;
-                        _ = page.update(cx, |page, cx| page.load(cx));
-                    });
-                }
+                let wait = if is_busy || bedrock.game.is_running() { LOOK_AGAIN } else { LOOK_AGAIN_LATER };
+                page._look_again = cx.spawn(async move |page, cx| {
+                    cx.background_executor().timer(wait).await;
+                    _ = page.update(cx, |page, cx| page.load(cx));
+                });
                 page.bedrock = Some(bedrock);
                 cx.notify();
             });
@@ -127,13 +128,13 @@ impl BedrockPage {
         }).detach();
     }
 
-    /// Syncs, and first changes the folder if `folder` is given.
-    fn sync(&mut self, folder: Option<Option<PathBuf>>, cx: &mut Context<Self>) {
+    /// Syncs, and first changes what to sync with if `with` is given.
+    fn sync(&mut self, with: Option<BedrockSyncWith>, cx: &mut Context<Self>) {
         self.busy = true;
         cx.notify();
         let (channel, synced) = tokio::sync::oneshot::channel();
-        self.data.backend_handle.send(match folder {
-            Some(folder) => MessageToBackend::SetBedrockSyncFolder { folder, channel },
+        self.data.backend_handle.send(match with {
+            Some(with) => MessageToBackend::SetBedrockSync { with, channel },
             None => MessageToBackend::SyncBedrock { channel },
         });
         cx.spawn(async move |page, cx| {
@@ -149,7 +150,7 @@ impl BedrockPage {
         let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
         cx.spawn(async move |page, cx| {
             let Ok(Ok(Some(mut folders))) = picked.await else { return };
-            _ = page.update(cx, |page, cx| page.sync(Some(folders.pop()), cx));
+            _ = page.update(cx, |page, cx| page.sync(folders.pop().map(BedrockSyncWith::Folder), cx));
         }).detach();
     }
 
@@ -248,7 +249,7 @@ impl BedrockPage {
     }
 
     fn folder_button(&self, folder: &Path) -> PxButton {
-        let folder = folder.to_path_buf();
+        let folder = self.bedrock.as_ref().and_then(|bedrock| bedrock.folder.clone()).unwrap_or_else(|| folder.to_path_buf());
         PxButton::new("bedrock-folder").ghost().icon(PandoraIcon::FolderOpen).label(t::bedrock::open_folder())
             .on_click(move |_, window, cx| crate::open_folder(&folder, window, cx))
     }
@@ -300,6 +301,7 @@ impl BedrockPage {
         let is_default = !matches!(&bedrock.game, BedrockGame::Mac(mac) if &*mac.setup != BedrockSetup::DEFAULT);
         let about = match &folder {
             Some(folder) => t::bedrock::synced_with(folder).to_string(),
+            None if bedrock.can_sync_automatically => t::bedrock::sync_is_off().to_string(),
             None => t::bedrock::sync_about().to_string(),
         };
         let can_sync = self.can_change();
@@ -308,13 +310,17 @@ impl BedrockPage {
             .child(div().text_color(muted).child(about))
             .when(!is_default, |this| this.child(div().text_color(muted).child(t::bedrock::only_default_synced())))
             .child(match folder {
+                None if bedrock.can_sync_automatically => h_flex().gap_2()
+                    .child(PxButton::new("bedrock-sync-on").label(t::bedrock::sync_on()).disabled(!can_sync)
+                        .on_click(cx.listener(|page, _, _, cx| page.sync(Some(BedrockSyncWith::Automatic), cx))))
+                    .child(pick.ghost().label(t::bedrock::choose_folder())),
                 None => h_flex().child(pick.label(t::bedrock::choose_folder())),
                 Some(_) => h_flex().gap_2()
                     .child(PxButton::new("bedrock-sync-now").label(t::bedrock::sync_now()).disabled(!can_sync || !is_default)
                         .on_click(cx.listener(|page, _, _, cx| page.sync(None, cx))))
                     .child(pick.ghost().label(t::bedrock::other_folder()))
                     .child(PxButton::new("bedrock-sync-off").ghost().label(t::bedrock::sync_off()).disabled(!can_sync)
-                        .on_click(cx.listener(|page, _, _, cx| page.sync(Some(None), cx)))),
+                        .on_click(cx.listener(|page, _, _, cx| page.sync(Some(BedrockSyncWith::Nothing), cx)))),
             })
     }
 

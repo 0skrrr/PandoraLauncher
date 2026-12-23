@@ -5765,7 +5765,9 @@ en = "Played ${hours: usize} h ${minutes: usize} min from Pandora"
 [bedrock.worlds]
 en = "Worlds"
 [bedrock.no_backups]
-en = "None yet."
+en = "None yet. Pandora makes one after you play this world."
+[bedrock.backups_hint]
+en = "Pandora makes one after you play this world, and keeps the last 5 of those. Restoring one moves the world as it is now to Recently deleted."
 [bedrock.no_worlds]
 en = "You have no worlds yet. Make one in the game, or add a .mcworld file."
 [bedrock.save]
@@ -5792,8 +5794,10 @@ en = "Add-ons"
 en = "Sync between computers"
 [bedrock.sync_about]
 en = "Get the same worlds and add-ons on all your computers. Choose a folder in OneDrive or another cloud drive, and the same one on every computer."
+[bedrock.sync_is_off]
+en = "Sync is off. Turn it on to get the same worlds and add-ons on all your computers."
 [bedrock.synced_with]
-en = "Synced with ${folder: &str}, before Minecraft starts and after it closes. A world that you played on two computers at once is kept twice."
+en = "Your worlds and add-ons sync with ${folder: &str} by themselves. That happens every few minutes, before Minecraft starts and after it closes. A world that you played on two computers at once is kept twice."
 [bedrock.only_default_synced]
 en = "Only the Default instance is synced."
 [bedrock.choose_folder]
@@ -5802,6 +5806,8 @@ en = "Choose a folder"
 en = "Choose another folder"
 [bedrock.sync_now]
 en = "Sync now"
+[bedrock.sync_on]
+en = "Turn on"
 [bedrock.sync_off]
 en = "Turn off"
 [bedrock.open_blockintosh]
