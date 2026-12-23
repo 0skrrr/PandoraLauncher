@@ -38,6 +38,12 @@ pub struct BackendConfig {
     /// Cloud folder (e.g. in OneDrive) the synced folder is synced with while no game is running. Not synced.
     #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
     pub cloud_folder: Option<std::path::PathBuf>,
+    /// Don't sync the skin library with the cloud folder. Not synced.
+    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    pub skins_sync_off: bool,
+    /// Don't sync the skins of the players the user met with the cloud folder. Not synced.
+    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    pub skins_met_sync_off: bool,
 }
 
 /// How every instance on this computer is launched.

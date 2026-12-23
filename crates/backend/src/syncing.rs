@@ -363,6 +363,10 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
         targets: entries,
         total_count: total,
         sizing_preset: 0,
+        skins: Default::default(),
+        skins_met: Default::default(),
+        has_cloud_folder: false,
+        last_sync: None,
     })
 }
 

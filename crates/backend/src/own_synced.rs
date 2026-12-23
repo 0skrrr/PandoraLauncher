@@ -4,15 +4,46 @@
 
 use std::{collections::BTreeSet, io, path::{Path, PathBuf}, time::SystemTime};
 
-use schema::backend_config::SyncTargets;
+use bridge::message::SkinSyncState;
+use schema::backend_config::BackendConfig;
 
-use crate::{cloud_sync::SyncState, directories::LauncherDirectories, fs::unique_name};
+use crate::{cloud_sync::{self, SyncState}, directories::LauncherDirectories, fs::unique_name, skins_met};
 
 pub const FOLDER: &str = ".pandora";
+/// The skin library in it.
+const SKINS: &str = "skins";
 
 /// Whether this path in the synced folder is one of these files.
 pub fn is_own(relative: &str) -> bool {
     relative.strip_prefix(FOLDER).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Whether the user turned the sync of this path off. If it's turned on again, both sides are put
+/// together as if they were never synced.
+pub fn is_off(relative: &str, config: &BackendConfig) -> bool {
+    let Some(own) = relative.strip_prefix(FOLDER).and_then(|rest| rest.strip_prefix('/')) else { return false };
+    match own.split('/').next() {
+        Some(SKINS) => config.skins_sync_off,
+        Some(skins_met::SYNCED | skins_met::INSTANCES | skins_met::NAMES) => config.skins_met_sync_off,
+        _ => false,
+    }
+}
+
+/// Adds how it's going with the skins.
+pub fn add_skins(state: &mut bridge::message::SyncState, config: &BackendConfig, directories: &LauncherDirectories) {
+    let last = if config.cloud_folder.is_some() { cloud_sync::load_state(directories) } else { SyncState::default() };
+    let count = |folder: &str, off: bool| {
+        let files = cloud_sync::scan(&directories.own_synced_dir.join(folder)).map(|scan| scan.files).unwrap_or_default();
+        let synced = files.iter().filter(|(path, stamp)| {
+            last.files.get(&format!("{FOLDER}/{folder}/{path}")).is_some_and(|last| last.same_as(stamp))
+        }).count();
+        SkinSyncState { enabled: !off, synced, total: files.len() }
+    };
+    state.skins = count(SKINS, config.skins_sync_off);
+    state.skins_met = count(skins_met::SYNCED, config.skins_met_sync_off);
+    state.skins_met.total += skins_met::not_shared(directories);
+    state.has_cloud_folder = config.cloud_folder.is_some();
+    state.last_sync = state.has_cloud_folder.then(|| cloud_sync::last_sync(directories)).flatten();
 }
 
 /// The skin library used to be in the launcher folder.
@@ -40,11 +71,13 @@ pub fn move_skin_library(directories: &LauncherDirectories) {
 }
 
 /// Runs right before the synced folder is synced with `cloud`. `state` is from the last sync.
-pub fn prepare(directories: &LauncherDirectories, cloud: &Path, state: &SyncState, sync_targets: &SyncTargets) {
+pub fn prepare(directories: &LauncherDirectories, cloud: &Path, state: &SyncState, config: &BackendConfig) {
     let cloud = cloud.join(FOLDER);
-    crate::syncing::remember_custom(sync_targets, directories);
-    crate::skins_met::share(directories, &cloud);
-    if let Err(err) = keep_both_skins(&directories.skin_library_dir, &cloud.join("skins"), state) {
+    crate::syncing::remember_custom(&config.sync_targets, directories);
+    if !config.skins_met_sync_off {
+        skins_met::share(directories, &cloud);
+    }
+    if !config.skins_sync_off && let Err(err) = keep_both_skins(&directories.skin_library_dir, &cloud.join(SKINS), state) {
         log::error!("Can't compare the skin library with the one in the cloud folder: {err}");
     }
 }
@@ -120,14 +153,14 @@ mod tests {
         directories: LauncherDirectories,
         cloud: PathBuf,
         state: SyncState,
-        targets: SyncTargets,
+        config: BackendConfig,
     }
 
     impl Computer {
         fn try_sync(&mut self) -> io::Result<SyncSummary> {
-            prepare(&self.directories, &self.cloud, &self.state, &self.targets);
+            prepare(&self.directories, &self.cloud, &self.state, &self.config);
             let synced = self.directories.synced_dir.clone();
-            two_way_sync(&synced, &self.cloud, &mut self.state, &|_| false, &FileBatch::new(&self.directories, &synced, "Synced files".into()))
+            two_way_sync(&synced, &self.cloud, &mut self.state, &|path| is_off(path, &self.config), &FileBatch::new(&self.directories, &synced, "Synced files".into()))
         }
 
         fn sync(&mut self) {
@@ -166,7 +199,7 @@ mod tests {
 
         fn custom(&self) -> Vec<(String, bool)> {
             let mut instances = crate::BackendStateInstances { instances: Default::default(), instances_generation: 0 };
-            let state = crate::syncing::get_sync_state(&self.targets, &mut instances, &self.directories).unwrap();
+            let state = crate::syncing::get_sync_state(&self.config.sync_targets, &mut instances, &self.directories).unwrap();
             state.targets.into_iter().filter(|(name, target)| crate::syncing::is_custom(name, target.is_file))
                 .map(|(name, target)| (name.to_string(), target.enabled)).collect()
         }
@@ -192,7 +225,7 @@ mod tests {
         ["mac", "pc"].map(|name| {
             let directories = LauncherDirectories::new(temp.path().join(name).into());
             move_skin_library(&directories);
-            Computer { directories, cloud: cloud.clone(), state: SyncState::default(), targets: SyncTargets::default() }
+            Computer { directories, cloud: cloud.clone(), state: SyncState::default(), config: BackendConfig::default() }
         })
     }
 
@@ -270,9 +303,9 @@ mod tests {
         let temp = TempDir::new(line!());
         let [mut mac, mut pc] = computers(&temp);
         let on = |names: &[&str]| names.iter().map(|name| Arc::from(*name)).collect();
-        mac.targets.folders = on(&["replay_recordings", "config/some mod", "saves"]);
-        pc.targets.folders = on(&["replay_recordings", "saves"]);
-        pc.targets.files = on(&["options.txt", "notes.txt"]);
+        mac.config.sync_targets.folders = on(&["replay_recordings", "config/some mod", "saves"]);
+        pc.config.sync_targets.folders = on(&["replay_recordings", "saves"]);
+        pc.config.sync_targets.files = on(&["options.txt", "notes.txt"]);
         mac.sync();
         pc.sync();
         mac.sync();
@@ -282,7 +315,7 @@ mod tests {
         assert!(mac.trash_is_empty() && pc.trash_is_empty());
 
         // It stays in the list when it's turned off, until it's removed.
-        pc.targets.files = on(&["options.txt"]);
+        pc.config.sync_targets.files = on(&["options.txt"]);
         assert!(pc.custom().contains(&("notes.txt".into(), false)));
         crate::syncing::forget_custom("notes.txt", true, &pc.directories);
         pc.sync();
@@ -298,9 +331,39 @@ mod tests {
         write(&mac.directories.synced_dir.join("config/a.toml"), b"a");
         mac.sync();
         std::fs::remove_dir_all(&mac.directories.synced_dir).unwrap();
-        mac.targets.folders.insert("replay_recordings".into());
+        mac.config.sync_targets.folders.insert("replay_recordings".into());
         mac.add_skin("new.png", "new");
         assert!(mac.try_sync().is_err());
         assert!(mac.cloud.join("config/a.toml").exists());
+    }
+
+    #[test]
+    fn skins_stay_here_while_their_sync_is_off() {
+        let temp = TempDir::new(line!());
+        let [mut mac, mut pc] = computers(&temp);
+        mac.add_skin("one.png", "1");
+        mac.meet("aa1", 1);
+        mac.sync();
+        pc.sync();
+        pc.config.skins_sync_off = true;
+        pc.config.skins_met_sync_off = true;
+        std::fs::remove_file(pc.directories.skin_library_dir.join("one.png")).unwrap();
+        pc.add_skin("two.png", "2");
+        pc.meet("bb1", 2);
+        mac.add_skin("three.png", "3");
+        mac.sync();
+        pc.sync();
+        mac.sync();
+        assert_eq!(pc.skins(), map(&[("two.png", "2")]));
+        assert_eq!(mac.skins(), map(&[("one.png", "1"), ("three.png", "3")]));
+        assert_eq!((mac.met().len(), pc.met().len()), (1, 2));
+
+        // Nothing is deleted when it's turned on again.
+        pc.config = BackendConfig::default();
+        pc.sync();
+        mac.sync();
+        let all = map(&[("one.png", "1"), ("two.png", "2"), ("three.png", "3")]);
+        assert_eq!((mac.skins(), pc.skins()), (all.clone(), all));
+        assert_eq!((mac.met().len(), pc.met().len()), (2, 2));
     }
 }

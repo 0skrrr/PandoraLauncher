@@ -19,9 +19,9 @@ type Instances = BTreeMap<String, Arc<str>>;
 pub static WRITING: Mutex<()> = Mutex::new(());
 
 /// The name of the synced folder with the skins, and of the files with the instances and players.
-const SYNCED: &str = "skins_met";
-const INSTANCES: &str = "skins_met.json";
-const NAMES: &str = "skin_names.json";
+pub const SYNCED: &str = "skins_met";
+pub const INSTANCES: &str = "skins_met.json";
+pub const NAMES: &str = "skin_names.json";
 
 /// Every skin and cape that this computer or another one downloaded.
 pub fn files(directories: &LauncherDirectories) -> impl Iterator<Item = (String, DirEntry, SystemTime)> {
@@ -90,6 +90,16 @@ pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
     }).collect();
     skins.sort_by(|a, b| b.seen.cmp(&a.seen).then_with(|| a.path.cmp(&b.path)));
     skins
+}
+
+/// How many skins the synced folder doesn't have yet.
+pub fn not_shared(directories: &LauncherDirectories) -> usize {
+    let assets = directories.assets_root_dir.join("skins");
+    files_in(&assets).filter(|(_, file, _)| {
+        let path = file.path();
+        path.strip_prefix(&assets).is_ok_and(|relative| !directories.own_synced_dir.join(SYNCED).join(relative).exists())
+            && std::fs::read(&path).is_ok_and(|bytes| is_skin(&bytes))
+    }).count()
 }
 
 /// Every computer has to get the same result, or they would keep changing each other's.
