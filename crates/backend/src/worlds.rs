@@ -90,7 +90,7 @@ impl World {
     }
 
     /// Whether something in the world changed after its last backup, or it has none.
-    fn needs_backup(&self) -> bool {
+    pub fn needs_backup(&self) -> bool {
         let entries = std::fs::read_dir(&self.backups).into_iter().flatten().flatten();
         let Some(last) = entries.filter_map(|entry| self.backup_date(entry.file_name().to_str()?)).max() else {
             return true;

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
-use crate::{bedrock_worlds, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, recently_deleted};
+use crate::{bedrock_sync, bedrock_worlds, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, recently_deleted};
 
 const MANIFEST: &str = "manifest.json";
 /// Minecraft can't read files whose whole path is too long.
@@ -28,7 +28,10 @@ pub struct Settings {
     pub setup: Option<String>,
     /// The versions that setups start, if it isn't the newest one.
     pub versions: BTreeMap<String, String>,
-    pub sync_folder: Option<PathBuf>,
+    /// The folder to sync with, if the user chose one. This isn't called `sync_folder`, because versions
+    /// of Pandora that read that can lose worlds.
+    pub sync_with: Option<PathBuf>,
+    pub no_sync: bool,
     pub seconds_played: u64,
 }
 
@@ -65,13 +68,19 @@ pub fn backups_folder(game: &BedrockGame, directories: &LauncherDirectories) -> 
     own_folder(directories).join("backups").join(setup)
 }
 
-/// Looks for the game, and what it has.
-pub fn find(directories: &LauncherDirectories) -> Bedrock {
+/// Looks for the game, and what it has. `cloud_folder` is the one of Java Edition.
+pub fn find(directories: &LauncherDirectories, cloud_folder: Option<&Path>) -> Bedrock {
     let game = find_game(directories);
     let settings = Settings::load(directories);
     let packs = packs_folder(&game).map(list).unwrap_or_default();
     let worlds = packs_folder(&game).map(|packs| bedrock_worlds::list(packs, &backups_folder(&game, directories))).unwrap_or_default();
-    Bedrock { game, packs, worlds, sync_folder: settings.sync_folder, seconds_played: settings.seconds_played }
+    Bedrock {
+        folder: packs_folder(&game).map(|packs| bedrock_worlds::last_player(packs).unwrap_or_else(|| packs.to_path_buf())),
+        sync_folder: bedrock_sync::folder(&settings, cloud_folder),
+        can_sync_automatically: bedrock_sync::automatic_folder(cloud_folder).is_some(),
+        seconds_played: settings.seconds_played,
+        game, packs, worlds,
+    }
 }
 
 /// The folder that the packs are in.
@@ -97,23 +106,39 @@ pub fn find_game(directories: &LauncherDirectories) -> BedrockGame {
         folder("LOCALAPPDATA", r"Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang"),
     ];
     folders.into_iter().flatten().find(|folder| folder.is_dir()).map_or(BedrockGame::Missing, |folder| {
-        BedrockGame::Windows { folder, running: crate::bedrock_sync::PLAYING.load(Ordering::SeqCst) || is_open_on_windows().unwrap_or(true) }
+        // The game locks the world that's played, so this also finds it if its program has another name.
+        let running = bedrock_sync::PLAYING.load(Ordering::SeqCst) || is_open_on_windows() || bedrock_worlds::is_any_open(&folder);
+        BedrockGame::Windows { folder, running }
     })
 }
 
-pub fn is_open_on_windows() -> io::Result<bool> {
-    const PROGRAM: &str = "Minecraft.Windows.exe";
-    let mut command = std::process::Command::new("tasklist");
-    command.args(["/NH", "/FO", "CSV", "/FI", &format!("IMAGENAME eq {PROGRAM}")]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        command.creation_flags(CREATE_NO_WINDOW);
+/// If that can't be found out, it counts as open.
+#[cfg(windows)]
+pub fn is_open_on_windows() -> bool {
+    use windows::Win32::{Foundation::CloseHandle, System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS}};
+
+    let programs = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
+        Ok(programs) => programs,
+        Err(err) => {
+            log::error!("Unable to see whether Minecraft is open: {err}");
+            return true;
+        },
+    };
+    let mut program = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    let mut next = unsafe { Process32FirstW(programs, &mut program) };
+    let mut is_open = false;
+    while next.is_ok() && !is_open {
+        let name = String::from_utf16_lossy(&program.szExeFile);
+        is_open = name.trim_end_matches('\0').eq_ignore_ascii_case("Minecraft.Windows.exe");
+        next = unsafe { Process32NextW(programs, &mut program) };
     }
-    let output = command.output().and_then(|output| if output.status.success() { Ok(output) } else { Err(io::Error::other(output.status.to_string())) })
-        .inspect_err(|err| log::error!("Unable to see whether Minecraft is open: {err}"))?;
-    Ok(String::from_utf8_lossy(&output.stdout).contains(PROGRAM))
+    _ = unsafe { CloseHandle(programs) };
+    is_open
+}
+
+#[cfg(not(windows))]
+pub fn is_open_on_windows() -> bool {
+    false
 }
 
 fn list(folder: &Path) -> Vec<BedrockPack> {

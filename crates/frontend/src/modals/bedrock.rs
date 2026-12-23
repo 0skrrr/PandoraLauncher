@@ -129,7 +129,7 @@ impl Render for WorldDialog {
             .child(self.button(("restore-backup", index), BedrockWorldChange::Restore { backup: backup.filename.clone() }, cx).label(t::world::restore()))
             .child(self.button(("delete-backup", index), BedrockWorldChange::DeleteBackup { backup: backup.filename.clone() }, cx).ghost().icon(PandoraIcon::Trash2))
         ).collect::<Vec<_>>();
-        let hint = if backups.is_empty() { t::bedrock::no_backups() } else { t::world::backups_hint() };
+        let hint = if backups.is_empty() { t::bedrock::no_backups() } else { t::bedrock::backups_hint() };
 
         v_flex().w_full().gap_4()
             .child(h_flex().flex_wrap().gap_2()

@@ -11,10 +11,23 @@ pub struct Bedrock {
     pub packs: Vec<BedrockPack>,
     /// The one that was played last comes first.
     pub worlds: Vec<BedrockWorld>,
+    /// The folder with the worlds of the player who played last, or else the one with the packs.
+    pub folder: Option<PathBuf>,
     /// The folder that worlds and packs are synced with, such as one in OneDrive.
     pub sync_folder: Option<PathBuf>,
+    /// Whether Pandora knows a folder for that itself.
+    pub can_sync_automatically: bool,
     /// How long it was played from Pandora.
     pub seconds_played: u64,
+}
+
+/// What worlds and packs are synced with.
+#[derive(Debug, Clone)]
+pub enum BedrockSyncWith {
+    /// A folder next to the cloud folder of Java Edition, if there is one. That's the default.
+    Automatic,
+    Folder(PathBuf),
+    Nothing,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
