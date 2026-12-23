@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::SystemTime};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
 
 use bridge::{message::{SyncState, SyncTargetState}, safe_path::SafePath};
 use once_cell::sync::Lazy;
@@ -8,7 +8,7 @@ use schema::backend_config::SyncTargets;
 
 use crate::{directories::LauncherDirectories, BackendStateInstances};
 
-pub fn apply_to_instance(sync_targets: &SyncTargets, directories: &LauncherDirectories, dot_minecraft: Arc<Path>, instances: &mut BackendStateInstances) {
+pub fn apply_to_instance(sync_targets: &SyncTargets, sizing_preset: u8, directories: &LauncherDirectories, dot_minecraft: Arc<Path>, instances: &mut BackendStateInstances) {
     _ = std::fs::create_dir_all(&dot_minecraft);
 
     let mut dir_iterator = walkdir::WalkDir::new(&dot_minecraft).into_iter();
@@ -31,22 +31,9 @@ pub fn apply_to_instance(sync_targets: &SyncTargets, directories: &LauncherDirec
                 dir_iterator.skip_current_dir();
                 continue;
             }
-
-            #[cfg(windows)]
-            {
-                let Ok(target) = junction::get_target(entry.path()) else {
-                    continue;
-                };
-
-                if target.starts_with(&directories.synced_dir) {
-                    dir_iterator.skip_current_dir();
-                    _ = junction::delete(entry.path());
-                    continue;
-                }
-            }
         }
 
-        #[cfg(unix)]
+        // Junctions count as symlinks too, not as directories.
         if entry.file_type().is_symlink() {
             let Ok(relative) = entry.path().relative_to(&dot_minecraft) else {
                 continue;
@@ -54,12 +41,14 @@ pub fn apply_to_instance(sync_targets: &SyncTargets, directories: &LauncherDirec
             if sync_targets.folders.contains(relative.as_str()) {
                 continue;
             }
-            let Ok(target) = std::fs::read_link(entry.path()) else {
-                continue;
-            };
 
-            if target.starts_with(&directories.synced_dir) {
+            #[cfg(unix)]
+            if std::fs::read_link(entry.path()).is_ok_and(|target| target.starts_with(&directories.synced_dir)) {
                 _ = std::fs::remove_file(entry.path());
+            }
+            #[cfg(windows)]
+            if junction::get_target(entry.path()).is_ok_and(|target| target.starts_with(&directories.synced_dir)) {
+                _ = junction::delete(entry.path());
             }
         }
     }
@@ -68,7 +57,11 @@ pub fn apply_to_instance(sync_targets: &SyncTargets, directories: &LauncherDirec
         if &**file_target == "options.txt" {
             let fallback = &directories.synced_dir.join("fallback_options.txt");
             let target = dot_minecraft.join("options.txt");
-            let combined = create_combined_options_txt(fallback, &target, instances);
+            let mut values = create_combined_options_txt(fallback, &target, instances);
+            if sizing_preset != 0 {
+                apply_sizing_preset(sizing_preset, directories, &mut values);
+            }
+            let combined = create_options_txt(values);
             _ = crate::fs::write_safe(&fallback, combined.as_bytes());
             _ = crate::fs::write_safe(&target, combined.as_bytes());
         } else if let Some(path) = SafePath::new(file_target) {
@@ -105,27 +98,26 @@ pub fn apply_to_instance(sync_targets: &SyncTargets, directories: &LauncherDirec
     }
 }
 
+/// When what's in a file last changed. When it was created says nothing: a copy that instance sync
+/// or a duplicated instance just made can have an old server list in it, and mustn't replace the
+/// newer ones of the other instances.
+fn changed_at(metadata: &std::fs::Metadata) -> SystemTime {
+    metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
 fn find_latest(filename: &SafePath, instances: &mut BackendStateInstances) -> Option<PathBuf> {
     let mut latest_time = SystemTime::UNIX_EPOCH;
     let mut latest_path = None;
 
     for instance in instances.instances.iter_mut() {
-        if instance.configuration.get().disable_file_syncing {
+        if !instance.configuration.get().syncs(filename.as_str()) {
             continue;
         }
 
         let path = filename.to_path(&instance.dot_minecraft_path);
 
         if let Ok(metadata) = std::fs::metadata(&path) {
-            let mut time = SystemTime::UNIX_EPOCH;
-
-            if let Ok(created) = metadata.created() {
-                time = time.max(created);
-            }
-            if let Ok(modified) = metadata.modified() {
-                time = time.max(modified);
-            }
-
+            let time = changed_at(&metadata);
             if latest_path.is_none() || time > latest_time {
                 latest_time = time;
                 latest_path = Some(path);
@@ -136,30 +128,20 @@ fn find_latest(filename: &SafePath, instances: &mut BackendStateInstances) -> Op
     latest_path
 }
 
-fn create_combined_options_txt(fallback: &Path, current: &Path, instances: &mut BackendStateInstances) -> String {
+fn create_combined_options_txt(fallback: &Path, current: &Path, instances: &mut BackendStateInstances) -> FxHashMap<String, String> {
     let mut values = read_options_txt(fallback);
 
     let mut paths = Vec::new();
 
     for instance in instances.instances.iter_mut() {
-        if instance.configuration.get().disable_file_syncing {
+        if !instance.configuration.get().syncs("options.txt") {
             continue;
         }
 
         let mut path = instance.dot_minecraft_path.to_path_buf();
         path.push("options.txt");
 
-        let mut time = SystemTime::UNIX_EPOCH;
-
-        if let Ok(metadata) = std::fs::metadata(&path) {
-            if let Ok(created) = metadata.created() {
-                time = time.max(created);
-            }
-            if let Ok(modified) = metadata.modified() {
-                time = time.max(modified);
-            }
-        }
-
+        let time = std::fs::metadata(&path).map_or(SystemTime::UNIX_EPOCH, |metadata| changed_at(&metadata));
         paths.push((time, path));
     }
 
@@ -178,7 +160,69 @@ fn create_combined_options_txt(fallback: &Path, current: &Path, instances: &mut 
         }
     }
 
-    create_options_txt(values)
+    values
+}
+
+const SIZING_KEYS: &[&str] = &[
+    "guiScale",
+    "chatScale",
+    "chatWidth",
+    "chatHeightFocused",
+    "chatHeightUnfocused",
+    "chatLineSpacing",
+    "forceUnicodeFont",
+];
+
+/// Sets the sizing keys in `values` from the chosen preset. Presets live in the synced
+/// folder (keys like `2.guiScale`), so all computers share them, while each computer picks
+/// its own preset. Values changed in game since the last launch are saved into the preset first.
+fn apply_sizing_preset(preset: u8, directories: &LauncherDirectories, values: &mut FxHashMap<String, String>) {
+    let presets_path = directories.synced_dir.join("sizing_presets.txt");
+    let last_applied_path = directories.root_launcher_dir.join("sizing_last_applied.txt");
+    let mut presets = read_options_txt(&presets_path);
+    let last_applied = read_options_txt(&last_applied_path);
+    let mut applied = FxHashMap::default();
+
+    for key in SIZING_KEYS {
+        let preset_key = format!("{preset}.{key}");
+        let current = values.get(*key);
+        let changed_in_game = current.is_some() && last_applied.get(*key).is_some_and(|last| Some(last) != current);
+        if let Some(current) = current && (changed_in_game || !presets.contains_key(&preset_key)) {
+            presets.insert(preset_key.clone(), current.clone());
+        }
+        if let Some(value) = presets.get(&preset_key) {
+            values.insert(key.to_string(), value.clone());
+            applied.insert(key.to_string(), value.clone());
+        }
+    }
+
+    _ = crate::fs::write_safe(&presets_path, create_options_txt(presets).as_bytes());
+    _ = crate::fs::write_safe(&last_applied_path, create_options_txt(applied).as_bytes());
+}
+
+/// Turns off Minecraft's tutorial toasts ("Move with WASD", "Open your inventory", ...) for one instance
+pub fn hide_starter_tips(dot_minecraft: &Path) {
+    let target = dot_minecraft.join("options.txt");
+    let mut values = read_options_txt(&target);
+    if values.get("tutorialStep").map(String::as_str) == Some("none") {
+        return;
+    }
+    values.insert("tutorialStep".to_string(), "none".to_string());
+    _ = crate::fs::write_safe(&target, create_options_txt(values).as_bytes());
+}
+
+/// The options of an instance for another one, which doesn't have the same resource packs.
+pub fn copy_options(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut values = read_options_txt(from);
+    values.remove("resourcePacks");
+    values.remove("incompatibleResourcePacks");
+    if values.is_empty() {
+        return Ok(());
+    }
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::fs::write_safe(to, create_options_txt(values).as_bytes())
 }
 
 fn create_options_txt(values: FxHashMap<String, String>) -> String {
@@ -210,18 +254,31 @@ fn read_options_txt(path: &Path) -> FxHashMap<String, String> {
 }
 
 pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateInstances, directories: &LauncherDirectories) -> std::io::Result<SyncState> {
-    let mut syncable_instances: Vec<(Arc<str>, Arc<Path>)> = Vec::new();
+    let mut all_instances = Vec::new();
 
     for instance in instances.instances.iter_mut() {
-        if !instance.configuration.get().disable_file_syncing {
-            syncable_instances.push((instance.name.as_str().into(), instance.dot_minecraft_path.clone()));
+        let configuration = instance.configuration.get();
+        if !configuration.disable_file_syncing {
+            all_instances.push((Arc::<str>::from(instance.name.as_str()), instance.dot_minecraft_path.clone(), configuration.sync_off.clone()));
         }
     }
 
-    let total = syncable_instances.len();
+    let total = all_instances.len();
+    let syncable = |target: &Arc<str>| -> Vec<(Arc<str>, Arc<Path>)> {
+        all_instances.iter().filter(|(_, _, off)| !off.contains(target)).map(|(name, path, _)| (name.clone(), path.clone())).collect()
+    };
     let mut entries = BTreeMap::default();
 
-    for file_target in sync_targets.files.iter() {
+    // Those that are off here, but are or were on, maybe on another computer.
+    let (custom_files, custom_folders): (Vec<_>, Vec<_>) = known_custom(directories).into_iter()
+        .filter(|(name, _)| !sync_targets.files.contains(name) && !sync_targets.folders.contains(name))
+        .partition(|(_, is_file)| *is_file);
+
+    let enabled_iter = sync_targets.files.iter().map(|f| (f, true));
+    let disabled_iter = custom_files.iter().map(|(f, _)| (f, false));
+
+    for (file_target, enabled) in enabled_iter.chain(disabled_iter) {
+        let syncable_instances = syncable(file_target);
         if let Some(safe_file_target) = SafePath::new(file_target) {
             let mut cannot_sync_instances = Vec::new();
 
@@ -235,15 +292,15 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
             let cannot_sync_count = cannot_sync_instances.len();
 
             entries.insert(file_target.clone(), SyncTargetState {
-                enabled: true,
+                enabled,
                 is_file: true,
-                sync_count: total.saturating_sub(cannot_sync_count),
+                sync_count: syncable_instances.len().saturating_sub(cannot_sync_count),
                 cannot_sync_count,
                 cannot_sync_instances,
             });
         } else {
             entries.insert(file_target.clone(), SyncTargetState {
-                enabled: true,
+                enabled,
                 is_file: true,
                 sync_count: 0,
                 cannot_sync_count: total,
@@ -252,7 +309,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
         }
     }
 
-    let mut disabled = Vec::new();
+    let mut disabled: Vec<_> = custom_folders.into_iter().map(|(name, _)| name).collect();
     for default_folder in DEFAULT_FOLDERS.iter() {
         if !sync_targets.folders.contains(default_folder) {
             disabled.push(default_folder.clone());
@@ -263,6 +320,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
     let disabled_iter = disabled.iter().map(|f| (f, false));
 
     for (folder_target, enabled) in enabled_iter.chain(disabled_iter) {
+        let syncable_instances = syncable(folder_target);
         let Some(safe_path) = SafePath::new(folder_target) else {
             entries.insert(folder_target.clone(), SyncTargetState {
                 enabled,
@@ -304,6 +362,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
         sync_folder: directories.synced_dir.clone(),
         targets: entries,
         total_count: total,
+        sizing_preset: 0,
     })
 }
 
@@ -318,6 +377,8 @@ fn is_empty_dir(path: &Path) -> bool {
     };
     read_dir.next().is_none()
 }
+
+const DEFAULT_FILES: &[&str] = &["options.txt", "servers.dat", "command_history.txt", "hotbar.nbt"];
 
 static DEFAULT_FOLDERS: Lazy<Vec<Arc<str>>> = Lazy::new(|| {
     [
@@ -337,6 +398,54 @@ static DEFAULT_FOLDERS: Lazy<Vec<Arc<str>>> = Lazy::new(|| {
     ].into_iter().map(Arc::from).collect()
 });
 
+/// The user typed in the name of a custom file or folder. Each has its own small file in the synced
+/// folder, so the other computers of the user show it too. Whether it's on is up to each computer.
+pub fn is_custom(name: &str, is_file: bool) -> bool {
+    if is_file { !DEFAULT_FILES.contains(&name) } else { !DEFAULT_FOLDERS.iter().any(|folder| &**folder == name) }
+}
+
+const FILE: &str = ".file";
+const FOLDER: &str = ".folder";
+
+fn custom_path(name: &str, is_file: bool, directories: &LauncherDirectories) -> PathBuf {
+    let kind = if is_file { FILE } else { FOLDER };
+    directories.own_synced_dir.join("custom").join(format!("{}{kind}", urlencoding::encode(name)))
+}
+
+/// Every custom file and folder, and whether it's a file.
+fn known_custom(directories: &LauncherDirectories) -> Vec<(Arc<str>, bool)> {
+    let entries = std::fs::read_dir(directories.own_synced_dir.join("custom")).into_iter().flatten().flatten();
+    entries.filter_map(|entry| {
+        let entry = entry.file_name().into_string().ok()?;
+        let (name, is_file) = entry.strip_suffix(FILE).map(|name| (name, true)).or_else(|| Some((entry.strip_suffix(FOLDER)?, false)))?;
+        let name = urlencoding::decode(name).ok()?;
+        (SafePath::new(&name).is_some() && is_custom(&name, is_file)).then(|| (Arc::from(&*name), is_file))
+    }).collect()
+}
+
+/// Makes sure that the custom ones that are on here are known.
+pub fn remember_custom(sync_targets: &SyncTargets, directories: &LauncherDirectories) {
+    let files = sync_targets.files.iter().map(|name| (name, true));
+    for (name, is_file) in files.chain(sync_targets.folders.iter().map(|name| (name, false))) {
+        let path = custom_path(name, is_file, directories);
+        if !is_custom(name, is_file) || path.exists() {
+            continue;
+        }
+        // Always the same time, so it's the same file on every computer.
+        let written = std::fs::create_dir_all(directories.own_synced_dir.join("custom")).and_then(|()| std::fs::write(&path, "on"))
+            .and_then(|()| std::fs::File::options().write(true).open(&path)?.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)));
+        if let Err(err) = written {
+            log::error!("Can't remember the custom sync {name:?}: {err}");
+        }
+    }
+}
+
+pub fn forget_custom(name: &str, is_file: bool, directories: &LauncherDirectories) {
+    if let Err(err) = std::fs::remove_file(custom_path(name, is_file, directories)) && err.kind() != std::io::ErrorKind::NotFound {
+        log::error!("Can't forget the custom sync {name:?}: {err}");
+    }
+}
+
 pub fn enable_all(name: &str, is_file: bool, instances: &mut BackendStateInstances, directories: &LauncherDirectories) -> std::io::Result<bool> {
     if is_file {
         return Ok(true);
@@ -349,7 +458,7 @@ pub fn enable_all(name: &str, is_file: bool, instances: &mut BackendStateInstanc
 
     let mut paths = Vec::new();
     for instance in instances.instances.iter_mut() {
-        if !instance.configuration.get().disable_file_syncing {
+        if instance.configuration.get().syncs(name) {
             paths.push(safe_path.to_path(&instance.dot_minecraft_path));
         }
     }
@@ -458,5 +567,43 @@ mod linking {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_copy_of_an_old_file_is_old() {
+        let file = std::env::temp_dir().join(format!("pandora-changed-at-{}", std::process::id()));
+        std::fs::write(&file, "servers").unwrap();
+        let last_year = SystemTime::now() - Duration::from_secs(365 * 24 * 60 * 60);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(last_year).unwrap();
+        assert_eq!(changed_at(&std::fs::metadata(&file).unwrap()), last_year);
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn turning_a_sync_off_removes_the_link_and_keeps_the_files() {
+        let root = std::env::temp_dir().join(format!("pandora-sync-off-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&root);
+        let directories = LauncherDirectories::new(root.clone().into());
+        let dot_minecraft = directories.instances_dir.join("One/.minecraft");
+        let mut instances = BackendStateInstances { instances: Default::default(), instances_generation: 0 };
+        let mut apply = |folders: &[&str]| {
+            let targets = SyncTargets { files: Default::default(), folders: folders.iter().map(|folder| Arc::from(*folder)).collect() };
+            apply_to_instance(&targets, 0, &directories, dot_minecraft.clone().into(), &mut instances);
+        };
+        apply(&["saves", "config"]);
+        std::fs::create_dir_all(dot_minecraft.join("saves/World")).unwrap();
+        std::fs::write(dot_minecraft.join("saves/World/level.dat"), "world").unwrap();
+
+        apply(&["config"]);
+        assert!(!dot_minecraft.join("saves").exists());
+        assert!(dot_minecraft.join("config").is_symlink());
+        assert_eq!(std::fs::read_to_string(directories.synced_dir.join("saves/World/level.dat")).unwrap(), "world");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use bridge::handle::BackendHandle;
 use gpui::*;
 use gpui_component::{Sizable, button::{Button, ButtonVariants}};
@@ -34,7 +35,7 @@ impl RenderOnce for MainTitleBar {
                             move |_, window, cx| {
                                 crate::modals::update_prompt::open_update_prompt(update.clone(), send.clone(), window, cx);
                             }
-                        })
+                        }).pixel(PxButtonKind::Primary)
                         .into_any_element()
                 ]
             } else {

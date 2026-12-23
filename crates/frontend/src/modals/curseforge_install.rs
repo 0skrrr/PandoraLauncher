@@ -1,3 +1,6 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_dialog::PixelDialog;
+use crate::component::pixel_field::PixelField;
 use std::{cmp::Ordering, sync::Arc};
 
 use bridge::{install::{ContentDownload, ContentInstall, ContentInstallFile, InstallTarget}, instance::{InstanceID, InstancePath}, meta::MetadataRequest, safe_path::SafePath};
@@ -217,8 +220,8 @@ pub fn open(
 }
 
 fn open_error_dialog(title: SharedString, text: SharedString, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |modal, _, _| {
-        modal.title(title.clone()).child(text.clone())
+    window.open_dialog(cx, move |modal, _, cx| {
+        modal.pixel_title(title.clone(), cx).child(text.clone())
     });
 }
 
@@ -231,7 +234,7 @@ impl InstallDialog {
     }
 
     fn render(&mut self, modal: Dialog, window: &mut Window, cx: &mut Context<Self>) -> Dialog {
-        let modal = modal.title(self.title.clone());
+        let modal = modal.pixel_title(self.title.clone(), cx);
 
         let Some(install_target) = self.target.clone() else {
             return modal.child(self.render_select_target(window, cx));
@@ -425,7 +428,7 @@ impl InstallDialog {
                     window.close_dialog(cx);
                     root::start_install(content_install, &this.data.backend_handle, window, cx);
                 },
-            )));
+            )).pixel(PxButtonKind::Primary));
 
         modal.child(content)
     }
@@ -455,7 +458,7 @@ impl InstallDialog {
                             .child(
                                 Select::new(instances).placeholder(t::instance::none_selected())
                                     .title_prefix(format!("{}: ", t::instance::label()))
-                                    .search_placeholder(t::common::search()),
+                                    .search_placeholder(t::common::search()).pixel_field(cx),
                             )
                             .when(self.unsupported_instances > 0, |content| {
                                 content.child(t::instance::incompatible(self.unsupported_instances))
@@ -469,7 +472,7 @@ impl InstallDialog {
                                 this.force_target_loader = this.project_type.mod_or_modpack() && instance.configuration.loader != Loader::Vanilla;
                                 this.target_loader = Some(instance.configuration.loader);
                             }),
-                        ))
+                        ).pixel(PxButtonKind::Primary))
                     });
 
                 content.child(button_and_dropdown).child(format!("— {} —", t::common::or_upper()))
@@ -483,7 +486,7 @@ impl InstallDialog {
                     this.force_target_loader = false;
                     this.target_loader = None;
                 },
-            )))
+            )).pixel(PxButtonKind::Primary))
             .into_any_element()
     }
 
@@ -526,7 +529,7 @@ impl InstallDialog {
             .disabled(self.fixed_minecraft_version.is_some())
             .title_prefix(format!("{}: ", t::instance::game_version()))
             .search_placeholder(t::common::search())
-            .into_any_element()
+            .pixel_field(cx)
     }
 
     fn render_select_loader(&mut self, selected_minecraft_version: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -592,7 +595,7 @@ impl InstallDialog {
         Select::new(loader_select_state)
             .disabled(self.force_target_loader || self.single_loader_set.is_some())
             .title_prefix(format!("{}: ", t::instance::loader()))
-            .into_any_element()
+            .pixel_field(cx)
     }
 
     fn render_select_mod_version(&mut self, selected_minecraft_version: &SharedString, selected_loader_string: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -686,7 +689,7 @@ impl InstallDialog {
         Select::new(self.mod_version_select_state.as_ref().unwrap())
             .title_prefix(t::instance::content::filename_prefix())
             .search_placeholder(t::common::search())
-            .into_any_element()
+            .pixel_field(cx)
     }
 }
 

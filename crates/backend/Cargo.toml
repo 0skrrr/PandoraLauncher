@@ -9,6 +9,7 @@ tokio.workspace = true
 serde.workspace = true
 sha1.workspace = true
 sha2.workspace = true
+md-5 = "0.10.6"
 ustr.workspace = true
 schema.workspace = true
 nbt.workspace = true
@@ -19,6 +20,7 @@ futures.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
+open.workspace = true
 os_info.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
@@ -53,8 +55,10 @@ tar.workspace = true
 runas.workspace = true
 rusqlite.workspace = true
 walkdir.workspace = true
+icu_normalizer.workspace = true
 zip.workspace = true
 url.workspace = true
+urlencoding.workspace = true
 crc32fast.workspace = true
 scopeguard.workspace = true
 hickory-resolver.workspace = true
@@ -66,6 +70,8 @@ junction.workspace = true
 mslnk.workspace = true
 windows.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 udev.workspace = true
-libc.workspace = true

@@ -21,12 +21,15 @@ use crate::{
 };
 
 pub mod component;
+pub mod controller;
 pub mod data_asset_loader;
 pub mod entity;
 pub mod game_output;
 pub mod modals;
 pub mod pages;
 pub mod icon;
+pub mod icon_picture;
+pub mod instance_menu;
 pub mod interface_config;
 pub mod png_render_cache;
 pub mod processor;
@@ -34,11 +37,14 @@ pub mod root;
 pub mod settings;
 pub mod skin_renderer;
 pub mod skin_thumbnail_cache;
+pub mod theme_file;
 pub mod ui;
+pub mod undo_update;
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../assets"]
 #[include = "icons/**/*.svg"]
+#[include = "icons-pixel/**/*.svg"]
 #[include = "images/**/*.png"]
 #[include = "fonts/**/*.ttf"]
 pub struct Assets;
@@ -66,13 +72,16 @@ pub fn init_launcher_dir(cx: &mut App, launcher_dir: Arc<Path>) {
 
     let canonical = launcher_dir.canonicalize().map(Arc::from).unwrap_or_else(|_| launcher_dir.clone());
 
-    let theme_folder = canonical.join("themes");
+    let theme_folder: Arc<Path> = canonical.join("themes").into();
 
     cx.set_global(FrontendDirectories {
         root_folder: launcher_dir,
         canonical_root_folder: canonical,
-        theme_folder: theme_folder.into(),
+        theme_folder: theme_folder.clone(),
     });
+
+    theme_file::FileThemes::reload(&theme_folder, cx);
+    _ = gpui_component::ThemeRegistry::watch_dir(theme_folder.to_path_buf(), cx, theme_file::reload_and_apply);
 }
 
 pub struct FrontendDirectories {
@@ -98,14 +107,21 @@ pub fn start(
             Assets.load("fonts/inter/Inter-Regular.ttf").unwrap().unwrap(),
             Assets.load("fonts/roboto-mono/RobotoMono-Regular.ttf").unwrap().unwrap(),
             Assets.load("fonts/minecraft.ttf").unwrap().unwrap(),
+            Assets.load("fonts/pixelify-sans/PixelifySans.ttf").unwrap().unwrap(),
         ]);
 
         gpui_component::init(cx);
         gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
+        // The themes folder changed: gpui-component reloads its JSON themes, then this reloads the markdown ones.
+        cx.observe_global::<gpui_component::ThemeRegistry>(theme_file::reload_and_apply).detach();
 
         init_launcher_dir(cx, launcher_dir);
 
         t::set_lang(&InterfaceConfig::get(cx).language);
+
+        if let Some(folder) = &InterfaceConfig::get(cx).instance_backup_folder {
+            backend_handle.send(bridge::message::MessageToBackend::SetInstanceSyncFolder(folder.to_path_buf()));
+        }
         InterfaceConfig::apply_theme(cx, false);
 
         cx.set_quit_mode(QuitMode::Explicit);
@@ -181,6 +197,8 @@ pub fn start(
                 deadlock_message,
             })
         };
+
+        controller::start(cx);
 
         let mut processor = Processor::new(data.clone(), main_window_hidden, quit_coordinator);
 

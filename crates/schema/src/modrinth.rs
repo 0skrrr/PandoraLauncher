@@ -298,6 +298,11 @@ pub struct ModrinthProjectsRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModrinthProjectsResponse(pub Arc<[ModrinthProjectResult]>);
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModrinthCollection {
+    pub projects: Arc<[Arc<str>]>,
+}
+
 pub const MODRINTH_PROJECT_URL: &str = "https://api.modrinth.com/v2/project";
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord, Serialize)]

@@ -1,4 +1,5 @@
 pub mod content_subpage;
+pub mod files_subpage;
 pub mod instance_page;
 pub mod logs_subpage;
 pub mod quickplay_subpage;

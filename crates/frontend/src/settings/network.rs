@@ -1,8 +1,9 @@
+use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
 use bridge::message::MessageToBackend;
 use gpui::*;
-use gpui_component::{ActiveTheme, FocusableExt, input::{Input, InputEvent, InputState, NumberInput}, select::{Select, SelectEvent, SelectState}, switch::Switch};
+use gpui_component::{ActiveTheme, FocusableExt, input::{Input, InputEvent, InputState, NumberInput}, select::{Select, SelectEvent, SelectState}};
 use schema::backend_config::ProxyProtocol;
 
 use crate::{component::named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem}, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
@@ -18,7 +19,7 @@ pub(super) fn create_page() -> SettingPage {
                         title: t::settings::network::launcher_proxy::enable_proxy,
                         description: t::settings::network::launcher_proxy::enable_proxy_desc,
                         widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
-                            Switch::new("enable-proxy").checked(backend.proxy.enabled).on_click(cx.listener(|root, val, _, cx| {
+                            crate::component::pixel_toggle::PxToggle::new("enable-proxy").checked(backend.proxy.enabled).on_click(cx.listener(|root, val, _, cx| {
                                 let Some(mut proxy_settings) = root.backend_config().map(|b| b.proxy.clone()) else {
                                     return;
                                 };
@@ -52,7 +53,7 @@ pub(super) fn create_page() -> SettingPage {
                         title: t::settings::network::launcher_proxy::use_auth,
                         description: t::settings::network::launcher_proxy::use_auth_desc,
                         widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
-                            Switch::new("enable-proxy-auth").checked(backend.proxy.auth_enabled).on_click(cx.listener(|root, val, _, cx| {
+                            crate::component::pixel_toggle::PxToggle::new("enable-proxy-auth").checked(backend.proxy.auth_enabled).on_click(cx.listener(|root, val, _, cx| {
                                 let Some(mut proxy_settings) = root.backend_config().map(|b| b.proxy.clone()) else {
                                     return;
                                 };
@@ -126,7 +127,7 @@ fn create_proxy_protocol_widget() -> SettingItemWidget {
                 state.set_selected_value(&backend.proxy.protocol, window, cx)
             });
         }
-        Select::new(&state).menu_width(px(200.0)).into_any_element()
+        Select::new(&state).menu_width(px(200.0)).pixel_field(cx)
     }))
 }
 
@@ -171,7 +172,7 @@ fn create_proxy_host_widget() -> SettingItemWidget {
         if dirty {
             input = input.focus_ring(false).border_1().border_color(cx.theme().warning);
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }
 
@@ -219,7 +220,7 @@ fn create_proxy_port_widget() -> SettingItemWidget {
         if dirty {
             input = input.focus_ring(false).border_1().border_color(cx.theme().warning);
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }
 
@@ -264,7 +265,7 @@ fn create_proxy_username_widget() -> SettingItemWidget {
         if dirty {
             input = input.focus_ring(false).border_1().border_color(cx.theme().warning);
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }
 
@@ -304,6 +305,6 @@ fn create_proxy_password_widget() -> SettingItemWidget {
         if !empty {
             input = input.mask_toggle();
         }
-        input.into_any_element()
+        input.pixel_field(cx)
     }))
 }

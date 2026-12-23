@@ -1,3 +1,5 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
 use bridge::{
@@ -89,7 +91,7 @@ impl InstanceLogsSubpage {
                         if let Some(selected) = selected {
                             let (send, mut recv) = tokio::sync::mpsc::channel::<Arc<str>>(256);
 
-                            let text_field = cx.new(move |_| ReadonlyTextField::default());
+                            let text_field = cx.new(move |cx| ReadonlyTextField::default().with_font_family(cx.theme().mono_font_family.clone()));
 
                             let text_field2 = text_field.clone();
                             page._read_log_task = Some(cx.spawn(async move |_, cx| {
@@ -115,7 +117,7 @@ impl InstanceLogsSubpage {
                                     let selected = selected.clone();
                                     div.child(Button::new("upload").label(t::instance::logs::upload::label()).on_click(move |_, window, cx| {
                                         root::upload_log_file(selected.clone(), &backend_handle, window, cx);
-                                    }))
+                                    }).pixel(PxButtonKind::Secondary))
                                 }), window, cx)
                             }));
                         } else {
@@ -160,21 +162,20 @@ impl Render for InstanceLogsSubpage {
 
         let mut header = h_flex()
             .gap_3()
-            .mb_1()
-            .ml_1()
-            .child(div().text_lg().child(t::instance::logs::title()));
+            .mb_3();
 
         let mut content = div()
             .size_full()
             .border_1()
             .rounded(theme.radius)
-            .border_color(theme.border);
+            .border_color(theme.border)
+            .bg(crate::component::pixel::token_color("bg-sunken", cx).unwrap_or(theme.background));
 
         if self.no_available_logs {
             content = content.child(h_flex().justify_center().size_full().text_lg().child(t::instance::logs::none()));
         } else {
             if let Some(available_logs) = self.available_logs.as_ref() {
-                header = header.child(Select::new(&available_logs).small().mt_0p5().placeholder(t::instance::logs::select_file()));
+                header = header.child(Select::new(&available_logs).small().w(px(360.0)).placeholder(t::instance::logs::select_file()).pixel_field(cx));
             } else {
                 content = content.child(h_flex().justify_center().size_full().text_lg().gap_3().child(t::instance::logs::loading()).child(Spinner::new()));
             }
@@ -191,7 +192,7 @@ impl Render for InstanceLogsSubpage {
         }
 
         if let Some(clean_old_logs_text) = self.clean_old_logs_text.clone() {
-            header = header.child(Button::new("cleanold").label(clean_old_logs_text).success().compact().small().on_click({
+            header = header.child(Button::new("cleanold").label(clean_old_logs_text).ghost().small().on_click({
                 let backend_handle = self.backend_handle.clone();
                 let instance = self.instance.clone();
                 cx.listener(move |this, _, window, cx| {

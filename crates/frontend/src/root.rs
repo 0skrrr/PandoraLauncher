@@ -10,7 +10,7 @@ use bridge::{
     modal_action::ModalAction,
 };
 use gpui::{prelude::*, *};
-use gpui_component::{Root, Theme, scroll::ScrollableElement, v_flex};
+use gpui_component::{Root, Theme, WindowExt, notification::NotificationType, scroll::ScrollableElement, v_flex};
 use rustc_hash::FxHashSet;
 use schema::quickplay::QuickplayPreset;
 use ustr::Ustr;
@@ -157,6 +157,19 @@ pub fn start_instance(
     window: &mut Window,
     cx: &mut App,
 ) {
+    start_instance_as(id, name, None, quick_play, data, window, cx);
+}
+
+/// `account` is used instead of the instance's own.
+pub fn start_instance_as(
+    id: InstanceID,
+    name: SharedString,
+    account: Option<uuid::Uuid>,
+    quick_play: Option<QuickPlayLaunch>,
+    data: &DataEntities,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let modal_action = ModalAction::default();
 
     // Remove any stale live game outputs
@@ -177,6 +190,7 @@ pub fn start_instance(
 
     data.backend_handle.send(MessageToBackend::StartInstance {
         id,
+        account,
         quick_play,
         live_game_output,
         modal_action: modal_action.clone(),
@@ -409,6 +423,18 @@ pub fn upload_log_file(
     cx: &mut App,
 ) {
     let modal_action = ModalAction::default();
+
+    // The backend finishes the action on another thread.
+    let (finished, wait) = tokio::sync::oneshot::channel();
+    modal_action.add_finish_effect(move || _ = finished.send(()));
+    let uploaded = modal_action.clone();
+    window.spawn(cx, async move |cx| {
+        _ = wait.await;
+        _ = cx.update(|window, cx| if let Some(link) = uploaded.get_visit_url() {
+            cx.write_to_clipboard(ClipboardItem::new_string(link.url.to_string()));
+            window.push_notification((NotificationType::Success, t::instance::logs::upload::copied()), cx);
+        });
+    }).detach();
 
     backend_handle.send(MessageToBackend::UploadLogFile {
         path,

@@ -225,7 +225,7 @@ impl ModpackFilePath {
             ModpackFilePath::Path(path) => {
                 if let Some(first_folder) = path.first_folder() {
                     if let Some(folder) = ContentFolder::from_folder_name(first_folder) {
-                        return Some(InstancePath::InContentFolder { folder, path: path.clone() })
+                        return Some(InstancePath::InContentFolder { folder, path: path.with_striped_prefix(first_folder)? })
                     }
                 }
                 Some(InstancePath::InDotMinecraft(path.clone()))
@@ -245,7 +245,7 @@ impl ModpackFilePath {
             ModpackFilePath::Path(path) => {
                 if let Some(first_folder) = path.first_folder() {
                     if let Some(folder) = ContentFolder::from_folder_name(first_folder) {
-                        return ContentInstallPath::InContentFolder { folder: Some(folder), path: Some(path.clone()) }
+                        return ContentInstallPath::InContentFolder { folder: Some(folder), path: path.with_striped_prefix(first_folder) }
                     }
                 }
                 ContentInstallPath::InDotMinecraft(path.clone())
@@ -429,5 +429,23 @@ impl ContentUpdateContext {
 
     pub fn can_update(&self, loader: Loader, version: &'static str) -> bool {
         self.for_loader == loader && self.for_version == version && self.status.can_update()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modpack_paths_are_relative_to_the_content_folder() {
+        let path = ModpackFilePath::Path(SafePath::new("mods/sodium.jar").unwrap());
+        let Some(InstancePath::InContentFolder { folder: ContentFolder::Mods, path: file }) = path.as_instance_path(None) else {
+            panic!("not in the mods folder");
+        };
+        assert_eq!(file.as_str(), "sodium.jar");
+        let ContentInstallPath::InContentFolder { folder: Some(ContentFolder::Mods), path: Some(file) } = path.as_content_install_path() else {
+            panic!("not in the mods folder");
+        };
+        assert_eq!(file.as_str(), "sodium.jar");
     }
 }

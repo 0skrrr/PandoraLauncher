@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::{cell::RefCell, num::NonZeroUsize, ops::Range, rc::Rc, sync::Arc};
 
 use ftree::FenwickTree;
@@ -28,6 +29,14 @@ pub struct ReadonlyTextField {
     scroll_state: Rc<RefCell<GameOutputScrollState>>,
     pending: Vec<Arc<str>>,
     item_state: Option<ReadonlyTextFieldItemState>,
+}
+
+impl ReadonlyTextField {
+    /// Uses `family` instead of the default monospace font, such as the theme's `font-mono`.
+    pub fn with_font_family(mut self, family: SharedString) -> Self {
+        self.font.family = family;
+        self
+    }
 }
 
 impl Default for ReadonlyTextField {
@@ -913,12 +922,12 @@ impl Render for ReadonlyTextFieldWithControls {
                 let mut state = root.scroll_handler.state.borrow_mut();
                 state.scrolling = GameOutputScrolling::Top { offset: Pixels::ZERO };
                 cx.notify();
-            })))
+            })).pixel(PxButtonKind::Secondary))
             .child(Button::new("bottom").label(t::common::nav::bottom()).on_click(cx.listener(|root, _, _, cx| {
                 let mut state = root.scroll_handler.state.borrow_mut();
                 state.scrolling = GameOutputScrolling::Bottom;
                 cx.notify();
-            })));
+            })).pixel(PxButtonKind::Secondary));
 
         let bar = (self.extra)(bar);
 

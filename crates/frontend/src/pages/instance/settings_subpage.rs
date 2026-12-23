@@ -1,3 +1,5 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
 use bridge::{
@@ -39,6 +41,7 @@ pub struct InstanceSettingsSubpage {
     loader_version_latest_string: &'static str,
     update_channel_select_state: Entity<SelectState<NamedDropdown<UpdateChannel>>>,
     disable_file_syncing: bool,
+    hide_starter_tips: bool,
     sandbox_available: bool,
     sandbox: bool,
 
@@ -98,6 +101,7 @@ impl InstanceSettingsSubpage {
         let update_channel = entry.configuration.update_channel;
         let account = entry.configuration.preferred_account;
         let disable_file_syncing = entry.configuration.disable_file_syncing;
+        let hide_starter_tips = entry.configuration.hide_starter_tips;
         let sandbox = entry.configuration.sandbox;
 
         let sandbox_available = if cfg!(target_os = "linux") {
@@ -236,6 +240,7 @@ impl InstanceSettingsSubpage {
             loader_version_latest_string,
             update_channel_select_state,
             disable_file_syncing,
+            hide_starter_tips,
             sandbox_available,
             sandbox,
             memory_override_enabled: memory.enabled,
@@ -747,9 +752,7 @@ impl Render for InstanceSettingsSubpage {
 
         let header = h_flex()
             .gap_3()
-            .mb_1()
-            .ml_1()
-            .child(div().text_lg().child(t::settings::title()));
+            .mb_1();
 
         let memory_override_enabled = self.memory_override_enabled;
         let wrapper_command_enabled = self.wrapper_command_enabled;
@@ -758,7 +761,7 @@ impl Render for InstanceSettingsSubpage {
 
         let icon_element: Option<AnyElement> = self.icon.clone().map(|icon| match icon {
             EmbeddedOrRaw::Embedded(path) => {
-                Icon::default().path(path).size_8().min_w_8().min_h_8().into_any_element()
+                Icon::default().path(crate::icon::themed_icon_path(&path)).size_8().min_w_8().min_h_8().into_any_element()
             },
             EmbeddedOrRaw::Raw(data) => {
                 let radius = theme_radius;
@@ -771,12 +774,13 @@ impl Render for InstanceSettingsSubpage {
         let mut basic_content = v_flex()
             .gap_4()
             .size_full()
+            .pr_6()
             .overflow_y_scrollbar()
             .child(crate::labelled(
                 t::instance::instance_name(),
                 h_flex()
                     .gap_2()
-                    .child(Input::new(&self.new_name_input_state))
+                    .child(Input::new(&self.new_name_input_state).pixel_field(cx))
                     .when(self.new_name_change_state != NewNameChangeState::NoChange, |this| {
                         if self.new_name_change_state == NewNameChangeState::InvalidName {
                             this.child(t::instance::invalid_name())
@@ -793,7 +797,7 @@ impl Render for InstanceSettingsSubpage {
                                         name: new_name.as_str().into(),
                                     });
                                 }
-                            }))
+                            }).pixel(PxButtonKind::Secondary))
                         }
                     })
                 )
@@ -816,7 +820,7 @@ impl Render for InstanceSettingsSubpage {
                                     });
                                 }), window, cx);
                             }
-                        }));
+                        }).pixel(PxButtonKind::Secondary));
                     if let Some(el) = icon_element {
                         row = row.child(el);
                     }
@@ -828,11 +832,11 @@ impl Render for InstanceSettingsSubpage {
 
         match self.version_state {
             TypelessFrontendMetadataResult::Loading => {
-                version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded_md());
+                version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius));
             },
             TypelessFrontendMetadataResult::Loaded => {
                 version_content = version_content.child(
-                    Select::new(&self.version_select_state).search_placeholder(t::common::search()).w_full()
+                    Select::new(&self.version_select_state).search_placeholder(t::common::search()).w_full().pixel_field(cx)
                 );
             },
             TypelessFrontendMetadataResult::Error(ref error, ..) => {
@@ -845,12 +849,13 @@ impl Render for InstanceSettingsSubpage {
                 .title_prefix(format!("{}: ", t::instance::modloader()))
                 .search_placeholder(t::common::search())
                 .w_full()
+                .pixel_field(cx)
         );
 
         if self.loader != Loader::Vanilla {
             match self.loader_versions_state {
                 TypelessFrontendMetadataResult::Loading => {
-                    version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded_md())
+                    version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius))
                 },
                 TypelessFrontendMetadataResult::Loaded => {
                     version_content = version_content.child(
@@ -875,21 +880,32 @@ impl Render for InstanceSettingsSubpage {
             ))
             .child(crate::labelled(
                 t::instance::update_channel::label(),
-                Select::new(&self.update_channel_select_state).w_full()
+                Select::new(&self.update_channel_select_state).w_full().pixel_field(cx)
             ))
             .child(crate::labelled(
                 t::account::override_account(),
                 h_flex()
                 .gap_2()
-                .child(Select::new(&self.account_items).placeholder(t::common::no_override()).search_placeholder(t::common::search()).cleanable(true))
+                .child(Select::new(&self.account_items).placeholder(t::common::no_override()).search_placeholder(t::common::search()).cleanable(true).pixel_field(cx))
             ))
             .child(crate::labelled(
                 t::instance::sync::label(),
-                Checkbox::new("syncing").label(t::instance::sync::disable_syncing()).checked(self.disable_file_syncing).on_click(cx.listener(|page, value, _, _| {
+                Checkbox::new("syncing").label(t::instance::sync::disable_syncing()).checked(self.disable_file_syncing).on_click(cx.listener(|page, value, _, cx| {
                     page.disable_file_syncing = *value;
                     page.backend_handle.send(MessageToBackend::SetInstanceDisableFileSyncing {
                         id: page.instance_id,
                         disable_file_syncing: *value
+                    });
+                    cx.notify();
+                }))
+            ).child(div().mt_2().child(crate::modals::instance_sync::button(self.instance.clone(), self.backend_handle.clone(), self.disable_file_syncing))))
+            .child(crate::labelled(
+                t::instance::starter_tips::label(),
+                Checkbox::new("starter_tips").label(t::instance::starter_tips::hide()).checked(self.hide_starter_tips).on_click(cx.listener(|page, value, _, _| {
+                    page.hide_starter_tips = *value;
+                    page.backend_handle.send(MessageToBackend::SetInstanceHideStarterTips {
+                        id: page.instance_id,
+                        hide_starter_tips: *value
                     });
                 }))
             ))
@@ -916,6 +932,7 @@ impl Render for InstanceSettingsSubpage {
         let runtime_content = v_flex()
             .gap_4()
             .size_full()
+            .pr_6()
             .overflow_y_scrollbar()
             .child(v_flex()
                 .gap_1()
@@ -934,11 +951,12 @@ impl Render for InstanceSettingsSubpage {
                     .child(v_flex()
                         .w_full()
                         .gap_1()
-                        .child(NumberInput::new(&self.memory_min_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled))
-                        .child(NumberInput::new(&self.memory_max_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled))
+                        .child(NumberInput::new(&self.memory_min_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled).pixel_field(cx))
+                        .child(NumberInput::new(&self.memory_max_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled).pixel_field(cx))
                     )
                     .child(v_flex()
                         .gap_1()
+                        .flex_none()
                         .line_height(px(24.0))
                         .child(t::common::min())
                         .child(t::common::max()))
@@ -955,7 +973,7 @@ impl Render for InstanceSettingsSubpage {
                         cx.notify();
                     }
                 })))
-                .child(Textarea::new(&self.jvm_flags_input_state).disabled(!jvm_flags_enabled))
+                .child(Textarea::new(&self.jvm_flags_input_state).disabled(!jvm_flags_enabled).pixel_field(cx))
             )
             .child(v_flex()
                 .gap_1()
@@ -977,7 +995,7 @@ impl Render for InstanceSettingsSubpage {
                             jvm_binary: this.get_jvm_binary_configuration()
                         });
                     }, window, cx);
-                })))
+                })).pixel_if(jvm_binary_enabled, PxButtonKind::Secondary))
             )
             .child(v_flex()
                 .gap_1()
@@ -999,7 +1017,7 @@ impl Render for InstanceSettingsSubpage {
                             system_libraries: this.get_system_libraries_configuration()
                         });
                     }, window, cx);
-                })))
+                })).pixel_if(self.override_glfw_enabled, PxButtonKind::Secondary))
             ).child(v_flex()
                 .gap_1()
                 .child(Checkbox::new("system_openal").label(t::instance::openal_lib()).checked(self.override_openal_enabled).on_click(cx.listener(|page, value, _, cx| {
@@ -1021,7 +1039,7 @@ impl Render for InstanceSettingsSubpage {
                             system_libraries: this.get_system_libraries_configuration()
                         });
                     }, window, cx);
-                })))
+                })).pixel_if(self.override_openal_enabled, PxButtonKind::Secondary))
             ).child(v_flex()
                 .gap_1()
                 .child(Checkbox::new("wrapper_command").label(t::instance::wrapper_command()).checked(wrapper_command_enabled).on_click(cx.listener(|page, value, _, cx| {
@@ -1034,7 +1052,7 @@ impl Render for InstanceSettingsSubpage {
                         cx.notify();
                     }
                 })))
-                .child(Textarea::new(&self.wrapper_command_input_state).disabled(!wrapper_command_enabled))
+                .child(Textarea::new(&self.wrapper_command_input_state).disabled(!wrapper_command_enabled).pixel_field(cx))
             );
 
         #[cfg(target_os = "linux")]
@@ -1127,9 +1145,9 @@ impl Render for InstanceSettingsSubpage {
                             backend_handle.send(MessageToBackend::RelocateInstance { id, path: paths.swap_remove(0) });
                         }).detach();
                     }
-                })
+                }).pixel(PxButtonKind::Secondary)
             ))
-            .child(Button::new("shortcut").label(t::instance::create_shortcut()).icon(PandoraIcon::ExternalLink).overflow_x_hidden().success().on_click({
+            .child(Button::new("shortcut").label(t::instance::create_shortcut()).icon(PandoraIcon::ExternalLink).overflow_x_hidden().on_click({
                 let instance = self.instance.clone();
                 let backend_handle = self.backend_handle.clone();
                 move |_: &ClickEvent, _, cx| {
@@ -1156,7 +1174,7 @@ impl Render for InstanceSettingsSubpage {
                         backend_handle.send(MessageToBackend::CreateInstanceShortcut { id, path });
                     }).detach();
                 }
-            }))
+            }).pixel(PxButtonKind::Secondary))
             .child(Button::new("duplicate")
                 .label(t::instance::duplicate::action())
                 .icon(PandoraIcon::Copy)
@@ -1169,7 +1187,7 @@ impl Render for InstanceSettingsSubpage {
                         let instance = instance.read(cx);
                         crate::modals::duplicate_instance::open_duplicate_instance(instance.id, instance.name.clone(), instances.clone(), backend_handle.clone(), window, cx);
                     }
-                })
+                }).pixel(PxButtonKind::Secondary)
             )
             .child(Button::new("export")
                 .label(t::instance::export::action())
@@ -1182,7 +1200,20 @@ impl Render for InstanceSettingsSubpage {
                         let instance = instance.read(cx);
                         crate::modals::export_instance::open_export_instance(instance.id, instance.name.clone(), backend_handle.clone(), window, cx);
                     }
-                })
+                }).pixel(PxButtonKind::Secondary)
+            )
+            .child(Button::new("share")
+                .label(t::shared_pack::button())
+                .icon(PandoraIcon::Users)
+                .overflow_x_hidden()
+                .on_click({
+                    let instance = self.instance.clone();
+                    let backend_handle = self.backend_handle.clone();
+                    move |_: &ClickEvent, window, cx| {
+                        let instance = instance.read(cx);
+                        crate::modals::shared_pack::open(instance.id, instance.name.clone(), backend_handle.clone(), window, cx);
+                    }
+                }).pixel(PxButtonKind::Secondary)
             )
             .child(Button::new("delete").label(t::instance::delete()).icon(PandoraIcon::Trash2).overflow_x_hidden().danger().on_click({
                 let instance = self.instance.clone();
@@ -1201,7 +1232,7 @@ impl Render for InstanceSettingsSubpage {
                     }
 
                 }
-            }));
+            }).pixel(PxButtonKind::Danger));
 
         let sections = HorizontalSections::new()
             .size_full()

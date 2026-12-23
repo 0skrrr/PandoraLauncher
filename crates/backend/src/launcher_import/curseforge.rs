@@ -28,7 +28,7 @@ struct CurseforgeInstance {
     allocated_memory: u32,
 }
 
-fn try_load_from_curseforge(config_path: &Path) -> Option<InstanceConfiguration> {
+pub fn try_load_from_curseforge(config_path: &Path) -> Option<InstanceConfiguration> {
     let instance_cfg_bytes = match std::fs::read(config_path) {
         Ok(instance_cfg_bytes) => instance_cfg_bytes,
         Err(err) => {

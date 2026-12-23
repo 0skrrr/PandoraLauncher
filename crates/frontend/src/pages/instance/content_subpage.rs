@@ -1,3 +1,8 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_field::PixelField;
+pub mod groups;
+mod toolbar;
+
 use std::{path::{Path, PathBuf}, sync::Arc};
 
 use bridge::{
@@ -5,7 +10,7 @@ use bridge::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, IndexPath, Sizable, WindowExt, button::{Button, ButtonVariants, DropdownButton}, h_flex, input::SelectAll, list::{List, ListState}, menu::PopupMenuItem, notification::{Notification, NotificationType}, select::{Select, SelectEvent, SelectState}, switch::Switch, v_flex
+    ActiveTheme as _, IndexPath, Sizable, WindowExt, button::{Button, ButtonVariants, DropdownButton}, h_flex, input::SelectAll, list::{List, ListState}, menu::PopupMenuItem, notification::{Notification, NotificationType}, select::{Select, SelectEvent, SelectState}, v_flex
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
@@ -29,6 +34,8 @@ pub struct InstanceContentSubpage {
 
     needs_update_check: bool,
     update_count: usize,
+    /// The mod group that is shown.
+    group: Option<String>,
 
     _add_from_file_task: Option<Task<()>>,
 }
@@ -226,7 +233,7 @@ impl InstanceContentSubpage {
             cx.notify();
         }).detach();
 
-        Self {
+        let this = Self {
             content_type,
             instance: instance_id,
             instance_loader,
@@ -240,11 +247,14 @@ impl InstanceContentSubpage {
             sort_dropdown,
             needs_update_check,
             update_count,
+            group: None,
             _add_from_file_task: None,
-        }
+        };
+        this.init_groups(cx);
+        this
     }
 
-    fn install_paths(&self, paths: &[PathBuf], window: &mut Window, cx: &mut App) {
+    fn install_paths(&self, paths: &[PathBuf]) {
         let content_install = ContentInstall {
             target: InstallTarget::Instance(self.instance),
             loader: self.instance_loader,
@@ -262,7 +272,8 @@ impl InstanceContentSubpage {
                 })
             }).collect(),
         };
-        crate::root::start_install(content_install, &self.backend_handle, window, cx);
+        // Installs it, after asking about files that look like a new version of something.
+        self.backend_handle.send(bridge::message::MessageToBackend::FindOldVersions { content: content_install });
     }
 }
 
@@ -306,7 +317,7 @@ impl Render for InstanceContentSubpage {
                 move |_, window, cx| {
                     crate::root::start_update_check(instance_id, &backend_handle, window, cx);
                 }
-            }))
+            }).pixel(PxButtonKind::Primary))
             .child(DropdownButton::new("addcontent")
                 .success()
                 .small()
@@ -361,18 +372,20 @@ impl Render for InstanceContentSubpage {
                                 page.content_list.update(cx, |_, cx| cx.notify());
                             }
                         })
-                    }))
+                    }).pixel(PxButtonKind::Primary))
             });
+
+        let header = self.render_toolbar(cx).unwrap_or_else(|| header.into_any_element());
 
         let filter_bar_controls = h_flex()
             .cursor_default()
             .block_mouse_except_scroll()
             .gap_3()
             .items_center()
-            .child(div().child(Select::new(&self.sort_dropdown).small().title_prefix(t::instance::content::sort_prefix())))
+            .child(div().child(Select::new(&self.sort_dropdown).small().title_prefix(t::instance::content::sort_prefix()).pixel_field(cx)))
             .child(h_flex().gap_1()
                 .child(div().text_sm().child(t::instance::content::enabled_first()))
-                .child(Switch::new("enabled_first")
+                .child(crate::component::pixel_toggle::PxToggle::new("enabled_first")
                     .checked(sort_enabled_first)
                     .on_click(cx.listener(|this, checked, _, cx| {
                         let config = InterfaceConfig::get_mut(cx);
@@ -402,17 +415,19 @@ impl Render for InstanceContentSubpage {
             .top(px(4.0))
             .right(px(12.0));
 
+        let groups = self.render_groups(cx);
         let theme = cx.theme();
         v_flex().p_4().size_full()
             .child(header)
+            .children(groups)
             .child(div()
                 .id("content-list-area")
                 .relative()
                 .drag_over(|style, _: &ExternalPaths, _, cx| {
                     style.bg(cx.theme().accent)
                 })
-                .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                    this.install_paths(paths.paths(), window, cx);
+                .on_drop(cx.listener(|this, paths: &ExternalPaths, _, _| {
+                    this.install_paths(paths.paths());
                 }))
                 .size_full()
                 .border_1()
@@ -484,7 +499,7 @@ impl InstanceContentSubpage {
             _ = cx.update_window_entity(&entity, move |this, window, cx| {
                 match result {
                     Ok(Some(paths)) => {
-                        this.install_paths(&paths, window, cx);
+                        this.install_paths(&paths);
                     },
                     Ok(None) => {},
                     Err(error) => {

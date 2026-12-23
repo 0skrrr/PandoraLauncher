@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+dunce = "1"
 t.workspace = true
 chrono.workspace = true
 ftree.workspace = true
@@ -41,6 +42,7 @@ log.workspace = true
 strum.workspace = true
 urlencoding.workspace = true
 futures.workspace = true
+gilrs.workspace = true
 itertools.workspace = true
 command.workspace = true
 hex.workspace = true

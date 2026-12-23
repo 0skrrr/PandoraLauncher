@@ -127,6 +127,33 @@ impl Processor {
                     cx,
                 );
             },
+            MessageToFrontend::InstanceCrashed { .. } => {
+                self.with_main_window(message, cx, |processor, message, window, cx| {
+                    let MessageToFrontend::InstanceCrashed { id, report } = message else { unreachable!() };
+                    crate::modals::crash::open(id, report, processor.data.clone(), window, cx);
+                });
+            },
+            MessageToFrontend::ModSearchUpdated { id, status } => {
+                crate::modals::find_broken_mod::set_status(id, status, cx);
+            },
+            MessageToFrontend::ModGroupsChanged { id, groups } => {
+                crate::pages::instance::content_subpage::groups::set_groups(id, groups, cx);
+            },
+            MessageToFrontend::UnusedModsFound { .. } => {
+                self.with_main_window(message, cx, |processor, message, window, cx| {
+                    let MessageToFrontend::UnusedModsFound { id, mods } = message else { unreachable!() };
+                    crate::modals::unused_mods::open(id, mods, processor.data.backend_handle.clone(), window, cx);
+                });
+            },
+            MessageToFrontend::OldVersionsFound { .. } => {
+                self.with_main_window(message, cx, |processor, message, window, cx| {
+                    let MessageToFrontend::OldVersionsFound { content, old_versions } = message else { unreachable!() };
+                    crate::modals::local_file::open(content, old_versions, processor.data.backend_handle.clone(), window, cx);
+                });
+            },
+            MessageToFrontend::LastUpdateChanged { id, last_update } => {
+                crate::undo_update::set_last_update(id, last_update, cx);
+            },
             MessageToFrontend::InstancePlaytimeUpdated { id, playtime } => {
                 InstanceEntries::set_playtime(&self.data.instances, id, playtime, cx);
             },

@@ -251,6 +251,7 @@ pub async fn duplicate_instance(
 
     match result {
         Ok(()) => {
+            crate::instance_defaults::clear_in_copy(&dest);
             tracker.set_finished(ProgressTrackerFinishType::Normal);
         },
         Err(error) => {

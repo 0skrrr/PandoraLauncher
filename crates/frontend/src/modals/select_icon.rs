@@ -1,9 +1,11 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_dialog::PixelDialog;
 use std::sync::Arc;
 
 use bridge::message::EmbeddedOrRaw;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    button::{Button, ButtonVariants}, v_flex, Icon, Sizable, WindowExt
+    button::{Button, ButtonVariants}, v_flex, notification::NotificationType, Icon, Sizable, WindowExt
 };
 use parking_lot::RwLock;
 
@@ -16,10 +18,10 @@ pub fn open_select_icon(
 ) {
     let select_file_task = Arc::new(RwLock::new(Task::ready(())));
     let selected = Arc::new(RwLock::new(Some(selected)));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let icons = ICONS.iter().enumerate().map(|(index, icon)| {
             let icon = *icon;
-            Button::new(index).success().icon(Icon::default().path(icon)).with_size(px(64.0)).on_click({
+            Button::new(index).success().icon(Icon::default().path(crate::icon::themed_icon_path(icon))).with_size(px(64.0)).on_click({
                 let selected = selected.clone();
                 move |_, window, cx| {
                     if let Some(selected) = selected.write().take() {
@@ -27,7 +29,7 @@ pub fn open_select_icon(
                     }
                     window.close_dialog(cx);
                 }
-            })
+            }).pixel(PxButtonKind::Secondary)
         });
 
         let grid = div()
@@ -49,10 +51,11 @@ pub fn open_select_icon(
                         files: true,
                         directories: false,
                         multiple: false,
-                        prompt: Some(t::instance::select_png_icon().into())
+                        prompt: Some(t::instance::select_icon().into())
                     });
 
                     let selected = selected.clone();
+                    let svg_renderer = cx.svg_renderer();
                     *select_file_task.write() = window.spawn(cx, async move |cx| {
                         let Ok(Ok(Some(result))) = receiver.await else {
                             return;
@@ -63,7 +66,12 @@ pub fn open_select_icon(
                         let Ok(bytes) = std::fs::read(path) else {
                             return;
                         };
+                        let png = cx.background_spawn(async move { crate::icon_picture::to_png(bytes, &svg_renderer) }).await;
                         _ = cx.update(move |window, cx| {
+                            let Some(bytes) = png else {
+                                window.push_notification((NotificationType::Error, t::instance::not_a_picture()), cx);
+                                return;
+                            };
                             if let Some(selected) = selected.write().take() {
                                 (selected)(EmbeddedOrRaw::Raw(bytes.into()), cx);
                             }
@@ -71,11 +79,11 @@ pub fn open_select_icon(
                         });
                     });
                 }
-            }))
+            }).pixel(PxButtonKind::Secondary))
             .child(grid);
 
         dialog
-            .title(t::instance::select_icon())
+            .pixel_title(t::instance::select_icon(), cx)
             .child(content)
     });
 

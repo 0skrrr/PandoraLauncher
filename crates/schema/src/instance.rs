@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc};
+use std::{collections::BTreeSet, path::Path, sync::Arc};
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,14 @@ pub struct InstanceConfiguration {
     pub instance_fallback_icon: Option<Ustr>,
     #[serde(default, deserialize_with = "crate::try_deserialize")]
     pub disable_file_syncing: bool,
+    /// Files and folders that this instance doesn't sync, although they're synced for the others.
+    #[serde(default, deserialize_with = "crate::try_deserialize", skip_serializing_if = "crate::skip_if_default")]
+    pub sync_off: BTreeSet<Arc<str>>,
+    /// New instances take their settings from this one.
+    #[serde(default, deserialize_with = "crate::try_deserialize", skip_serializing_if = "crate::skip_if_default")]
+    pub default_for_new: bool,
+    #[serde(default, deserialize_with = "crate::try_deserialize")]
+    pub hide_starter_tips: bool,
     #[serde(default, deserialize_with = "crate::try_deserialize")]
     pub show_shader_tab: bool,
     #[serde(default, deserialize_with = "crate::try_deserialize")]
@@ -57,6 +65,9 @@ impl InstanceConfiguration {
             system_libraries: None,
             instance_fallback_icon: None,
             disable_file_syncing: false,
+            sync_off: BTreeSet::new(),
+            default_for_new: false,
+            hide_starter_tips: false,
             show_shader_tab: false,
             sandbox: false,  // todo: for now, off by default. In the future, turn this on by default
             group: None,
@@ -65,6 +76,11 @@ impl InstanceConfiguration {
 }
 
 impl InstanceConfiguration {
+    /// Whether `target`, a file or folder that is synced between instances, is also synced for this one.
+    pub fn syncs(&self, target: &str) -> bool {
+        !self.disable_file_syncing && !self.sync_off.contains(target)
+    }
+
     pub fn determine_fabric_loader_version(&self, manifest: &FabricLoaderManifest) -> Option<Ustr> {
         if let Some(preferred_version) = self.preferred_loader_version {
             return Some(preferred_version);
@@ -207,7 +223,7 @@ pub struct InstanceWrapperCommandConfiguration {
     pub flags: Arc<str>,
 }
 
-fn is_default_wrapper_command_configuration(config: &Option<InstanceWrapperCommandConfiguration>) -> bool {
+pub fn is_default_wrapper_command_configuration(config: &Option<InstanceWrapperCommandConfiguration>) -> bool {
     if let Some(config) = config {
         !config.enabled && config.flags.trim_ascii().is_empty()
     } else {
@@ -266,7 +282,7 @@ impl Default for InstanceLinuxWrapperConfiguration {
     }
 }
 
-fn is_default_linux_wrapper_configuration(config: &Option<InstanceLinuxWrapperConfiguration>) -> bool {
+pub fn is_default_linux_wrapper_configuration(config: &Option<InstanceLinuxWrapperConfiguration>) -> bool {
     if let Some(config) = config {
         !config.use_mangohud && !config.use_gamemode && config.use_discrete_gpu && !config.disable_gl_threaded_optimizations
     } else {

@@ -1,13 +1,19 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_dialog::PixelDialog;
+use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
 use bridge::{handle::BackendHandle, message::{EmbeddedOrRaw, MessageToBackend}};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme, Icon, Selectable, WindowExt, alert::Alert, button::{Button, ButtonGroup, ButtonVariants}, checkbox::Checkbox, dialog::Dialog, h_flex, input::{Input, InputEvent, InputState}, select::{Select, SelectState}, skeleton::Skeleton, v_flex
+    ActiveTheme, Disableable, Icon, WindowExt, alert::Alert, button::{Button, ButtonVariants}, checkbox::Checkbox, dialog::Dialog, h_flex, input::{Input, InputEvent, InputState}, select::{Select, SelectState}, skeleton::Skeleton, v_flex
 };
 use schema::{loader::Loader, version_manifest::{MinecraftVersionManifest, MinecraftVersionType}};
 
 use crate::{entity::{instance::InstanceEntries, metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState}}, icon::PandoraIcon, interface_config::InterfaceConfig, pages::instances_page::VersionList, png_render_cache};
+
+/// The loaders to pick from, in the order they are shown.
+const LOADERS: [Loader; 4] = [Loader::Vanilla, Loader::Fabric, Loader::Forge, Loader::NeoForge];
 
 struct CreateInstanceModalState {
     metadata: Entity<FrontendMetadata>,
@@ -23,6 +29,7 @@ struct CreateInstanceModalState {
     original_fallback_name: SharedString,
     unique_fallback_name: SharedString,
     icon: Option<EmbeddedOrRaw>,
+    default_instance: Option<SharedString>,
     _versions_updated_subscription: Subscription,
     _name_input_subscription: Subscription,
     _version_selected_subscription: Subscription,
@@ -32,6 +39,8 @@ impl CreateInstanceModalState {
     pub fn new(metadata: Entity<FrontendMetadata>, instances: Entity<InstanceEntries>, backend_handle: BackendHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let instance_names: Arc<[SharedString]> =
             instances.read(cx).entries.iter().map(|(_, v)| v.read(cx).name.clone()).collect();
+        let default_instance = instances.read(cx).entries.values().map(|instance| instance.read(cx))
+            .find(|instance| instance.configuration.default_for_new).map(|instance| instance.name.clone());
 
         let minecraft_version_dropdown =
             cx.new(|cx| SelectState::new(VersionList::default(), None, window, cx).searchable(true));
@@ -81,6 +90,7 @@ impl CreateInstanceModalState {
             original_fallback_name: Default::default(),
             unique_fallback_name: Default::default(),
             icon: None,
+            default_instance,
             _versions_updated_subscription,
             _name_input_subscription,
             _version_selected_subscription,
@@ -195,6 +205,28 @@ impl CreateInstanceModalState {
         }
     }
 
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.name_invalid {
+            return;
+        }
+        let Some(selected_version) = self.minecraft_version_dropdown.read(cx).selected_value().cloned() else {
+            return;
+        };
+
+        let mut name = self.name_input_state.read(cx).value().clone();
+        if name.is_empty() {
+            name = self.unique_fallback_name.clone();
+        }
+
+        self.backend_handle.send(MessageToBackend::CreateInstance {
+            name: name.as_str().into(),
+            version: selected_version.as_str().into(),
+            loader: self.selected_loader,
+            icon: self.icon.clone(),
+        });
+        window.close_dialog(cx);
+    }
+
     pub fn render(&mut self, modal: Dialog, _window: &mut Window, cx: &mut Context<Self>) -> Dialog {
         if let Some(error) = self.error_loading_versions.clone() {
             let error_widget = Alert::new("error", format!("{}", error))
@@ -209,12 +241,12 @@ impl CreateInstanceModalState {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.error_loading_versions = None;
                         FrontendMetadata::force_reload(&metadata, bridge::meta::MetadataRequest::MinecraftVersionManifest, cx);
-                    }));
+                    })).pixel(PxButtonKind::Primary);
 
             return modal
-                .title(t::instance::create())
+                .pixel_title(t::instance::create(), cx)
                 .child(v_flex().gap_3().child(error_widget).child(reload_button))
-                .footer(Button::new("ok").label(t::common::ok()).on_click(|_, window, cx| window.close_dialog(cx)));
+                .footer(Button::new("ok").label(t::common::ok()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary));
         }
 
         let version_dropdown;
@@ -227,8 +259,8 @@ impl CreateInstanceModalState {
                 .disabled(true)
                 .placeholder(t::instance::versions_loading::game_versions())
                 .search_placeholder(t::common::search());
-            show_snapshots_button = Skeleton::new().w_full().min_h_4().max_h_4().rounded_md().into_any_element();
-            loader_button_group = Skeleton::new().w_full().min_h_8().max_h_8().rounded_md().into_any_element();
+            show_snapshots_button = Skeleton::new().w_full().min_h_4().max_h_4().rounded(cx.theme().radius).into_any_element();
+            loader_button_group = Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius).into_any_element();
         } else {
             version_dropdown = Select::new(&self.minecraft_version_dropdown)
                 .title_prefix(format!("{}: ", t::instance::mc_version()))
@@ -241,37 +273,18 @@ impl CreateInstanceModalState {
                     this.reload_version_dropdown(window, cx);
                 }))
                 .into_any_element();
-            loader_button_group = ButtonGroup::new("loader")
-                .outline()
-                .h_full()
-                .child(
-                    Button::new("loader-vanilla")
-                        .label(t::instance::vanilla())
-                        .selected(self.selected_loader == Loader::Vanilla),
-                )
-                .child(
-                    Button::new("loader-fabric")
-                        .label(t::modrinth::category::fabric())
-                        .selected(self.selected_loader == Loader::Fabric),
-                )
-                .child(
-                    Button::new("loader-forge")
-                        .label(t::modrinth::category::forge())
-                        .selected(self.selected_loader == Loader::Forge),
-                )
-                .child(
-                    Button::new("loader-neoforge")
-                        .label(t::modrinth::category::neoforge())
-                        .selected(self.selected_loader == Loader::NeoForge),
-                )
-                .on_click(cx.listener(move |this, selected: &Vec<usize>, _, _| {
-                    match selected.first() {
-                        Some(0) => this.selected_loader = Loader::Vanilla,
-                        Some(1) => this.selected_loader = Loader::Fabric,
-                        Some(2) => this.selected_loader = Loader::Forge,
-                        Some(3) => this.selected_loader = Loader::NeoForge,
-                        _ => {},
-                    };
+            loader_button_group = h_flex().child(crate::component::pixel_tabs::PxSegmented::new("loader")
+                .item(t::instance::vanilla(), None)
+                .item(t::modrinth::category::fabric(), None)
+                .item(t::modrinth::category::forge(), None)
+                .item(t::modrinth::category::neoforge(), None)
+                .selected(LOADERS.iter().position(|loader| *loader == self.selected_loader).unwrap_or(0))
+                .on_select({
+                    let entity = cx.entity();
+                    move |index, _, cx| entity.update(cx, |this, cx| {
+                        this.selected_loader = LOADERS[index];
+                        cx.notify();
+                    })
                 }))
                 .into_any_element();
         };
@@ -280,9 +293,9 @@ impl CreateInstanceModalState {
             .gap_3()
             .child(crate::labelled(
                 t::instance::name(),
-                Input::new(&self.name_input_state).when(self.name_invalid, |this| this.border_color(cx.theme().danger)),
+                Input::new(&self.name_input_state).when(self.name_invalid, |this| this.border_color(cx.theme().danger)).pixel_field(cx),
             ))
-            .child(crate::labelled(t::instance::version(), v_flex().gap_2().child(version_dropdown).child(show_snapshots_button)))
+            .child(crate::labelled(t::instance::version(), v_flex().gap_2().child(version_dropdown.pixel_field(cx)).child(show_snapshots_button)))
             .child(crate::labelled(t::instance::modloader(), loader_button_group))
             .child(h_flex().gap_2().child(Button::new("icon").icon(PandoraIcon::Plus).label(t::instance::select_icon()).on_click({
                 let entity = cx.entity();
@@ -294,10 +307,10 @@ impl CreateInstanceModalState {
                         });
                     }), window, cx);
                 }
-            })).when_some(self.icon.clone(), |this, icon| {
+            }).pixel(PxButtonKind::Secondary)).when_some(self.icon.clone(), |this, icon| {
                 let icon = match icon {
                     EmbeddedOrRaw::Embedded(path) => {
-                        Icon::default().path(path).size_8().min_w_8().min_h_8().into_any_element()
+                        Icon::default().path(crate::icon::themed_icon_path(&path)).size_8().min_w_8().min_h_8().into_any_element()
                     },
                     EmbeddedOrRaw::Raw(data) => {
                         let transform = png_render_cache::ImageTransformation::Resize { width: 32, height: 32 };
@@ -309,43 +322,30 @@ impl CreateInstanceModalState {
                 this.child(icon)
             }));
 
+        let content = content.children(self.default_instance.as_ref()
+            .map(|name| div().text_color(cx.theme().muted_foreground).child(t::instance::settings_from(name))));
+
         let name_is_invalid = self.name_invalid;
         modal
             .overlay_closable(false)
-            .title(t::instance::create())
+            .pixel_title(t::instance::create(), cx)
+            .submit_on_enter(&self.name_input_state, {
+                let state = cx.entity();
+                move |window, cx| state.update(cx, |state, cx| state.submit(window, cx))
+            })
             .child(content)
             .when(name_is_invalid, |modal| {
                 modal.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").flex_1().opacity(0.5).label(t::common::ok())))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
+                    .child(Button::new("ok").flex_1().disabled(true).label(t::common::ok()).pixel_if(false, PxButtonKind::Primary)))
             })
             .when(!name_is_invalid, |modal| {
                 modal.footer(h_flex().gap_2().w_full()
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
-                        .on_click(|_, window, cx| window.close_dialog(cx)))
+                        .on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
                     .child(Button::new("ok").flex_1().label(t::common::ok())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if name_is_invalid {
-                                return;
-                            }
-                            let Some(selected_version) = this.minecraft_version_dropdown.read(cx).selected_value().cloned() else {
-                                return;
-                            };
-
-                            let mut name = this.name_input_state.read(cx).value().clone();
-                            if name.is_empty() {
-                                name = this.unique_fallback_name.clone();
-                            }
-
-                            this.backend_handle.send(MessageToBackend::CreateInstance {
-                                name: name.as_str().into(),
-                                version: selected_version.as_str().into(),
-                                loader: this.selected_loader,
-                                icon: this.icon.clone(),
-                            });
-                            window.close_dialog(cx);
-                        }))))
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))).pixel(PxButtonKind::Primary)))
             })
     }
 }

@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::ffi::OsString;
 
 use bridge::{
@@ -128,8 +129,8 @@ impl Render for InstanceQuickplaySubpage {
                 .send_with_serial(MessageToBackend::RequestLoadServers { id: instance_id }, &self.servers_serial);
         }
 
-        let worlds_header = div().mb_1().ml_1().text_lg().child(t::instance::worlds());
-        let servers_header = div().mb_1().ml_1().text_lg().child(t::instance::servers());
+        let worlds_header = div().mb_1().text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::worlds());
+        let servers_header = div().mb_1().text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::servers());
         let total_playtime = format_playtime(playtime.total_secs);
         let current_session = if playtime.current_session_secs > 0 {
             format_playtime(playtime.current_session_secs)
@@ -279,7 +280,8 @@ impl ListDelegate for WorldsListDelegate {
                 .gap_1()
                 .child(
                     div()
-                        .child(Button::new(ix).success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
+                        .flex_none()
+                        .child(Button::new(ix).w_8().success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
                             root::start_instance(
                                 id,
                                 name.clone(),
@@ -288,11 +290,16 @@ impl ListDelegate for WorldsListDelegate {
                                 window,
                                 cx,
                             );
-                        }))
+                        }).pixel(PxButtonKind::Primary))
                         .px_2(),
                 )
                 .child(icon.size_16().min_w_16().min_h_16())
-                .child(description),
+                .child(description.flex_1().min_w_0())
+                .children(self.data.instances.read(cx).entries.get(&id).cloned().map(|instance| {
+                    let (summary, backend_handle) = (summary.clone(), self.data.backend_handle.clone());
+                    Button::new(("world-details", ix.row)).ghost().icon(PandoraIcon::Ellipsis).tooltip(t::world::details())
+                        .on_click(move |_, window, cx| crate::modals::world::open(instance.clone(), &summary, backend_handle.clone(), window, cx))
+                })),
         );
 
         Some(item)
@@ -445,7 +452,7 @@ impl ListDelegate for ServersListDelegate {
                     return;
                 }
                 delegate.reorder_servers(row_index, row_index.saturating_sub(1), cx);
-            }));
+            })).pixel_if(can_reorder && row_index != 0, PxButtonKind::Secondary);
 
         let move_down = Button::new(("server-down", row_index))
             .compact()
@@ -458,7 +465,7 @@ impl ListDelegate for ServersListDelegate {
                     return;
                 }
                 delegate.reorder_servers(row_index, row_index + 1, cx);
-            }));
+            })).pixel_if(can_reorder && row_index + 1 < self.searched.len(), PxButtonKind::Secondary);
 
         let item = ListItem::new(ix)
             .p_1()
@@ -467,7 +474,7 @@ impl ListDelegate for ServersListDelegate {
                     .gap_1()
                     .child(
                         div()
-                            .child(Button::new(ix).success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
+                            .child(Button::new(ix).w_8().success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
                                 root::start_instance(
                                     id,
                                     name.clone(),
@@ -476,7 +483,7 @@ impl ListDelegate for ServersListDelegate {
                                     window,
                                     cx,
                                 );
-                            }))
+                            }).pixel(PxButtonKind::Primary))
                             .px_2(),
                     )
                     .child(icon.size_16().min_w_16().min_h_16())

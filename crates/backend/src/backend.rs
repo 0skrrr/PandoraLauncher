@@ -24,33 +24,36 @@ use ustr::Ustr;
 use uuid::Uuid;
 
 use crate::{
-    account::{BackendAccountInfo, MinecraftLoginInfo}, curseforge_manual_download::ManualCurseforgeDownloadSession, directories::LauncherDirectories, id_slab::IdSlab, instance::{Instance, InstanceContentDirectories}, launch::Launcher, metadata::{items::{CurseforgeGetFilesMetadataItem, CurseforgeProjectItem, MinecraftVersionManifestMetadataItem}, manager::MetadataManager}, mod_metadata::ModMetadataManager, persistent::Persistent, server_list_pinger::ServerListPinger, skin_manager::SkinManager
+    account::{BackendAccountInfo, MinecraftLoginInfo}, cloud_sync::{PendingSync, SYNC_LOCK}, curseforge_manual_download::ManualCurseforgeDownloadSession, directories::LauncherDirectories, id_slab::IdSlab, instance::{Instance, InstanceContentDirectories}, launch::Launcher, metadata::{items::{CurseforgeGetFilesMetadataItem, CurseforgeProjectItem, MinecraftVersionManifestMetadataItem}, manager::MetadataManager}, mod_metadata::ModMetadataManager, persistent::Persistent, server_list_pinger::ServerListPinger, skin_manager::SkinManager
 };
 
 #[derive(Clone)]
 pub struct HttpClientProvider {
     client: Arc<RwLock<reqwest::Client>>,
-    redirecting: Arc<RwLock<reqwest::Client>>
+    redirecting: Arc<RwLock<reqwest::Client>>,
+    https_only: Arc<RwLock<reqwest::Client>>,
 }
 
 impl HttpClientProvider {
     pub fn create(user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) -> Self {
-        let (client, redirecting) = Self::build(user_agent, proxy_config, proxy_password);
+        let (client, redirecting, https_only) = Self::build(user_agent, proxy_config, proxy_password);
 
         Self {
             client: Arc::new(RwLock::new(client)),
             redirecting: Arc::new(RwLock::new(redirecting)),
+            https_only: Arc::new(RwLock::new(https_only)),
         }
     }
 
     pub fn update(&self, user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) {
-        let (client, redirecting) = Self::build(user_agent, proxy_config, proxy_password);
+        let (client, redirecting, https_only) = Self::build(user_agent, proxy_config, proxy_password);
 
         *self.client.write() = client;
         *self.redirecting.write() = redirecting;
+        *self.https_only.write() = https_only;
     }
 
-    pub fn build(user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) -> (reqwest::Client, reqwest::Client) {
+    pub fn build(user_agent: &str, proxy_config: &ProxyConfig, proxy_password: Option<&str>) -> (reqwest::Client, reqwest::Client, reqwest::Client) {
         let proxy_url = proxy_config.to_url(proxy_password);
 
         let base = || {
@@ -64,6 +67,7 @@ impl HttpClientProvider {
         const MAX_REDIRECT_COUNT: usize = 5;
 
         let mut redirecting_builder = (base)().redirect(Policy::limited(MAX_REDIRECT_COUNT));
+        let mut https_only_builder = (base)().redirect(Policy::limited(MAX_REDIRECT_COUNT)).https_only(true);
         let mut http_builder = (base)().redirect(Policy::custom(|attempt| {
             if attempt.previous().len() > MAX_REDIRECT_COUNT {
                 return attempt.error("Too many redirects");
@@ -85,7 +89,8 @@ impl HttpClientProvider {
             if let Ok(proxy) = reqwest::Proxy::all(proxy_url) {
                 let proxy = proxy.no_proxy(reqwest::NoProxy::from_env());
                 http_builder = http_builder.proxy(proxy.clone());
-                redirecting_builder = redirecting_builder.proxy(proxy);
+                redirecting_builder = redirecting_builder.proxy(proxy.clone());
+                https_only_builder = https_only_builder.proxy(proxy);
                 log::info!("Proxy configured: {}://{}:{}", proxy_config.protocol.scheme(), proxy_config.host, proxy_config.port);
             } else {
                 log::warn!("Failed to parse proxy URL, proceeding without proxy");
@@ -95,7 +100,9 @@ impl HttpClientProvider {
         let http_client = http_builder.build().expect("Failed to build HTTP client");
         let redirecting_http_client = redirecting_builder.build().expect("Failed to build redirecting HTTP client");
 
-        (http_client, redirecting_http_client)
+        let https_only_http_client = https_only_builder.build().expect("Failed to build https only HTTP client");
+
+        (http_client, redirecting_http_client, https_only_http_client)
     }
 
     pub fn client(&self) -> reqwest::Client {
@@ -104,6 +111,11 @@ impl HttpClientProvider {
 
     pub fn redirecting(&self) -> reqwest::Client {
         self.redirecting.read().clone()
+    }
+
+    /// Follows redirects, but never to a link that isn't https.
+    pub fn https_only(&self) -> reqwest::Client {
+        self.https_only.read().clone()
     }
 }
 
@@ -162,6 +174,7 @@ pub fn start(runtime: tokio::runtime::Runtime, launcher_dir: Arc<Path>, send: Fr
 
     // Create initial directories
     let _ = std::fs::create_dir_all(&directories.instances_dir);
+    crate::own_synced::move_skin_library(&directories);
     state_file_watching.watch_filesystem(directories.root_launcher_dir.clone(), WatchTarget::RootDir);
 
     // Load accounts
@@ -195,6 +208,13 @@ pub fn start(runtime: tokio::runtime::Runtime, launcher_dir: Arc<Path>, send: Fr
     runtime.block_on(async {
         state.send.send(state.account_info.write().get().create_update_message());
         state.load_all_instances().await;
+    });
+    runtime.spawn(crate::cloud_sync::SyncContext::new(&state).startup());
+    runtime.spawn(crate::instance_sync::InstanceSyncContext::new(&state).run_timer());
+    runtime.spawn(crate::bedrock_sync::BedrockSync::new(&state).run_timer());
+    runtime.spawn_blocking({
+        let directories = state.directories.clone();
+        move || crate::recently_deleted::remove_expired(&directories)
     });
 
     runtime.spawn(state.start(recv, watcher_rx));
@@ -437,6 +457,8 @@ impl BackendState {
                 }),
             };
             self.send.send(message);
+            crate::mod_search::send_unfinished(self, instance);
+            crate::undo_update::send_last_update(self, instance);
 
             instance.id
         };
@@ -489,6 +511,10 @@ impl BackendState {
                     self.handle_message(message).await;
                 }
                 self.handle_tick();
+                // One may have started after the last tick.
+                while PendingSync::any() {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
                 break;
             }
         }
@@ -500,14 +526,18 @@ impl BackendState {
         self.meta.expire();
         self.mod_metadata_manager.write_changes();
         self.check_child_processes();
+        crate::discord_activity::tick(self);
     }
 
     fn check_child_processes(&self) {
         let mut any_process_alive = false;
+        let mut closed_any = false;
+        let mut collecting = Vec::new();
 
         let mut instance_state = self.instance_state.write();
         for instance in instance_state.instances.iter_mut() {
             let mut killed = false;
+            let mut crashed = false;
 
             instance.processes.retain_mut(|process| {
                 match process.try_wait() {
@@ -515,6 +545,7 @@ impl BackendState {
                     Ok(Some(status)) => {
                         log::info!("Child process {} is no longer alive: {}", process.id(), status);
                         killed = true;
+                        crashed |= status.is_crash();
                         false
                     }
                     Err(err) => {
@@ -554,7 +585,14 @@ impl BackendState {
                 }
             }
 
+            if crashed {
+                crate::crash_helper::check_exit(self, instance);
+            }
+            let mut played = Duration::ZERO;
             if killed {
+                // The stop button ends the session before the game is closed, so this goes by when it started.
+                let started = instance.playtime().last_played_unix_ms.and_then(|started| SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(started as u64)));
+                played = started.and_then(|started| started.elapsed().ok()).unwrap_or_default();
                 instance.update_session();
                 self.send.send(instance.create_modify_message());
             } else if let Some(launch_keepalive) = &instance.launch_keepalive && !launch_keepalive.is_alive() {
@@ -567,10 +605,53 @@ impl BackendState {
             }
 
             self.restore_mods_folder_if_stopped(instance);
+            if killed && instance.processes.is_empty() && instance.closing_processes.is_empty() {
+                let sync = crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance.root_path.clone());
+                let pending = PendingSync::new();
+                tokio::task::spawn(async move {
+                    sync.await;
+                    drop(pending);
+                });
+                let (directories, name) = (self.directories.clone(), instance.name);
+                let (client, log) = (self.http_client_provider.client(), instance.dot_minecraft_path.join("logs/latest.log"));
+                let (collected, collect_done) = tokio::sync::oneshot::channel::<()>();
+                collecting.push(collect_done);
+                tokio::task::spawn(async move {
+                    let collecting = directories.clone();
+                    _ = tokio::task::spawn_blocking(move || crate::skins_met::collect(&collecting, &name, played)).await;
+                    drop(collected);
+                    _ = crate::skin_names::find(client, directories, vec![log], &Default::default()).await;
+                });
+                closed_any = true;
+            }
             any_process_alive |= !instance.processes.is_empty() || !instance.closing_processes.is_empty();
         }
 
-        self.quit_coordinator.set_can_quit(!any_process_alive);
+        // The last game closed: copy what it changed to the cloud folder.
+        if closed_any && !any_process_alive {
+            let sync = crate::cloud_sync::SyncContext::new(self).sync_now("game closed");
+            let pending = PendingSync::new();
+            tokio::task::spawn(async move {
+                // The skins of this game are synced too.
+                for done in collecting {
+                    _ = done.await;
+                }
+                sync.await;
+                drop(pending);
+            });
+        }
+
+        self.quit_coordinator.set_can_quit(!any_process_alive && !PendingSync::any());
+    }
+
+    /// Syncs the synced folder in the background, unless a game is running.
+    pub fn sync_soon(&self, reason: &'static str) {
+        let sync = crate::cloud_sync::SyncContext::new(self).sync_now(reason);
+        let pending = PendingSync::new();
+        tokio::task::spawn(async move {
+            sync.await;
+            drop(pending);
+        });
     }
 
     pub async fn update_http_clients(&self) {
@@ -785,23 +866,34 @@ impl BackendState {
     }
 
     pub async fn prelaunch(self: &Arc<Self>, id: InstanceID, modal_action: &ModalAction) {
-        self.apply_syncing_to_instance(id);
+        // Another copy that is running uses the files already.
+        let is_running = self.instance_state.read().instances.get(id).is_some_and(Instance::is_running);
+        if !is_running {
+            self.apply_syncing_to_instance(id);
+        }
         self.prelaunch_setup_mods(id, modal_action).await
     }
 
     pub fn apply_syncing_to_instance(&self, id: InstanceID) {
         let mut instances = self.instance_state.write();
 
-        let (disable, path) = if let Some(instance) = instances.instances.get_mut(id) {
-            (instance.configuration.get().disable_file_syncing, instance.dot_minecraft_path.clone())
+        let config = self.config.lock().get().clone();
+        let (disable, hide_starter_tips, path, sync_targets) = if let Some(instance) = instances.instances.get_mut(id) {
+            let configuration = instance.configuration.get();
+            (configuration.disable_file_syncing, configuration.hide_starter_tips, instance.dot_minecraft_path.clone(),
+                crate::instance_defaults::without(&config.sync_targets, configuration))
         } else {
             return;
         };
 
         if disable {
-            crate::syncing::apply_to_instance(&SyncTargets::default(), &self.directories, path, &mut instances);
+            crate::syncing::apply_to_instance(&SyncTargets::default(), 0, &self.directories, path.clone(), &mut instances);
         } else {
-            crate::syncing::apply_to_instance(&self.config.lock().get().sync_targets, &self.directories, path, &mut instances);
+            crate::syncing::apply_to_instance(&sync_targets, config.sizing_preset, &self.directories, path.clone(), &mut instances);
+        }
+
+        if hide_starter_tips {
+            crate::syncing::hide_starter_tips(&path);
         }
     }
 
@@ -822,7 +914,7 @@ impl BackendState {
         let mod_dir = instance.content_state[ContentFolder::Mods].path.clone();
 
         // Copy sinytra connector cache
-        if !instance.configuration.get().sandbox {
+        if !instance.configuration.get().sandbox && !self.config.lock().get().launch_options.sandbox {
             let connector = mod_dir.join(".connector");
             if connector.exists() {
                 let original_connector = original_mods_dir.join(".connector");
@@ -842,7 +934,7 @@ impl BackendState {
 
     pub async fn prelaunch_setup_mods(self: &Arc<Self>, id: InstanceID, modal_action: &ModalAction) {
         let (loader, minecraft_version, root_dir, directories) = if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
-            if !instance.processes.is_empty() {
+            if instance.is_running() {
                 return;
             }
 
@@ -1368,6 +1460,7 @@ impl BackendState {
         _ = std::fs::create_dir_all(&instance_dir);
 
         let mut instance_info = InstanceConfiguration::new(version.into(), loader);
+        crate::instance_defaults::start_from_default(&mut self.instance_state.write(), &mut instance_info, &instance_dir);
 
         match icon {
             Some(EmbeddedOrRaw::Embedded(e)) => {
@@ -1395,6 +1488,8 @@ impl BackendState {
     }
 
     pub async fn rename_instance(self: &Arc<Self>, id: InstanceID, name: &str) {
+        // A sync would make the old folder again.
+        let _guard = SYNC_LOCK.lock().await;
         if !crate::fs::is_single_component_path_str(&name) {
             self.send.send_warning(format!("Unable to rename instance, name must not be a path: {}", name));
             return;
@@ -1409,6 +1504,10 @@ impl BackendState {
         }
 
         if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+            if crate::mod_search::is_in_use(instance) {
+                self.send.send_warning("Close the game before you rename the instance");
+                return;
+            }
             if cfg!(windows) {
                 self.file_watching.write().unwatch_subdirectories_of_instance(id);
                 instance.mark_all_dirty(self, false);
@@ -1417,6 +1516,8 @@ impl BackendState {
             let new_instance_dir = self.directories.instances_dir.join(name);
             if let Err(err) = std::fs::rename(&instance.root_path, new_instance_dir) {
                 self.send.send_error(format!("Unable to rename instance folder: {}", err));
+            } else {
+                crate::instance_sync::InstanceSyncContext::new(self).deleted_or_renamed(&instance.root_path);
             }
         }
     }
@@ -1434,9 +1535,14 @@ impl BackendState {
             return;
         }
 
+        let Ok(_guard) = SYNC_LOCK.try_lock() else {
+            self.send.send_warning("Cannot relocate folder while files are syncing. Try again in a moment");
+            return;
+        };
+
         let instance_state = self.instance_state.write();
         if instance_state.instances.iter().any(|instance| {
-            instance.root_path.starts_with(from) && !instance.processes.is_empty()
+            instance.root_path.starts_with(from) && instance.uses_files()
         }) {
             self.send.send_warning("Cannot relocate folder while instance is running");
             return;
@@ -1750,7 +1856,7 @@ pub enum LoginError {
 }
 
 pub struct PrelaunchModCopy {
-    path: SafePath,
+    pub path: SafePath,
     source: PrelaunchModCopySource
 }
 

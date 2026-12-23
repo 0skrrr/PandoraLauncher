@@ -58,6 +58,8 @@ pub struct InterfaceConfig {
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_mods_sort_enabled_first: bool,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub instance_mods_by_group: bool,
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_resourcepacks_sort_key: InstanceContentSortKey,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_resourcepacks_sort_enabled_first: bool,
@@ -73,8 +75,16 @@ pub struct InterfaceConfig {
     pub instance_group_order: Vec<Arc<str>>,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_groups_closed: FxHashSet<SharedString>,
+    /// The names of the instances in the order that the user put the cards in. New ones come first.
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub instance_order: Vec<Arc<str>>,
+    /// The names of the instances that are always in the sidebar.
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub pinned_instances: Vec<Arc<str>>,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_subpage: InstanceSubpageType,
+    #[serde(default, skip_serializing_if = "schema::skip_if_none", deserialize_with = "schema::try_deserialize")]
+    pub instance_backup_folder: Option<Arc<Path>>,
 
     // Content
     #[serde(default = "schema::default_true", deserialize_with = "schema::try_deserialize")]
@@ -121,7 +131,7 @@ pub struct InterfaceConfig {
     pub quickplay_minecraft_version: Option<SharedString>,
 }
 
-pub const DEFAULT_THEME: &'static str = "Default Dark";
+pub const DEFAULT_THEME: &'static str = "Pandora Dark";
 
 #[cfg(windows)]
 pub const DEFAULT_FONT: &'static str = "Inter 24pt 24pt";
@@ -129,6 +139,9 @@ pub const DEFAULT_FONT: &'static str = "Inter 24pt 24pt";
 pub const DEFAULT_FONT: &'static str = "Inter 24pt";
 
 pub const DEFAULT_FONT_SIZE: i32 = 16;
+pub const DEFAULT_MONO_FONT: &'static str = "Roboto Mono";
+pub const DEFAULT_RADIUS: f32 = 6.0;
+pub const DEFAULT_RADIUS_LG: f32 = 8.0;
 
 impl InterfaceConfig {
     pub fn set_active_theme(&mut self, theme: SharedString) {
@@ -156,9 +169,21 @@ impl InterfaceConfig {
     }
 
     pub fn apply_theme(cx: &mut App, log: bool) {
+        let file_themes = &crate::theme_file::FileThemes::get(cx).themes;
+        let file_theme = match &InterfaceConfig::get(cx).active_theme {
+            Some(name) if file_themes.contains_key(name) || gpui_component::ThemeRegistry::global(cx).themes().contains_key(name) => file_themes.get(name),
+            // No theme chosen, or one that no longer exists.
+            _ => file_themes.get(DEFAULT_THEME),
+        }.cloned();
+        let extras = file_theme.as_ref().map(|t| t.extras.clone()).unwrap_or_default();
+        crate::icon::set_pixel_icons(extras.icon_set == crate::theme_file::IconSet::Pixel);
+        cx.set_global(extras);
+
         cx.update_global::<InterfaceConfigHolder, _>(|holder, cx| {
             let registry = gpui_component::ThemeRegistry::global(cx);
-            let theme_config = if let Some(active_theme) = &holder.config.active_theme {
+            let theme_config = if let Some(file_theme) = file_theme {
+                file_theme.config
+            } else if let Some(active_theme) = &holder.config.active_theme {
                 if let Some(theme_config) = registry.themes().get(active_theme).cloned() {
                     theme_config
                 } else {
@@ -173,12 +198,26 @@ impl InterfaceConfig {
 
             let theme = gpui_component::Theme::global_mut(cx);
 
+            // Shapes a theme leaves out go back to the defaults instead of keeping the last theme's.
+            theme.radius = gpui::px(DEFAULT_RADIUS);
+            theme.radius_lg = gpui::px(DEFAULT_RADIUS_LG);
+            theme.shadow = true;
+            theme.mono_font_family = SharedString::new_static(DEFAULT_MONO_FONT);
+
             theme.apply_config(&theme_config);
 
-            theme.font_family = holder.config.font_family.clone().unwrap_or(SharedString::new_static(DEFAULT_FONT));
-            theme.font_size = gpui::px(holder.config.font_size.unwrap_or(DEFAULT_FONT_SIZE).clamp(8, 32) as f32);
+            // The font chosen in settings wins over the theme's, which wins over the default.
+            let theme_font = theme_config.font_family.clone().map(|font| match font.as_ref() {
+                "Inter" => SharedString::new_static(DEFAULT_FONT),
+                _ => font,
+            });
+            theme.font_family = holder.config.font_family.clone().or(theme_font).unwrap_or(SharedString::new_static(DEFAULT_FONT));
+            let theme_font_size = theme_config.font_size.map(|size| size.round() as i32);
+            theme.font_size = gpui::px(holder.config.font_size.or(theme_font_size).unwrap_or(DEFAULT_FONT_SIZE).clamp(8, 32) as f32);
             theme.scrollbar_mode = gpui_component::scroll::ScrollbarMode::Always;
         });
+        gpui_component::Theme::sync_base(cx);
+        crate::component::pixel_dialog::apply_pixel_surface(cx);
         cx.refresh_windows();
     }
 }
@@ -280,6 +319,7 @@ impl Default for InterfaceConfig {
             preferred_add_content_source: Default::default(),
             instance_mods_sort_key: Default::default(),
             instance_mods_sort_enabled_first: Default::default(),
+            instance_mods_by_group: Default::default(),
             instance_resourcepacks_sort_key: Default::default(),
             instance_resourcepacks_sort_enabled_first: Default::default(),
             instance_shaders_sort_key: Default::default(),
@@ -299,7 +339,10 @@ impl Default for InterfaceConfig {
             instances_view_mode: Default::default(),
             instance_group_order: Vec::new(),
             instance_groups_closed: Default::default(),
+            instance_order: Vec::new(),
+            pinned_instances: Vec::new(),
             instance_subpage: Default::default(),
+            instance_backup_folder: None,
             collapse_capes_in_skins_page: false,
             skin_list_sort_desc: false,
             skin_list_show_3d: true,

@@ -9,10 +9,12 @@ use crate::loader::Loader;
 pub const CURSEFORGE_SEARCH_URL: &str = "https://api.curseforge.com/v1/mods/search";
 pub const CURSEFORGE_API_KEY: &str = "$2a$10$YXf6dyJfJZM4zeChdr.RDOvWN.L48AN0dQShQO8/cVc5ho1wA8ZbS";
 pub const MINECRAFT_GAME_ID: u32 = 432;
+pub const MINECRAFT_BEDROCK_GAME_ID: u32 = 78022;
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurseforgeSearchRequest {
+    pub game_id: u32,
     pub class_id: u32,
     #[serde(skip_serializing_if = "crate::skip_if_none")]
     pub category_ids: Option<Arc<str>>,
@@ -129,7 +131,8 @@ pub struct CurseforgeHit {
     pub logo: Option<CurseforgeModAsset>,
     pub authors: Arc<[CurseforgeModAuthor]>,
     pub categories: Arc<[CurseforgeCategory]>,
-    pub latest_files_indexes: Arc<[FileIndex]>
+    pub latest_files_indexes: Arc<[FileIndex]>,
+    pub links: Option<CurseforgeProjectLinks>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -186,6 +189,8 @@ pub struct CurseforgeProjectLinks {
 #[serde(rename_all = "camelCase")]
 pub struct CurseforgeProject {
     pub name: Arc<str>,
+    #[serde(default)]
+    pub class_id: Option<u32>,
     pub links: CurseforgeProjectLinks,
 }
 
@@ -369,6 +374,18 @@ impl CurseforgeClassId {
             _ => false,
         }
     }
+}
+
+/// What there is for the Bedrock Edition, which is a game of its own on CurseForge.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, EnumIter)]
+#[repr(u32)]
+pub enum CurseforgeBedrockClassId {
+    #[default]
+    Addons = 4984,
+    TexturePacks = 6929,
+    Skins = 6925,
+    Maps = 6913,
+    Scripts = 6940,
 }
 
 #[derive(Deserialize, Debug)]

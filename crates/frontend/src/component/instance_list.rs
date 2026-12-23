@@ -1,9 +1,10 @@
-use std::sync::Arc;
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use std::{rc::Rc, sync::Arc};
 
 use bridge::{instance::InstanceStatus, message::MessageToBackend};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme, Icon, Sizable, StyledExt, button::{Button, ButtonVariants}, h_flex, menu::{DropdownMenu, PopupMenuItem}, separator::Separator, table::{Column, ColumnSort, TableDelegate, TableState}, v_flex
+    ActiveTheme, Icon, Sizable, StyledExt, button::{Button, ButtonVariants}, h_flex, menu::{DropdownMenu, PopupMenu, PopupMenuItem}, separator::Separator, table::{Column, ColumnSort, TableDelegate, TableState}, v_flex
 };
 use indexmap::IndexMap;
 
@@ -87,12 +88,14 @@ impl InstanceList {
         })
     }
 
-    pub fn render_cards(&self, cx: &mut App) -> AnyElement {
+    pub fn render_cards(&self, window: &mut Window, cx: &mut App) -> AnyElement {
         let mut by_group = IndexMap::<Option<Arc<str>>, Vec<Div>>::default();
 
-        for item in &self.items {
+        let items = crate::instance_menu::in_order(&self.items, cx);
+        let order: Rc<[Arc<str>]> = items.iter().map(|item| Arc::from(item.name.as_str())).collect();
+        for item in items {
             let group = item.configuration.group.clone();
-            let rendered = self.render_card(item, cx);
+            let rendered = self.render_card(item, &order, window, cx);
             by_group.entry(group).or_default().push(rendered);
         }
 
@@ -228,7 +231,10 @@ impl InstanceList {
             .into_any_element()
     }
 
-    fn render_card(&self, item: &InstanceEntry, cx: &mut App) -> Div {
+    fn render_card(&self, item: &InstanceEntry, order: &Rc<[Arc<str>]>, window: &mut Window, cx: &mut App) -> Div {
+        if let Some(card) = crate::pages::instance_card::render(item, &self.data, order, window, cx) {
+            return card;
+        }
         let index = item.id.index;
         let loader_and_version = format!(
             "{} {}",
@@ -244,7 +250,7 @@ impl InstanceList {
             let icon_path = item.configuration.instance_fallback_icon
                 .map(|s| s.as_str())
                 .unwrap_or("icons/box.svg");
-            Icon::default().path(icon_path).size_16().min_w_16().min_h_16().into_any_element()
+            Icon::default().path(crate::icon::themed_icon_path(icon_path)).size_16().min_w_16().min_h_16().into_any_element()
         };
 
         let play_button = render_play_button(item, index, self.data.clone());
@@ -302,7 +308,7 @@ impl InstanceList {
                         root::switch_page(ui::PageType::InstancePage { name: name.clone() },
                             &[ui::PageType::Instances], window, cx);
                     }
-                })))
+                }).pixel(PxButtonKind::Secondary)))
 
     }
 }
@@ -342,6 +348,13 @@ impl TableDelegate for InstanceList {
         }
     }
 
+    fn context_menu(&mut self, row_ix: usize, menu: PopupMenu, _window: &mut Window, cx: &mut Context<TableState<Self>>) -> PopupMenu {
+        match self.items.get(row_ix) {
+            Some(item) => crate::instance_menu::build(menu, item, &self.data, cx),
+            None => menu,
+        }
+    }
+
     fn render_td(&mut self, row_ix: usize, col_ix: usize, _window: &mut Window, _cx: &mut Context<TableState<Self>>) -> impl IntoElement {
         let item = &self.items[row_ix];
         if let Some(col) = self.columns.get(col_ix) {
@@ -355,14 +368,14 @@ impl TableDelegate for InstanceList {
                         .size_full()
                         .gap_2()
                         .border_r_4()
-                        .child(play_button.w_1_2().small())
+                        .child(play_button.w_1_2().small().pixel(PxButtonKind::Secondary))
                         .child(Button::new("view").w_1_2().small().info().label(t::instance::view()).on_click({
                             let name = item.name.clone();
                             move |_, window, cx| {
                                 root::switch_page(ui::PageType::InstancePage { name: name.clone() },
                                     &[ui::PageType::Instances], window, cx);
                             }
-                        }))
+                        }).pixel(PxButtonKind::Secondary))
                         .into_any_element()
                 },
                 "loader" => item.configuration.loader.pretty_name().into_any_element(),

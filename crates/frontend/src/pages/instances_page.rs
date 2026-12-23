@@ -1,7 +1,8 @@
+use crate::component::pixel_field::PixelField;
 use bridge::handle::BackendHandle;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    IndexPath, button::{Button, ButtonVariants}, h_flex, select::{Select, SelectDelegate, SelectEvent, SelectItem, SelectState}, table::{DataTable, TableState}
+    IndexPath, h_flex, select::{Select, SelectDelegate, SelectEvent, SelectItem, SelectState}, table::{DataTable, TableState}
 };
 use strum::IntoEnumIterator;
 
@@ -50,17 +51,15 @@ impl InstancesPage {
 
 impl Page for InstancesPage {
     fn controls(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let create_instance = Button::new("create_instance")
-            .success()
-            .icon(PandoraIcon::Plus)
-            .label(t::instance::create())
-            .on_click(cx.listener(|this, _, window, cx| {
-                crate::modals::create_instance::open_create_instance(this.metadata.clone(), this.instances.clone(),
-                    this.backend_handle.clone(), window, cx);
-            }));
+        let open_create = cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| {
+            crate::modals::create_instance::open_create_instance(this.metadata.clone(), this.instances.clone(),
+                this.backend_handle.clone(), window, cx);
+        });
+        let create_instance = crate::component::pixel_button::PxButton::new("create_instance").primary().icon(PandoraIcon::Plus)
+            .label(t::instance::create()).on_click(open_create);
         // wrapping in div makes it not take up the full space of the titlebar
         let select_view = div()
-            .child(Select::new(&self.view_dropdown).title_prefix(format!("{}: ", t::instance::view_mode())));
+            .child(Select::new(&self.view_dropdown).title_prefix(format!("{}: ", t::instance::view_mode())).pixel_field(cx));
 
         h_flex().gap_3().child(create_instance).child(select_view)
     }
@@ -74,11 +73,11 @@ impl Page for InstancesPage {
 }
 
 impl Render for InstancesPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match InterfaceConfig::get(cx).instances_view_mode {
             InstancesViewMode::Cards => {
                 let cards = self.instance_table.update(cx, |table, cx| {
-                    table.delegate().render_cards(cx)
+                    table.delegate().render_cards(window, cx)
                 });
                 div().size_full().p_4().child(cards).into_any_element()
             },

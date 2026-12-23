@@ -1,3 +1,5 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_field::PixelField;
 use std::{collections::BTreeSet, ops::Range, sync::{Arc, atomic::AtomicBool}, time::Duration};
 
 use bridge::{install::{ContentDownload, ContentInstall, ContentInstallFile, InstallTarget}, instance::{ContentFolder, ContentUpdateStatus, InstanceContentID, InstanceID}, message::MessageToBackend, meta::MetadataRequest, modal_action::ModalAction};
@@ -117,13 +119,24 @@ pub fn env_display(client_side: ModrinthSideRequirement, server_side: ModrinthSi
     }
 }
 
+fn search_placeholder(project_type: ModrinthProjectType) -> &'static str {
+    match project_type {
+        ModrinthProjectType::Mod => t::instance::content::search::mod_(),
+        ModrinthProjectType::Modpack => t::instance::content::search::modpack(),
+        ModrinthProjectType::Resourcepack => t::instance::content::search::resourcepack(),
+        ModrinthProjectType::Shader => t::instance::content::search::shader(),
+        ModrinthProjectType::Other => t::common::search(),
+    }
+}
+
 impl ModrinthSearchPage {
     pub fn new(install_for: Option<InstanceID>, data: &DataEntities, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_state = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(t::instance::content::search::mod_())
+                .placeholder(search_placeholder(InterfaceConfig::get(cx).modrinth_page_project_type))
                 .clean_on_escape()
         });
+        let last_search = crate::modals::crash::take_mod_search(&search_state, window, cx);
 
         let mut can_install_latest = false;
         let mut specific_installed_content_by_project: enum_map::EnumMap<ContentFolder, FxHashMap<Arc<str>, Vec<InstalledContent>>> = Default::default();
@@ -220,7 +233,7 @@ impl ModrinthSearchPage {
             can_install_latest,
             specific_installed_content_by_project,
             all_installed_content_by_project,
-            last_search: Arc::from(""),
+            last_search,
             scroll_handle: UniformListScrollHandle::new(),
             search_error: None,
             image_cache: RetainAllImageCache::new(cx),
@@ -260,14 +273,7 @@ impl ModrinthSearchPage {
         InterfaceConfig::get_mut(cx).modrinth_page_project_type = project_type;
         self.filter_categories.clear();
         self.search_state.update(cx, |state, cx| {
-            let placeholder = match project_type {
-                ModrinthProjectType::Mod => t::instance::content::search::mod_(),
-                ModrinthProjectType::Modpack => t::instance::content::search::modpack(),
-                ModrinthProjectType::Resourcepack => t::instance::content::search::resourcepack(),
-                ModrinthProjectType::Shader => t::instance::content::search::shader(),
-                ModrinthProjectType::Other => t::common::search(),
-            };
-            state.set_placeholder(placeholder, window, cx)
+            state.set_placeholder(search_placeholder(project_type), window, cx)
         });
         self.reload(cx);
     }
@@ -492,15 +498,16 @@ impl ModrinthSearchPage {
                         return div()
                             .pl_3()
                             .pt_3()
-                            .child(Skeleton::new().w_full().h(px(28.0 * 4.0)).rounded_lg());
+                            .child(Skeleton::new().w_full().h(px(28.0 * 4.0)).rounded(cx.theme().radius_lg));
                     }
                 };
 
+                let radius_lg = theme.radius_lg;
                 let image = if let Some(icon_url) = &hit.icon_url
                     && !icon_url.is_empty()
                 {
                     gpui::img(SharedUri::from(icon_url))
-                        .with_fallback(|| Skeleton::new().rounded_lg().size_16().into_any_element())
+                        .with_fallback(move || Skeleton::new().rounded(radius_lg).size_16().into_any_element())
                 } else {
                     gpui::img(ImageSource::Resource(Resource::Embedded(
                         "images/default_mod.png".into(),
@@ -536,16 +543,16 @@ impl ModrinthSearchPage {
                         }
 
                         let icon = icon_for(category).unwrap_or("icons/diamond.svg");
-                        let icon = Icon::empty().path(icon);
+                        let icon = Icon::empty().path(crate::icon::themed_icon_path(icon));
                         let translated_category = t::modrinth::category::get(category, false)
                             .unwrap_or("missing_translation");
                         Some(h_flex().gap_1().child(icon).child(translated_category))
                     })
                 });
 
-                let downloads = h_flex()
-                    .gap_1()
-                    .child(PandoraIcon::Download)
+                let downloads = div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
                     .child(format_downloads(hit.downloads));
 
                 let open_project_page = {
@@ -579,6 +586,7 @@ impl ModrinthSearchPage {
 
                 let primary_action = self.get_primary_action(&hit.project_id, cx);
 
+                let install_kind = PxButtonKind::from(primary_action.button_variant());
                 let install_button = Button::new(("install", index))
                     .label(primary_action.text())
                     .icon(primary_action.icon())
@@ -605,10 +613,10 @@ impl ModrinthSearchPage {
                                 );
                             }
                         }
-                    });
+                    }).pixel(install_kind);
 
                 let item = h_flex()
-                    .rounded_lg()
+                    .rounded(cx.theme().radius_lg)
                     .px_4()
                     .py_2()
                     .gap_4()
@@ -617,12 +625,13 @@ impl ModrinthSearchPage {
                     .border_color(theme.border)
                     .border_1()
                     .size_full()
-                    .child(image.rounded_lg().size_16().min_w_16().min_h_16())
+                    .child(image.rounded(cx.theme().radius_lg).size_16().min_w_16().min_h_16())
                     .child(
                         v_flex()
                             .id(("open-project", index))
                             .h(px(104.0))
-                            .flex_grow(1.0)
+                            .flex_1()
+                            .min_w_0()
                             .gap_1()
                             .overflow_hidden()
                             .cursor_pointer()
@@ -648,6 +657,7 @@ impl ModrinthSearchPage {
                                     .flex_auto()
                                     .line_height(px(20.0))
                                     .line_clamp(2)
+                                    .text_ellipsis()
                                     .child(description),
                             )
                             .child(
@@ -659,9 +669,10 @@ impl ModrinthSearchPage {
                                     .children(std::iter::once(environment).chain(categories)),
                             ),
                     )
-                    .child(v_flex().items_end().child(downloads).child(install_button));
+                    .child(v_flex().flex_none().items_end().gap_2().child(downloads).child(install_button));
 
-                div().pl_3().pt_3().child(item)
+                // Room on the right for the scrollbar, which is drawn over the list.
+                div().w_full().pl_3().pr_5().pt_3().child(item)
             })
             .collect();
 
@@ -803,8 +814,8 @@ impl PrimaryAction {
 }
 
 impl Page for ModrinthSearchPage {
-    fn controls(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        gpui::Empty
+    fn controls(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::pages::browse_source::switch(crate::pages::browse_source::Source::Modrinth, self.install_for, &self.data, cx)
     }
 
     fn scrollable(&self, _cx: &App) -> bool {
@@ -847,7 +858,7 @@ impl Render for ModrinthSearchPage {
         let mut top_bar = h_flex()
             .w_full()
             .gap_3()
-            .child(Input::new(&self.search_state));
+            .child(Input::new(&self.search_state).pixel_field(cx));
 
 
         if self.can_install_latest {
@@ -871,11 +882,12 @@ impl Render for ModrinthSearchPage {
             .p_3()
             .pl_0()
             .child(top_bar)
-            .child(div().size_full().rounded_lg().border_1().border_color(theme.border).child(list));
+            .child(div().size_full().rounded(cx.theme().radius_lg).border_1().border_color(theme.border).child(list));
 
-        let disabled_color = cx.theme().button_foreground.opacity(0.5);
+        let disabled_color = cx.theme().muted_foreground;
+        let display_font = crate::component::pixel::display_font(cx);
         let selection_button = |id: &'static str, selected: bool| -> Button {
-            Button::new(id).selected(selected).when(!selected, |b| b.text_color(disabled_color))
+            Button::new(id).font_family(display_font.clone()).selected(selected).when(!selected, |b| b.text_color(disabled_color))
         };
 
         let config = InterfaceConfig::get(cx);
@@ -944,7 +956,7 @@ impl Render for ModrinthSearchPage {
                     .when(!is_category_shown, |this| this.outline())
                     .on_click(move |_, _, _| {
                         show_categories.store(!is_category_shown, std::sync::atomic::Ordering::Relaxed);
-                    })
+                    }).pixel(PxButtonKind::Secondary)
             )
             .when(is_category_shown, |this| this.child(ButtonGroup::new("category_group")
                 .layout(Axis::Vertical)
@@ -955,7 +967,7 @@ impl Render for ModrinthSearchPage {
                         .child(
                             h_flex().w_full().justify_start().gap_2()
                             .when_some(icon_for(id), |this, icon| {
-                                this.child(Icon::empty().path(icon))
+                                this.child(Icon::empty().path(crate::icon::themed_icon_path(icon)))
                             })
                             .child(t::modrinth::category::get(id, true).unwrap_or("missing_translation")))
                 }))
@@ -978,7 +990,7 @@ impl Render for ModrinthSearchPage {
                     .when(!is_sort_shown, |this| this.outline())
                     .on_click(move |_, _, _| {
                         show_sort_options.store(!is_sort_shown, std::sync::atomic::Ordering::Relaxed);
-                    })
+                    }).pixel(PxButtonKind::Secondary)
             )
             .when(is_sort_shown, |this| this.child(ButtonGroup::new("sort_group")
                 .layout(Axis::Vertical)

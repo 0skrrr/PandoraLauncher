@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::sync::{Arc};
 
 use bridge::{instance::{ContentFolder, InstanceID}, meta::MetadataRequest};
@@ -198,8 +199,9 @@ impl Render for ModrinthProjectPage {
         } else if let Some(project) = &self.project {
             let project = Arc::clone(project);
 
+            let radius_lg = cx.theme().radius_lg;
             let icon = gpui::img(SharedUri::from(project.icon_url.as_ref().map(|url| url.to_string()).unwrap_or_else(|| "".to_string())))
-                    .with_fallback(|| Skeleton::new().rounded_lg().size_20().into_any_element());
+                    .with_fallback(move || Skeleton::new().rounded(radius_lg).size_20().into_any_element());
 
             let (env_icon, env_name) = env_display(project.client_side.unwrap(), project.server_side.unwrap());
 
@@ -257,6 +259,7 @@ impl Render for ModrinthProjectPage {
                     PrimaryAction::Install
                 };
 
+                let install_kind = PxButtonKind::from(primary_action.button_variant());
                 Button::new("install_project")
                     .label(primary_action.text())
                     .icon(primary_action.icon())
@@ -276,7 +279,7 @@ impl Render for ModrinthProjectPage {
                                 );
                             }
                         }
-                    })
+                    }).pixel(install_kind)
                     .into_any_element()
             };
             link_row = link_row.child(install_button);
@@ -293,7 +296,7 @@ impl Render for ModrinthProjectPage {
                     .on_click({
                         let url = format!("https://modrinth.com/{}/{}", project_type_str, slug);
                         move |_, _, cx| { cx.open_url(&url); }
-                    }),
+                    }).pixel(PxButtonKind::Secondary),
             );
 
             if let Some(url) = &project.source_url {
@@ -303,7 +306,7 @@ impl Render for ModrinthProjectPage {
                         .label(t::instance::content::links::source())
                         .icon(PandoraIcon::CodeXml)
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
             if let Some(url) = &project.issues_url {
@@ -313,7 +316,7 @@ impl Render for ModrinthProjectPage {
                         .label(t::instance::content::links::issues())
                         .icon(PandoraIcon::Bug)
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
             if let Some(url) = &project.wiki_url {
@@ -322,7 +325,7 @@ impl Render for ModrinthProjectPage {
                     Button::new("wiki")
                         .label(t::instance::content::links::wiki())
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
             if let Some(url) = &project.discord_url {
@@ -331,7 +334,7 @@ impl Render for ModrinthProjectPage {
                     Button::new("discord").
                         label(t::instance::content::links::discord())
                         .info()
-                        .on_click(move |_, _, cx| { cx.open_url(&url); }),
+                        .on_click(move |_, _, cx| { cx.open_url(&url); }).pixel(PxButtonKind::Secondary),
                 );
             }
 
@@ -388,7 +391,7 @@ impl Render for ModrinthProjectPage {
                     this.children(loaders.iter().map(|loader| {
                         h_flex().gap_1()
                             .when_some(icon_for(loader.id()), |this, icon| {
-                                this.child(Icon::empty().path(icon))
+                                this.child(Icon::empty().path(crate::icon::themed_icon_path(icon)))
                             })
                             .child(loader.pretty_name())
                     }))
@@ -420,12 +423,12 @@ impl Render for ModrinthProjectPage {
                         .flex_wrap()
                         .gap_3()
                         .children(gallery.into_iter().flatten().enumerate().map(|(idx, img)| {
-                            v_flex().rounded_lg().h_80()
+                            v_flex().rounded(cx.theme().radius_lg).h_80()
                                 .child(gpui::img(SharedUri::from(&img.url))
                                     .w_full()
                                     .h_72()
                                     .cursor_pointer()
-                                    .rounded_t_lg()
+                                    .rounded_t(cx.theme().radius_lg)
                                     .id(("gallery_img", idx))
                                     .on_click({
                                         let url = img.url.clone();
@@ -449,7 +452,7 @@ impl Render for ModrinthProjectPage {
 
             v_flex().p_4().gap_3().w_full()
                 .child(h_flex().gap_4()
-                    .child(icon.rounded_lg().size_24().min_w_24().min_h_24())
+                    .child(icon.rounded(cx.theme().radius_lg).size_24().min_w_24().min_h_24())
                     .child(v_flex().w_full().line_height(relative(1.1)).gap_2()
                         .child(div().text_xl().overflow_hidden().child(project.title.clone()
                             .map(SharedString::new)
@@ -465,21 +468,21 @@ impl Render for ModrinthProjectPage {
         } else {
             v_flex().p_4().gap_3().w_full()
                 .child(h_flex().gap_4()
-                    .child(Skeleton::new().rounded_lg().size_24().min_w_24().min_h_24())
+                    .child(Skeleton::new().rounded(cx.theme().radius_lg).size_24().min_w_24().min_h_24())
                     .child(v_flex().w_full()
                         .child(h_flex().gap_4().mr_4().justify_between()
                             .child(v_flex().w_full().gap_2().mr_auto()
                                 .child(Skeleton::new().h_6())
                                 .child(Skeleton::new().h_12())
                             )
-                            .child(Skeleton::new().h_12().w_32().rounded_md())
+                            .child(Skeleton::new().h_12().w_32().rounded(cx.theme().radius))
                         )
-                        .child(Skeleton::new().h_6().w_full().rounded_md())
+                        .child(Skeleton::new().h_6().w_full().rounded(cx.theme().radius))
                     )
                 )
-                .child(Skeleton::new().h_6().w_64().rounded_md())
-                .child(Skeleton::new().h_6().w_64().rounded_lg())
-                .child(Skeleton::new().h_6().w_64().rounded_md())
+                .child(Skeleton::new().h_6().w_64().rounded(cx.theme().radius))
+                .child(Skeleton::new().h_6().w_64().rounded(cx.theme().radius_lg))
+                .child(Skeleton::new().h_6().w_64().rounded(cx.theme().radius))
                 .into_any_element()
         };
 

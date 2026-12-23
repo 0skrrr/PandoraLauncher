@@ -7,7 +7,7 @@ use enum_map::EnumMap;
 use parking_lot::Mutex;
 use reqwest::StatusCode;
 use rustc_hash::{FxHashSet};
-use schema::{content::{ContentInstallReason, ContentSource}, curseforge::{CURSEFORGE_API_KEY, CURSEFORGE_RELATION_TYPE_REQUIRED_DEPENDENCY, CachedCurseforgeFileInfo, CurseforgeGetFilesRequest, CurseforgeGetModFilesRequest, CurseforgeModLoaderType}, loader::Loader, modrinth::{ModrinthDependencyType, ModrinthLoader, ModrinthProjectVersionsRequest}};
+use schema::{content::{ContentInstallReason, ContentSource}, curseforge::{CURSEFORGE_API_KEY, CURSEFORGE_RELATION_TYPE_REQUIRED_DEPENDENCY, CachedCurseforgeFileInfo, CurseforgeFile, CurseforgeGetFilesRequest, CurseforgeGetModFilesRequest, CurseforgeModLoaderType}, loader::Loader, modrinth::{ModrinthDependencyType, ModrinthLoader, ModrinthProjectVersionsRequest}};
 use serde::Serialize;
 use sha1::{Digest, Sha1};
 use strum::IntoEnumIterator;
@@ -233,6 +233,13 @@ impl BackendState {
             let mut instance_state = instance_lock_guard.unwrap_or_else(|| {
                 self.instance_state.write()
             });
+
+            if let InstallTarget::Instance(instance_id) = content.target && let Some(instance) = instance_state.instances.get_mut(instance_id) {
+                // The files that were added to the ones asked for are their dependencies.
+                let reasons = content.files.iter().map(|file| file.reason).chain(std::iter::repeat(ContentInstallReason::Dependency));
+                let added: Vec<_> = files.iter().map(|file| file.mod_summary.id.clone()).zip(reasons).collect();
+                crate::dependencies::remember(instance, &added);
+            }
 
             for install in files {
                 let target_path = content_directories.resolve(install.install_path.clone());
@@ -727,6 +734,10 @@ impl BackendState {
 
                 tracker.set_count(3);
 
+                if self.mod_metadata_manager.read_content_sources().get(&hash).should_replace_with(&content_file.content_source) {
+                    self.mod_metadata_manager.set_content_source(hash, content_file.content_source.clone());
+                }
+
                 let install_path = resolve_install_path(content_file.path.clone(), &mod_summary, || {
                     let Some(file_name) = copy_path.file_name() else {
                         return Err(ContentInstallError::NoFilename);
@@ -759,7 +770,7 @@ impl BackendState {
         Ok(content_install_file)
     }
 
-    fn replace_aux_path(&self, replace: &Path, new_summary: &Arc<ContentSummary>, new_path: &Path) {
+    pub(crate) fn replace_aux_path(&self, replace: &Path, new_summary: &Arc<ContentSummary>, new_path: &Path) {
         let old_summary = self.mod_metadata_manager.get_path(&replace);
         if ContentSummary::is_unknown(&old_summary) {
             return;
@@ -788,7 +799,7 @@ impl BackendState {
         }
     }
 
-    fn replace_shaderpack_settings_path(old_path: &Path, new_path: &Path) {
+    pub(crate) fn replace_shaderpack_settings_path(old_path: &Path, new_path: &Path) {
         let old_txt = {
             let mut p = old_path.to_path_buf();
             p.add_extension("txt");
@@ -805,6 +816,27 @@ impl BackendState {
                 log::error!("Failed to rename shaderpack settings file from {:?} to {:?}: {err}", old_txt, new_txt);
             }
         }
+    }
+
+    /// Downloads one file from CurseForge. The name in the library is only its hash.
+    pub(crate) async fn download_curseforge_file(&self, modal_action: &ModalAction, file: &CurseforgeFile) -> Result<Arc<Path>, ContentInstallError> {
+        let Some(url) = file.download_url.clone() else {
+            return Err(ContentInstallError::NoThirdPartyDownloads);
+        };
+        let Some(sha1) = file.hashes.iter().find(|hash| hash.algo == 1).map(|hash| &hash.value) else {
+            return Err(ContentInstallError::MissingHash);
+        };
+        let mut hash = [0u8; 20];
+        if hex::decode_to_slice(&**sha1, &mut hash).is_err() {
+            return Err(ContentInstallError::InvalidHash(sha1.clone()));
+        }
+        let Some(name) = SafePath::new(&file.file_name) else {
+            return Err(ContentInstallError::InvalidFilename(file.file_name.clone()));
+        };
+        let source = ContentSource::CurseforgeProject { project_id: file.mod_id };
+        let meta = ModrinthDownloadMeta { reason: ContentInstallReason::Standalone, game_version: Ustr::default(), loader: Loader::Vanilla };
+        let (path, _) = self.download_file_into_library_inner(modal_action, (&name).into(), url, hash, file.file_length as usize, Some(source), meta).await?;
+        Ok(path)
     }
 
     async fn download_file_into_library(

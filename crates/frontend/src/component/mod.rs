@@ -12,6 +12,12 @@ pub mod page_path;
 pub mod player_model;
 pub mod player_model_widget;
 pub mod path_label;
+pub mod pixel;
+pub mod pixel_button;
+pub mod pixel_dialog;
+pub mod pixel_field;
+pub mod pixel_tabs;
+pub mod pixel_toggle;
 pub mod progress_bar;
 pub mod readonly_text_field;
 pub mod reorderable;
@@ -44,24 +50,24 @@ pub fn create_styled_text(text: &schema::text_component::FlatTextComponent, gray
                     }),
                     font_style: run.style.italic.map(|italic| {
                         if italic {
-                            gpui::FontStyle::Normal
-                        } else {
                             gpui::FontStyle::Italic
+                        } else {
+                            gpui::FontStyle::Normal
                         }
                     }),
                     background_color: None,
                     underline: run.style.underlined.map(|underline| {
                         if underline {
-                            gpui::UnderlineStyle::default()
-                        } else {
                             gpui::UnderlineStyle { thickness: gpui::px(1.0), ..Default::default() }
+                        } else {
+                            gpui::UnderlineStyle::default()
                         }
                     }),
                     strikethrough: run.style.strikethrough.map(|strikethrough| {
                         if strikethrough {
-                            gpui::StrikethroughStyle::default()
-                        } else {
                             gpui::StrikethroughStyle { thickness: gpui::px(1.0), ..Default::default() }
+                        } else {
+                            gpui::StrikethroughStyle::default()
                         }
                     }),
                     fade_out: None,

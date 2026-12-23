@@ -1,20 +1,25 @@
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, rc::Rc, sync::Arc};
 
 use bridge::{handle::BackendHandle, message::MessageToBackend};
 use gpui::{*, prelude::*};
-use gpui_component::{ActiveTheme, Root, StyledExt, WindowExt, h_flex, input::{Input, InputEvent, InputState}, notification::{Notification, NotificationType}, separator::Separator, spinner::Spinner, switch::Switch, v_flex};
+use gpui_component::{ActiveTheme, Root, WindowExt, h_flex, input::{Input, InputEvent, InputState}, notification::{Notification, NotificationType}, separator::Separator, spinner::Spinner, v_flex};
 use schema::{
-    backend_config::{BackendConfig, ProxyConfig},
+    backend_config::{BackendConfig, LaunchOptions, ProxyConfig},
     instance::{InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration, InstanceMemoryConfiguration},
 };
 
 use crate::{component::{generic_title_bar::TitleBar, resize_panel::{ResizePanel, ResizePanelState}, setting_component::SettingComponent}, entity::DataEntities, icon::PandoraIcon, interface_config::InterfaceConfig};
 
 mod appearance;
+mod help_links;
+mod theme_cards;
 mod files;
 mod general;
 mod network;
 mod java;
+mod launch_options;
+mod recently_deleted;
 
 struct SettingsRoot {
     settings: Settings,
@@ -86,6 +91,26 @@ impl SettingsRoot {
             jvm_binary,
         });
 
+        self.update_backend_configuration(cx);
+    }
+
+    pub fn set_launch_options(&mut self, change: impl FnOnce(&mut LaunchOptions), cx: &mut Context<Self>) {
+        let Some(mut options) = self.backend_config().map(|config| config.launch_options.clone()) else {
+            return;
+        };
+        change(&mut options);
+        self.on_receive_backend_config = if self.temp_backend_config.is_some() {
+            OnReceiveBackendConfig::RequestAgainThenClearTemp
+        } else {
+            OnReceiveBackendConfig::ClearTemp
+        };
+        if self.temp_backend_config.is_none() {
+            self.temp_backend_config = self.actual_backend_config.clone();
+        }
+        if let Some(pending) = &mut self.temp_backend_config {
+            pending.launch_options = options.clone();
+        }
+        self.backend_handle.send(MessageToBackend::SetLaunchOptions { options });
         self.update_backend_configuration(cx);
     }
 
@@ -163,7 +188,7 @@ impl SettingsRoot {
 }
 
 impl Render for SettingsRoot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let version = option_env!("PANDORA_RELEASE_VERSION").unwrap_or("Dev");
         let version_string = if let Some(git_rev) = option_env!("GIT_REVISION") {
             SharedString::new(format!("{} ({})", version, git_rev))
@@ -181,10 +206,11 @@ impl Render for SettingsRoot {
             .p_3()
             .when(cfg!(target_os = "macos"), |this| this.pt_8())
             .gap_3()
-            .child(Input::new(&self.search_state).prefix(PandoraIcon::Search).w_full())
+            .child(Input::new(&self.search_state).prefix(PandoraIcon::Search).w_full().pixel_field(cx))
             .children(self.render_sidebar_items(cx))
             .child(div().flex_1())
-            .child(h_flex().text_sm().gap_2().child(version_icon.clone()).child(version_string.clone()));
+            .child(h_flex().text_sm().gap_2().child(version_icon.clone()).child(version_string.clone()))
+            .child(crate::settings::help_links::render());
 
         let left_content = if let Some(selected_page) = self.settings.selected_page {
             vec![(self.settings.pages[selected_page].title)().into_any_element()]
@@ -201,7 +227,12 @@ impl Render for SettingsRoot {
             })
             .child(self.render_page(cx));
 
-        ResizePanel::new(&self.sidebar_state, sidebar, content)
+        let dialog_layer = gpui_component::Root::render_dialog_layer(window, cx);
+        let notification_layer = gpui_component::Root::render_notification_layer(window, cx);
+        div().size_full()
+            .child(ResizePanel::new(&self.sidebar_state, sidebar, content))
+            .children(dialog_layer)
+            .children(notification_layer)
     }
 }
 
@@ -218,12 +249,16 @@ impl SettingsRoot {
 
             let mut page_element = h_flex()
                 .id(("page_item", page_ix))
-                .px_2()
-                .py_px()
+                .relative()
+                .px(px(10.0))
+                .h(crate::component::pixel::token_px("control-h", 32.0, cx))
                 .w_full()
                 .justify_between()
                 .rounded(cx.theme().radius)
-                .text_sm()
+                .font_family(crate::component::pixel::display_font(cx))
+                .text_size(px(15.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(crate::component::pixel::token_color("text-muted", cx).unwrap_or(cx.theme().muted_foreground))
                 .overflow_x_hidden()
                 .whitespace_nowrap()
                 .child((page.title)())
@@ -235,9 +270,12 @@ impl SettingsRoot {
                 }));
 
             if self.settings.selected_page == Some(page_ix) {
-                page_element = page_element.font_medium()
-                    .bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground);
+                // Same as the main sidebar: the selected place gets a bar in the text colour.
+                let text = crate::component::pixel::token_color("text", cx).unwrap_or(cx.theme().sidebar_accent_foreground);
+                page_element = page_element
+                    .bg(crate::component::pixel::token_color("bg-active", cx).unwrap_or(cx.theme().sidebar_accent))
+                    .text_color(text)
+                    .child(div().absolute().left_0().top_0().bottom_0().w(px(3.0)).bg(text));
             } else {
                 page_element = page_element.hover(|this| {
                     this.bg(cx.theme().sidebar_accent.opacity(0.8))
@@ -356,7 +394,7 @@ impl SettingsRoot {
                         SettingItemWidget::Switch(get, set) => {
                             let value = (get)(InterfaceConfig::get(cx));
                             let set = *set;
-                            Switch::new(("switch-element", page_ix * 10000 + group_ix * 100 + item_ix))
+                            crate::component::pixel_toggle::PxToggle::new(("switch-element", page_ix * 10000 + group_ix * 100 + item_ix))
                                 .checked(value)
                                 .on_click(move |value, _, cx| {
                                     (set)(InterfaceConfig::get_mut(cx), *value);
@@ -414,7 +452,7 @@ impl SettingsRoot {
                                     }
                                 }).detach();
                             }
-                            gpui_component::input::NumberInput::new(&state).w(px(200.0)).into_any_element()
+                            gpui_component::input::NumberInput::new(&state).w(px(200.0)).pixel_field(cx)
                         },
                         SettingItemWidget::Backend(func) => {
                             let Some(backend_config) = root.backend_config() else {

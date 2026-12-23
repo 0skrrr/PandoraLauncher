@@ -635,7 +635,7 @@ impl RenderOnce for Button {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .truncate()
-                        .line_height(relative(1.))
+                        .line_height(relative(1.25))
                         .child(label),
                 )
             })

@@ -93,12 +93,7 @@ impl BackendState {
                 self.create_instance(&name, &version, loader, icon);
             },
             MessageToBackend::DeleteInstance { id } => {
-                if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
-                    let result = std::fs::remove_dir_all(&instance.root_path);
-                    if let Err(err) = result {
-                        self.send.send_error(format!("Unable to delete instance folder: {}", err));
-                    }
-                }
+                tokio::task::spawn(crate::recently_deleted::delete_instance(self.clone(), id));
             },
             MessageToBackend::DuplicateInstance { id, name, modal_action } => {
                 let backend = self.clone();
@@ -113,7 +108,8 @@ impl BackendState {
                 });
             },
             MessageToBackend::RenameInstance { id, name } => {
-                self.rename_instance(id, &name).await;
+                let backend = self.clone();
+                tokio::task::spawn(async move { backend.rename_instance(id, &name).await });
             },
             MessageToBackend::SetInstanceMinecraftVersion { id, version } => {
                 if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
@@ -158,6 +154,51 @@ impl BackendState {
                     });
                 }
                 self.apply_syncing_to_instance(id);
+            },
+            MessageToBackend::SetDiscordActivity { on } => self.config.lock().modify(|config| config.discord_activity = on),
+            MessageToBackend::FindSkinsMet { channel } => {
+                let backend = self.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::skins_met::list(&backend.directories)));
+            },
+            MessageToBackend::FindSkinNames { channel, modal_action } => {
+                let folders: Vec<_> = self.instance_state.read().instances.iter().map(|instance| instance.dot_minecraft_path.join("logs")).collect();
+                let backend = self.clone();
+                tokio::task::spawn(async move {
+                    let mut logs: Vec<_> = folders.iter().flat_map(|folder| crate::skin_names::logs(folder)).collect();
+                    logs.sort_by(|a, b| b.cmp(a));
+                    let logs = logs.into_iter().map(|(_, log)| log).collect();
+                    let find = crate::skin_names::find(backend.http_client_provider.client(), backend.directories.clone(), logs, &modal_action);
+                    let result = tokio::select! {
+                        result = find => result.map(Some),
+                        _ = modal_action.request_cancel.cancelled() => Ok(None),
+                    };
+                    match result {
+                        Ok(Some(0)) => backend.send.send_info("No new names found"),
+                        Ok(Some(found)) => backend.send.send_success(format!("Found the names for {found} skins")),
+                        Ok(None) => {},
+                        Err(err) => modal_action.set_finished_with_error(err),
+                    }
+                    modal_action.set_finished();
+                    // What was found before it stopped is kept.
+                    _ = tokio::task::spawn_blocking(move || channel.send(crate::skins_met::list(&backend.directories))).await;
+                });
+            },
+            MessageToBackend::FindUnusedFiles { channel } => {
+                let backend = self.clone();
+                tokio::task::spawn(async move { channel.send(crate::unused_files::find(&backend).await) });
+            },
+            MessageToBackend::DeleteUnusedFiles { kinds, channel } => {
+                let backend = self.clone();
+                tokio::task::spawn(async move { channel.send(crate::unused_files::delete(&backend, &kinds).await) });
+            },
+            MessageToBackend::SetInstanceSync { id, target, on } => crate::instance_defaults::set_sync(&self, id, target, on),
+            MessageToBackend::SetDefaultInstance { id, value } => crate::instance_defaults::set_default(&self, id, value),
+            MessageToBackend::SetInstanceHideStarterTips { id, hide_starter_tips } => {
+                if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+                    instance.configuration.modify(|configuration| {
+                        configuration.hide_starter_tips = hide_starter_tips;
+                    });
+                }
             },
             MessageToBackend::SetInstanceSandboxing { id, sandbox } => {
                 if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
@@ -318,16 +359,17 @@ impl BackendState {
                 }
 
                 if let Some(id) = id {
-                    self.start_instance(id, quick_play, None, Default::default()).await
+                    self.start_instance(id, None, quick_play, None, Default::default()).await
                 }
             },
             MessageToBackend::StartInstance {
                 id,
+                account,
                 quick_play,
                 live_game_output,
                 modal_action,
             } => {
-                self.start_instance(id, quick_play, live_game_output, modal_action).await
+                self.start_instance(id, account, quick_play, live_game_output, modal_action).await
             },
             MessageToBackend::StartQuickplayInstance {
                 preset,
@@ -339,7 +381,7 @@ impl BackendState {
                 let Some(id) = self.setup_quickplay_instance(preset, minecraft_version, &modal_action).await else {
                     return;
                 };
-                self.start_instance(id, quick_play, live_game_output, modal_action).await
+                self.start_instance(id, None, quick_play, live_game_output, modal_action).await
             },
             MessageToBackend::SetContentEnabled { id, content_ids: mod_ids, enabled } => {
                 let mut instance_state = self.instance_state.write();
@@ -489,7 +531,17 @@ impl BackendState {
                 let this = self.clone();
 
                 tokio::spawn(async move {
+                    if let Err(err) = crate::undo_update::back_up_worlds(&this, std::slice::from_ref(&content), &modal_action).await {
+                        modal_action.set_finished_with_error(err.into());
+                        return;
+                    }
+                    if modal_action.has_requested_cancel() {
+                        modal_action.set_finished();
+                        return;
+                    }
+                    let undo = crate::undo_update::before_install(&this, &content);
                     this.install_content(content, modal_action.clone()).await;
+                    crate::undo_update::after_install(&this, undo);
                     modal_action.set_finished();
                     this.send.send(MessageToFrontend::Refresh);
                 });
@@ -558,6 +610,10 @@ impl BackendState {
                 let directories = instance.get_active_content_directories();
                 let mut original_mod_changes = instance.frozen_mods_folder.then(|| FolderChanges::no_changes());
 
+                let mut deletion = crate::dependencies::Deletion::new(instance, &directories);
+                let root_path = instance.root_path.clone();
+                let trash = crate::recently_deleted::FileBatch::new(&self.directories, &root_path, format!("{} (deleted content)", instance.name));
+
                 for mod_id in mod_ids {
                     let Some((instance_mod, folder)) = instance.try_get_content(mod_id) else {
                         self.send.send_error("Unable to delete mod, invalid id");
@@ -565,7 +621,12 @@ impl BackendState {
                     };
 
                     let content_path = directories.resolve(instance_mod.instance_path());
-                    _ = std::fs::remove_file(&content_path);
+                    deletion.before_delete(&content_path);
+                    if let Err(err) = trash.move_in(&content_path) {
+                        self.send.send_error(format!("Unable to delete {}: {err}", instance_mod.relative_path.as_str()));
+                        continue;
+                    }
+                    log::info!("Moved {content_path:?} to Recently deleted");
 
                     let aux_path = crate::fs::pandora_aux_path_for_content(&directories, instance_mod);
                     if let Some(aux_path) = aux_path {
@@ -580,6 +641,7 @@ impl BackendState {
                 if let Some(original_mod_changes) = original_mod_changes {
                     instance.mark_content_dirty(self, ContentFolder::Mods, original_mod_changes, false);
                 }
+                deletion.finish(self, id);
             },
             MessageToBackend::UpdateCheck { instance: id, modal_action } => {
                 let (loader, version, update_channel) = if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
@@ -951,11 +1013,25 @@ impl BackendState {
                     return;
                 };
 
-                for content_install in content_installs {
-                    self.install_content(content_install, modal_action.clone()).await;
-                }
-                modal_action.set_finished();
-                self.send.send(MessageToFrontend::Refresh);
+                // Backing up big worlds takes a while, and Pandora has to go on meanwhile.
+                let this = self.clone();
+                tokio::spawn(async move {
+                    if let Err(err) = crate::undo_update::back_up_worlds(&this, &content_installs, &modal_action).await {
+                        modal_action.set_finished_with_error(err.into());
+                        return;
+                    }
+                    if modal_action.has_requested_cancel() {
+                        modal_action.set_finished();
+                        return;
+                    }
+                    let undo = crate::undo_update::before_update(&this, id, &content_installs);
+                    for content_install in content_installs {
+                        this.install_content(content_install, modal_action.clone()).await;
+                    }
+                    crate::undo_update::after_update(&this, id, undo);
+                    modal_action.set_finished();
+                    this.send.send(MessageToFrontend::Refresh);
+                });
             },
             MessageToBackend::UnzipModpack { id, content_id, modal_action } => {
                 let (summary, loader, minecraft_version, directories) = if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
@@ -971,13 +1047,16 @@ impl BackendState {
                 };
 
                 let modpack_path = directories.resolve(summary.instance_path());
+                let modpack_name = summary.content_summary.name.clone().unwrap_or_else(|| summary.filename.clone());
 
                 let mod_copies = self.apply_modpack_and_collect_mods(loader, minecraft_version,
                     &[summary], &directories, &modal_action).await;
 
                 let copy_tracker = modal_action.push_tracker("Copying mod files".into());
+                let unzipped = mod_copies.iter().map(|copy| copy.path.to_path(&directories.content_folders[ContentFolder::Mods])).collect();
                 self.apply_copies_to_mods_dir(mod_copies, &directories.content_folders[ContentFolder::Mods], &copy_tracker);
                 copy_tracker.set_finished(ProgressTrackerFinishType::Normal);
+                crate::mod_groups::add_unzipped(self, id, &modpack_name, unzipped);
 
                 if let Err(err) = std::fs::remove_file(modpack_path) {
                     self.send.send_error(format!("Unable to delete original modpack: {err}"));
@@ -1158,10 +1237,13 @@ impl BackendState {
                 _ = channel.send(result);
             },
             MessageToBackend::GetSyncState { channel } => {
-                let result = crate::syncing::get_sync_state(&self.config.lock().get().sync_targets, &mut *self.instance_state.write(), &self.directories);
+                let config = self.config.lock().get().clone();
+                crate::syncing::remember_custom(&config.sync_targets, &self.directories);
+                let result = crate::syncing::get_sync_state(&config.sync_targets, &mut *self.instance_state.write(), &self.directories);
 
                 match result {
-                    Ok(state) => {
+                    Ok(mut state) => {
+                        state.sizing_preset = config.sizing_preset;
                         _ = channel.send(state);
                     },
                     Err(error) => {
@@ -1200,11 +1282,24 @@ impl BackendState {
 
                     other_set.remove(&target);
                     if value {
-                        _ = set.insert(target);
+                        _ = set.insert(target.clone());
                     } else {
                         set.remove(&target);
                     }
                 });
+                if value && crate::syncing::is_custom(&target, is_file) {
+                    crate::syncing::forget_custom(&target, !is_file, &self.directories);
+                    crate::syncing::remember_custom(&write.get().sync_targets, &self.directories);
+                    drop(write);
+                    self.sync_soon("custom sync added");
+                }
+            },
+            MessageToBackend::ForgetCustomSync { target, is_file } => {
+                crate::syncing::forget_custom(&target, is_file, &self.directories);
+                self.sync_soon("custom sync removed");
+            },
+            MessageToBackend::SetSizingPreset { preset } => {
+                self.config.lock().modify(|config| config.sizing_preset = preset);
             },
             MessageToBackend::GetBackendConfiguration { channel } => {
                 _ = channel.send(self.config.lock().get().clone());
@@ -1216,6 +1311,8 @@ impl BackendState {
                     backend_config.jvm_binary = jvm_binary;
                 });
             },
+            MessageToBackend::SetLaunchOptions { options } => self.config.lock().modify(|config| config.launch_options = options),
+            MessageToBackend::SetBackUpWorlds { on } => self.config.lock().modify(|config| config.back_up_worlds = on),
             MessageToBackend::CleanupOldLogFiles { instance: id } => {
                 let mut deleted = 0;
 
@@ -1260,6 +1357,7 @@ impl BackendState {
                 let mut reader = std::io::BufReader::new(file);
                 let Ok(buffer) = reader.fill_buf() else {
                     tracker.set_finished(ProgressTrackerFinishType::Error);
+                    modal_action.set_finished_with_error("Unable to read file".into());
                     return;
                 };
 
@@ -1449,11 +1547,12 @@ impl BackendState {
                         return;
                     };
 
+                    let icon = instance.root_path.join("icon.png");
                     let args = &[
                         "--run-instance",
                         instance.name.as_str()
                     ];
-                    crate::shortcut::create_shortcut(path, &format!("Launch {}", instance.name), &current_exe, args);
+                    crate::shortcut::create_shortcut(path, &format!("Launch {}", instance.name), &current_exe, args, icon.is_file().then_some(&icon));
                 }
             },
             MessageToBackend::RelocateInstance { id, path } => {
@@ -1704,6 +1803,7 @@ impl BackendState {
             },
             MessageToBackend::RemoveFromSkinLibrary { skin } => {
                 SkinManager::remove_skin(&self, skin);
+                self.sync_soon("skin removed");
             },
             MessageToBackend::AddToSkinLibrary { source } => {
                 let (bytes, filename) = match source {
@@ -1788,6 +1888,8 @@ impl BackendState {
                 if let Err(err) = crate::fs::write_safe(&path, &bytes) {
                     log::error!("Error while saving skin: {:?}", err);
                     self.send.send_error("Error while saving skin, see logs for more details");
+                } else {
+                    self.sync_soon("skin added");
                 }
             },
             MessageToBackend::CopyPlayerSkin { username } => {
@@ -1923,6 +2025,8 @@ impl BackendState {
                 if let Err(err) = crate::fs::write_safe(&path, &bytes) {
                     log::error!("CopyPlayerSkin: failed to save skin: {:?}", err);
                     self.send.send_error("Error while saving skin, see logs for more details");
+                } else {
+                    self.sync_soon("skin added");
                 }
             },
             MessageToBackend::Login { account, modal_action } => {
@@ -1948,6 +2052,156 @@ impl BackendState {
                 self.send.send(MessageToFrontend::RootFolderChanged {
                     new_path: self.directories.root_launcher_dir.clone()
                 });
+            },
+            MessageToBackend::SetSyncedFolder(folder) => {
+                // The chosen folder (e.g. in OneDrive) is synced with the local synced folder
+                // while no game is running, instead of being used directly.
+                let context = crate::cloud_sync::SyncContext::new(self);
+                let send = self.send.clone();
+                let root = self.directories.root_launcher_dir.clone();
+                tokio::task::spawn(async move {
+                    context.set_cloud_folder(folder).await;
+                    send.send(MessageToFrontend::RootFolderChanged { new_path: root });
+                });
+            },
+            MessageToBackend::SetInstanceSyncFolder(folder) => {
+                tokio::task::spawn(crate::instance_sync::InstanceSyncContext::new(self).set_folder(folder));
+            },
+            MessageToBackend::SyncInstances => {
+                let context = crate::instance_sync::InstanceSyncContext::new(self);
+                let send = self.send.clone();
+                tokio::task::spawn(async move {
+                    if context.sync_all(true).await {
+                        send.send_success("All instances are synced");
+                    }
+                });
+            },
+            MessageToBackend::StartModSearch { id } => crate::mod_search::start(self, id),
+            MessageToBackend::AnswerModSearch { id, still_broken } => crate::mod_search::answer(self, id, still_broken),
+            MessageToBackend::StopModSearch { id } => crate::mod_search::stop(self, id),
+            MessageToBackend::LoadModGroups { id } => crate::mod_groups::send(self, id),
+            MessageToBackend::SetModGroups { id, groups } => crate::mod_groups::set(self, id, &groups),
+            MessageToBackend::FindMinecraftFolder { path, channel } => {
+                tokio::task::spawn_blocking(move || channel.send(crate::folder_import::find(&path)));
+            },
+            MessageToBackend::ImportMinecraftFolder { folder, modal_action } => {
+                tokio::spawn(crate::folder_import::import(self.clone(), folder, modal_action));
+            },
+            MessageToBackend::LoadBedrock { channel } => {
+                let (directories, cloud_folder) = (self.directories.clone(), self.config.lock().get().cloud_folder.clone());
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::find(&directories, cloud_folder.as_deref())));
+            },
+            MessageToBackend::FindBedrockVersions { channel } => {
+                let directories = self.directories.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock_mac::find_versions(&directories)));
+            },
+            MessageToBackend::RunBedrockTask { task, modal_action, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let result = crate::bedrock_sync::run(task, &backend, modal_action.clone()).await;
+                    modal_action.set_finished();
+                    _ = channel.send(result);
+                });
+            },
+            MessageToBackend::AddBedrockPacks { files, channel } => {
+                let directories = self.directories.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock_download::add_files(&files, &directories)));
+            },
+            MessageToBackend::InstallBedrockFile { file, modal_action, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let installed = crate::bedrock_download::install(&backend, *file, &modal_action).await;
+                    modal_action.set_finished();
+                    _ = channel.send(installed);
+                });
+            },
+            MessageToBackend::ChangeBedrockWorld { path, change, channel } => {
+                let directories = self.directories.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::bedrock_worlds::change(&path, change, directories).await.map_err(|err| err.to_string()));
+                });
+            },
+            MessageToBackend::SetBedrockSync { with, channel } => {
+                let sync = crate::bedrock_sync::BedrockSync::new(self);
+                tokio::spawn(async move {
+                    sync.sync_with(with).await;
+                    _ = channel.send(());
+                });
+            },
+            MessageToBackend::SyncBedrock { channel } => {
+                let sync = crate::bedrock_sync::BedrockSync::new(self);
+                tokio::spawn(async move {
+                    sync.sync_now(true).await;
+                    _ = channel.send(());
+                });
+            },
+            MessageToBackend::DeleteBedrockPack { path, channel } => {
+                let directories = self.directories.clone();
+                tokio::task::spawn_blocking(move || channel.send(crate::bedrock::delete(&path, &directories).map_err(|err| err.to_string())));
+            },
+            MessageToBackend::LoadSharedPack { id, channel } => _ = channel.send(crate::shared_pack::load(self, id)),
+            MessageToBackend::FollowSharedPack { source, modal_action } => {
+                tokio::spawn(crate::shared_pack::follow(self.clone(), source, modal_action));
+            },
+            MessageToBackend::UpdateSharedPack { id, modal_action } => {
+                tokio::spawn(crate::shared_pack::update_now(self.clone(), id, modal_action));
+            },
+            MessageToBackend::UnfollowSharedPack { id } => crate::shared_pack::unfollow(self, id),
+            MessageToBackend::ShareInstance { id, to, modal_action } => {
+                tokio::spawn(crate::shared_pack::share(self.clone(), id, to, modal_action));
+            },
+            MessageToBackend::SaveInstanceFile { id, path, old, new, keep_old, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::instance_files::save(backend, id, path, &old, &new, keep_old).await.map_err(|err| err.to_string()));
+                });
+            },
+            MessageToBackend::DeleteInstanceFile { id, path, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::instance_files::delete(backend, id, path).await.map_err(|err| err.to_string()));
+                });
+            },
+            MessageToBackend::DeleteScreenshot { id, filename, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::screenshots::delete(backend, id, filename).await.map_err(|err| err.to_string()));
+                });
+            },
+            MessageToBackend::LoadWorldExtras { id, world, channel } => _ = channel.send(crate::worlds::extras(self, id, &world)),
+            MessageToBackend::ScanWorld { id, world, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let channel = Arc::new(channel);
+                    let result = crate::worlds::scan(backend, id, world, { let channel = channel.clone(); move || channel.is_closed() }).await;
+                    if let Some(channel) = Arc::into_inner(channel) {
+                        _ = channel.send(result.map_err(|err| err.to_string()));
+                    }
+                });
+            },
+            MessageToBackend::ChangeWorld { id, world, change, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let result = crate::worlds::change(backend.clone(), id, world, change).await.map_err(|err| err.to_string());
+                    // Nobody is looking at the window any more.
+                    if let Err(Err(err)) = channel.send(result) {
+                        backend.send.send_error(format!("Unable to change the world: {err}"));
+                    }
+                });
+            },
+            MessageToBackend::FindListedContent { id, text, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::mod_list::find(backend, id, &text).await.map_err(|err| err.to_string()));
+                });
+            },
+            MessageToBackend::RemoveUnusedMods { id, files } => crate::dependencies::remove_unused(self, id, &files),
+            MessageToBackend::FindOldVersions { content } => {
+                tokio::spawn(crate::local_file::find_old_versions(self.clone(), content));
+            },
+            MessageToBackend::UndoLastUpdate { id } => crate::undo_update::undo(self, id),
+            MessageToBackend::RestoreDeletedInstance { entry } => {
+                crate::recently_deleted::restore_instance(self, &entry);
             }
         }
     }
@@ -1955,6 +2209,7 @@ impl BackendState {
     async fn start_instance(
         self: &Arc<Self>,
         id: InstanceID,
+        account: Option<Uuid>,
         quick_play: Option<QuickPlayLaunch>,
         live_game_output: Option<tokio::sync::oneshot::Sender<tokio::sync::mpsc::UnboundedReceiver<GameOutputMsg>>>,
         modal_action: ModalAction
@@ -1987,6 +2242,7 @@ impl BackendState {
             modal_action.set_finished();
             drop(keepalive);
             if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+                instance.synced_for_launch = false;
                 if let Some(launch_keepalive) = &instance.launch_keepalive && !launch_keepalive.is_alive() {
                     instance.launch_keepalive = None;
                 }
@@ -1995,7 +2251,7 @@ impl BackendState {
             }
         }
 
-        let Some(login_info) = self.get_login_info(&modal_action, configuration.preferred_account).await else {
+        let Some(login_info) = self.get_login_info(&modal_action, account.or(configuration.preferred_account)).await else {
             modal_action.set_finished_with_error("Unable to log in to Minecraft account".into());
             return;
         };
@@ -2004,6 +2260,31 @@ impl BackendState {
             return;
         }
         modal_action.clear_trackers();
+
+        // Bring down what other computers changed before the game starts using the files.
+        let sync_tracker = modal_action.push_tracker("Syncing with the cloud folder".into());
+        crate::cloud_sync::SyncContext::new(self).sync_now("before launch").await;
+        let instance_dir = self.instance_state.read().instances.get(id).map(|instance| instance.root_path.clone());
+        if let Some(instance_dir) = instance_dir {
+            crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance_dir).await;
+        }
+        {
+            // From here on, a sync because another game closed leaves the files alone.
+            let _guard = crate::cloud_sync::SYNC_LOCK.lock().await;
+            if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+                instance.synced_for_launch = true;
+            }
+        }
+        tokio::select! {
+            _ = crate::shared_pack::update_before_launch(self, id, &modal_action) => {},
+            _ = modal_action.request_cancel.cancelled() => return,
+        }
+        // The sync may have changed the instance's settings
+        if let Some(instance) = self.instance_state.write().instances.get_mut(id) {
+            configuration = instance.configuration.get().clone();
+        }
+        crate::launch::apply_global_launch_defaults(&mut configuration, self.config.lock().get());
+        drop(sync_tracker);
 
         tokio::select! {
             _ = self.prelaunch(id, &modal_action) => {},
@@ -2123,7 +2404,7 @@ impl BackendState {
         Some(id)
     }
 
-    fn extract_skin_url_from_profile(profile_json: &str) -> Option<Arc<str>> {
+    pub(crate) fn extract_skin_url_from_profile(profile_json: &str) -> Option<Arc<str>> {
         use base64::Engine;
         let parsed: serde_json::Value = serde_json::from_str(profile_json).ok()?;
         for prop in parsed["properties"].as_array()? {

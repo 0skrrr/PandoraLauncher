@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::{path::Path, sync::Arc};
 
 use bridge::{handle::BackendHandle, import::{ImportFromOtherLauncherJob, OtherLauncher}, message::MessageToBackend, modal_action::ModalAction};
@@ -11,6 +12,7 @@ use strum::IntoEnumIterator;
 use crate::{component::{path_label::PathLabel, responsive_grid::ResponsiveGrid}, entity::{DataEntities, instance::InstanceEntries}, icon::PandoraIcon, pages::page::Page};
 
 pub struct ImportPage {
+    data: DataEntities,
     backend_handle: BackendHandle,
     instances: Entity<InstanceEntries>,
     import_from: Option<OtherLauncher>,
@@ -27,6 +29,7 @@ pub struct ImportPage {
 impl ImportPage {
     pub fn new(data: &DataEntities, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
+            data: data.clone(),
             backend_handle: data.backend_handle.clone(),
             instances: data.instances.clone(),
             import_from: None,
@@ -116,9 +119,19 @@ impl Render for ImportPage {
                                  page.import_from_path = Some(PathLabel::new(default_path.clone(), true));
                                  page.import_job = None;
                                  page.get_import_job(launcher, default_path, cx);
-                             }))
+                             })).pixel(PxButtonKind::Secondary)
                      })
                 })
+                .child(Button::new("minecraft-folder")
+                    .label(t::import_folder::button())
+                    .w_full()
+                    .on_click(cx.listener(|page, _, window, cx| crate::modals::import_folder::pick(page.data.clone(), window, cx)))
+                    .pixel(PxButtonKind::Secondary))
+                .child(Button::new("shared-pack")
+                    .label(t::shared_pack::follow_title())
+                    .w_full()
+                    .on_click(cx.listener(|page, _, window, cx| crate::modals::shared_pack::follow(page.data.backend_handle.clone(), window, cx)))
+                    .pixel(PxButtonKind::Secondary))
                 .child(Button::new("mrpack")
                     .label(t::import::from::modrinth())
                     .w_full()
@@ -149,7 +162,7 @@ impl Render for ImportPage {
                                 crate::modals::generic::show_notification(window, cx, t::instance::content::install::error().into(), modal_action);
                             });
                         })
-                    })))
+                    })).pixel(PxButtonKind::Secondary))
             );
 
         if let Some(import_from) = self.import_from {
@@ -188,16 +201,16 @@ impl Render for ImportPage {
 
             if let Some(path) = &self.import_from_path {
                 import_box = import_box
-                    .child(path.button("select-folder").on_click(pick_folder));
+                    .child(path.button("select-folder").on_click(pick_folder).pixel(PxButtonKind::Secondary));
             } else {
                 import_box = import_box
-                    .child(Button::new("select-folder").success().label(t::import::select_folder::label()).on_click(pick_folder));
+                    .child(Button::new("select-folder").success().label(t::import::select_folder::label()).on_click(pick_folder).pixel(PxButtonKind::Primary));
             }
 
             if let Some(import_job) = &self.import_job {
                 import_box = import_box.child(h_flex()
                     .gap_2()
-                    .text_color(cx.theme().button_success_foreground)
+                    .text_color(cx.theme().success)
                     .child(PandoraIcon::Check)
                     .child(t::import::detected_files())
                 );
@@ -287,12 +300,12 @@ impl Render for ImportPage {
 
                         let title = SharedString::new(label.clone());
                         crate::modals::generic::show_modal(window, cx, title, t::import::error_importing().into(), modal_action);
-                    }))
+                    })).pixel_if(can_import, PxButtonKind::Primary)
                 );
             } else if self._get_import_job_task.is_ready() {
                 import_box = import_box.child(h_flex()
                     .gap_2()
-                    .text_color(cx.theme().button_danger_foreground)
+                    .text_color(cx.theme().danger)
                     .child(PandoraIcon::TriangleAlert)
                     .child(t::import::no_detected_files())
                 );

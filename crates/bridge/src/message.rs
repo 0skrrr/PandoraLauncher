@@ -3,7 +3,7 @@ use std::{
 };
 
 use schema::{
-    backend_config::{BackendConfig, ProxyConfig}, instance::{
+    backend_config::{BackendConfig, LaunchOptions, ProxyConfig}, instance::{
         InstanceConfiguration, InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration,
         InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration, InstanceSystemLibrariesConfiguration, InstanceWrapperCommandConfiguration, UpdateChannel,
     }, loader::Loader, minecraft_profile::{MinecraftProfileCape, SkinVariant}, pandora_update::UpdatePrompt, quickplay::QuickplayPreset, unique_bytes::UniqueBytes
@@ -22,6 +22,8 @@ pub enum ExportFormat {
     Zip,
     Modrinth,
     Curseforge,
+    /// The mods that a server needs and their settings.
+    Server,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +53,8 @@ pub struct ExportOptions {
     pub include_logs: bool,
     pub include_cache: bool,
     pub include_synced: bool,
+    /// Leaves out everything in `.minecraft` that isn't in one of these folders.
+    pub only_folders: Option<&'static [&'static str]>,
     pub modrinth: ExportModrinthOptions,
     pub curseforge: ExportCurseforgeOptions,
 }
@@ -109,6 +113,42 @@ pub enum MessageToBackend {
         id: InstanceID,
         disable_file_syncing: bool,
     },
+    SetDiscordActivity {
+        on: bool,
+    },
+    /// The skins of players the game showed, newest first.
+    FindSkinsMet {
+        channel: tokio::sync::oneshot::Sender<Vec<crate::skins_met::SkinMet>>,
+    },
+    /// Looks up whose skins they are, with the names in the logs of every instance.
+    FindSkinNames {
+        channel: tokio::sync::oneshot::Sender<Vec<crate::skins_met::SkinMet>>,
+        modal_action: ModalAction,
+    },
+    /// Looks for files that Pandora downloaded and that no instance uses.
+    FindUnusedFiles {
+        channel: tokio::sync::oneshot::Sender<crate::unused_files::UnusedFiles>,
+    },
+    /// Answers with how many bytes were deleted, or `None` if a game is running.
+    DeleteUnusedFiles {
+        kinds: Vec<crate::unused_files::UnusedKind>,
+        channel: tokio::sync::oneshot::Sender<Option<u64>>,
+    },
+    /// Turns the sync of one file or folder on or off for one instance.
+    SetInstanceSync {
+        id: InstanceID,
+        target: Arc<str>,
+        on: bool,
+    },
+    /// Whether new instances take their settings from this one.
+    SetDefaultInstance {
+        id: InstanceID,
+        value: bool,
+    },
+    SetInstanceHideStarterTips {
+        id: InstanceID,
+        hide_starter_tips: bool,
+    },
     SetInstanceSandboxing {
         id: InstanceID,
         sandbox: bool,
@@ -150,6 +190,8 @@ pub enum MessageToBackend {
     },
     StartInstance {
         id: InstanceID,
+        /// Instead of the account that the instance uses.
+        account: Option<Uuid>,
         quick_play: Option<QuickPlayLaunch>,
         live_game_output: Option<tokio::sync::oneshot::Sender<tokio::sync::mpsc::UnboundedReceiver<GameOutputMsg>>>,
         modal_action: ModalAction,
@@ -247,10 +289,24 @@ pub enum MessageToBackend {
         jvm_flags: Option<InstanceJvmFlagsConfiguration>,
         jvm_binary: Option<InstanceJvmBinaryConfiguration>,
     },
+    SetLaunchOptions {
+        options: LaunchOptions,
+    },
+    SetBackUpWorlds {
+        on: bool,
+    },
+    SetSizingPreset {
+        preset: u8,
+    },
     SetSyncing {
         target: Arc<str>,
         is_file: bool,
         value: bool,
+    },
+    /// Removes a custom file or folder that is off from the list.
+    ForgetCustomSync {
+        target: Arc<str>,
+        is_file: bool,
     },
     CleanupOldLogFiles {
         instance: InstanceID,
@@ -336,6 +392,144 @@ pub enum MessageToBackend {
         group: Arc<str>
     },
     SetLauncherRootFolder(std::path::PathBuf),
+    SetSyncedFolder(std::path::PathBuf),
+    /// Sets the folder instances are synced with other computers through, and syncs with it.
+    SetInstanceSyncFolder(std::path::PathBuf),
+    SyncInstances,
+    /// Starts looking for the mod that breaks an instance.
+    StartModSearch { id: InstanceID },
+    AnswerModSearch { id: InstanceID, still_broken: bool },
+    StopModSearch { id: InstanceID },
+    UndoLastUpdate { id: InstanceID },
+    /// Answered with `ModGroupsChanged`.
+    LoadModGroups { id: InstanceID },
+    SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
+    /// Answers `None` if there's no Minecraft in the folder.
+    FindMinecraftFolder {
+        path: Arc<Path>,
+        channel: tokio::sync::oneshot::Sender<Option<crate::folder_import::FoundFolder>>,
+    },
+    /// Copies a Minecraft folder into a new instance.
+    ImportMinecraftFolder {
+        folder: crate::folder_import::FoundFolder,
+        modal_action: ModalAction,
+    },
+    LoadBedrock {
+        channel: tokio::sync::oneshot::Sender<crate::bedrock::Bedrock>,
+    },
+    /// Answers the versions that can be downloaded on a Mac.
+    FindBedrockVersions {
+        channel: tokio::sync::oneshot::Sender<crate::bedrock::BedrockVersions>,
+    },
+    /// Answers when the task is finished. For `Play` that's when the game is closed.
+    RunBedrockTask {
+        task: crate::bedrock::BedrockTask,
+        modal_action: ModalAction,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Adds the packs in these `.mcpack` and `.mcaddon` files, and on a Mac also worlds.
+    AddBedrockPacks {
+        files: Vec<PathBuf>,
+        channel: tokio::sync::oneshot::Sender<Result<crate::bedrock::BedrockInstalled, String>>,
+    },
+    /// Downloads an add-on or world with what it needs, and adds the packs in it.
+    InstallBedrockFile {
+        file: Box<schema::curseforge::CurseforgeFile>,
+        modal_action: ModalAction,
+        channel: tokio::sync::oneshot::Sender<Result<crate::bedrock::BedrockInstalled, String>>,
+    },
+    ChangeBedrockWorld {
+        path: Arc<str>,
+        change: crate::bedrock::BedrockWorldChange,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Sets what Bedrock's worlds and packs are synced with, and syncs.
+    SetBedrockSync {
+        with: crate::bedrock::BedrockSyncWith,
+        channel: tokio::sync::oneshot::Sender<()>,
+    },
+    SyncBedrock {
+        channel: tokio::sync::oneshot::Sender<()>,
+    },
+    /// Moves a pack to Recently deleted.
+    DeleteBedrockPack {
+        path: Arc<str>,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    LoadSharedPack {
+        id: InstanceID,
+        channel: tokio::sync::oneshot::Sender<crate::shared_pack::SharedPack>,
+    },
+    /// Makes an instance that gets the pack at `source`, a link or a file, and its new versions.
+    FollowSharedPack {
+        source: Arc<str>,
+        modal_action: ModalAction,
+    },
+    UpdateSharedPack {
+        id: InstanceID,
+        modal_action: ModalAction,
+    },
+    UnfollowSharedPack {
+        id: InstanceID,
+    },
+    /// Saves the instance as a pack that others can follow.
+    ShareInstance {
+        id: InstanceID,
+        to: PathBuf,
+        modal_action: ModalAction,
+    },
+    /// Changes the text of a file, unless it's no longer `old`. The path is relative to `.minecraft`.
+    SaveInstanceFile {
+        id: InstanceID,
+        path: crate::safe_path::SafePath,
+        old: String,
+        new: String,
+        /// Copy the old file to Recently deleted.
+        keep_old: bool,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Moves a file to Recently deleted. The path is relative to `.minecraft`.
+    DeleteInstanceFile {
+        id: InstanceID,
+        path: crate::safe_path::SafePath,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Moves a screenshot to Recently deleted.
+    DeleteScreenshot {
+        id: InstanceID,
+        filename: Arc<str>,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    LoadWorldExtras {
+        id: InstanceID,
+        world: crate::safe_path::SafePath,
+        channel: tokio::sync::oneshot::Sender<crate::worlds::WorldExtras>,
+    },
+    /// Stops when the other end of `channel` is dropped.
+    ScanWorld {
+        id: InstanceID,
+        world: crate::safe_path::SafePath,
+        channel: tokio::sync::oneshot::Sender<Result<crate::worlds::WorldScan, String>>,
+    },
+    ChangeWorld {
+        id: InstanceID,
+        world: crate::safe_path::SafePath,
+        change: crate::worlds::WorldChange,
+        channel: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Looks up what is in a pasted list. The answer is an error message if that fails.
+    FindListedContent {
+        id: InstanceID,
+        text: String,
+        channel: tokio::sync::oneshot::Sender<Result<crate::mod_list::FoundList, String>>,
+    },
+    RemoveUnusedMods { id: InstanceID, files: Vec<Arc<str>> },
+    /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
+    FindOldVersions { content: ContentInstall },
+    /// Moves an entry of the Recently deleted folder back into the instances folder.
+    RestoreDeletedInstance {
+        entry: Arc<str>,
+    },
 }
 
 #[derive(Debug)]
@@ -364,6 +558,32 @@ pub enum MessageToFrontend {
         configuration: InstanceConfiguration,
         playtime: InstancePlaytime,
         status: InstanceStatus,
+    },
+    InstanceCrashed {
+        id: InstanceID,
+        report: crate::crash::CrashReport,
+    },
+    ModSearchUpdated {
+        id: InstanceID,
+        status: Option<crate::mod_search::ModSearchStatus>,
+    },
+    /// Deleting a mod left these without a mod that needs them.
+    UnusedModsFound {
+        id: InstanceID,
+        mods: Vec<crate::dependencies::UnusedMod>,
+    },
+    ModGroupsChanged {
+        id: InstanceID,
+        groups: Vec<schema::mod_groups::ModGroup>,
+    },
+    OldVersionsFound {
+        content: ContentInstall,
+        /// For each file in `content`.
+        old_versions: Vec<Option<crate::local_file::OldVersion>>,
+    },
+    LastUpdateChanged {
+        id: InstanceID,
+        last_update: Option<crate::undo_update::LastUpdate>,
     },
     InstancePlaytimeUpdated {
         id: InstanceID,
@@ -436,6 +656,7 @@ pub struct SyncState {
     pub sync_folder: Arc<Path>,
     pub targets: BTreeMap<Arc<str>, SyncTargetState>,
     pub total_count: usize,
+    pub sizing_preset: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

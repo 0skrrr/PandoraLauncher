@@ -1,3 +1,5 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_field::PixelField;
 use std::{collections::HashSet, sync::Arc};
 
 use bridge::{handle::BackendHandle, message::{MessageToBackend, SyncState}, safe_path::SafePath};
@@ -137,6 +139,29 @@ impl SyncingPage {
     }
 }
 
+impl SyncingPage {
+    fn create_sizing_preset_entry(&self, current: u8, info: Hsla, cx: &mut Context<Self>) -> Div {
+        let labels = [t::instance::sync::sizing_preset_off(), "1".into(), "2".into(), "3".into()];
+        let mut group = crate::component::pixel_tabs::PxSegmented::new("sizing_preset").selected(current as usize);
+        for label in labels {
+            group = group.item(label, None);
+        }
+        let page = cx.entity();
+        let group = group.on_select(move |index, _, cx| page.update(cx, |page, cx| {
+            let preset = index as u8;
+            page.backend_handle.send(MessageToBackend::SetSizingPreset { preset });
+            if let Some(sync_state) = &mut page.sync_state {
+                sync_state.sizing_preset = preset;
+            }
+            cx.notify();
+        }));
+
+        v_flex().gap_1().pl_6()
+            .child(h_flex().gap_2p5().child(t::instance::sync::sizing_preset()).child(group))
+            .child(div().text_sm().text_color(info).child(t::instance::sync::sizing_preset_desc()))
+    }
+}
+
 impl Page for SyncingPage {
     fn controls(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         gpui::Empty
@@ -166,20 +191,21 @@ impl Render for SyncingPage {
             .child(t::instance::sync::description())
             .child(Button::new("open").info().icon(PandoraIcon::FolderOpen).label(t::instance::sync::open_folder()).on_click(move |_, window, cx| {
                 crate::open_folder(&sync_folder, window, cx);
-            }))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::files()))
+            }).pixel(PxButtonKind::Secondary))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::files()))
             .child(self.create_entry(sync_state, "options.txt".into(), true,  t::instance::sync::targets::options().into(), warning, info, cx))
+            .child(self.create_sizing_preset_entry(sync_state.sizing_preset, info, cx))
             .child(self.create_entry(sync_state, "servers.dat".into(), true, t::instance::sync::targets::servers().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "command_history.txt".into(), true, t::instance::sync::targets::commands().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "hotbar.nbt".into(), true, t::instance::sync::targets::hotbars().into(), warning, info, cx))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::folders()))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::folders()))
             .child(self.create_entry(sync_state, "saves".into(), false, t::instance::sync::targets::saves().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "config".into(), false, t::instance::sync::targets::config().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "screenshots".into(), false, t::instance::sync::targets::screenshots().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "resourcepacks".into(), false, t::instance::sync::targets::resourcepacks().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "downloads".into(), false, t::instance::sync::targets::downloads().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "shaderpacks".into(), false, t::instance::sync::targets::shaderpacks().into(), warning, info, cx))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::mods()))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::mods()))
             .child(self.create_entry(sync_state, "flashback".into(), false, t::instance::sync::targets::flashback().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "Distant_Horizons_server_data".into(), false, t::instance::sync::targets::dh().into(), warning, info, cx))
             .child(self.create_entry(sync_state, ".voxy".into(), false, t::instance::sync::targets::voxy().into(), warning, info, cx))
@@ -187,9 +213,10 @@ impl Render for SyncingPage {
             .child(self.create_entry(sync_state, "journeymap".into(), false, t::instance::sync::targets::journeymap().into(), warning, info, cx))
             .child(self.create_entry(sync_state, ".bobby".into(), false, t::instance::sync::targets::bobby().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "schematics".into(), false, t::instance::sync::targets::litematic().into(), warning, info, cx))
-            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().child(t::instance::sync::custom()))
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::custom()))
+            .child(div().text_sm().text_color(info).child(t::instance::sync::custom_desc()))
             .children(sync_state.targets.iter().filter_map(|(name, state)| {
-                if !state.enabled || NAMED_SYNC_TARGETS.contains(&**name) {
+                if NAMED_SYNC_TARGETS.contains(&**name) {
                     return None;
                 }
                 let label = if state.is_file {
@@ -197,12 +224,23 @@ impl Render for SyncingPage {
                 } else {
                     t::instance::sync::sync_name_folder(&name)
                 };
-                Some(self.create_entry(sync_state, name.clone(), state.is_file, label.into(), warning, info, cx))
+                let entry = self.create_entry(sync_state, name.clone(), state.is_file, label.into(), warning, info, cx);
+                let (target, is_file) = (name.clone(), state.is_file);
+                Some(entry.when(!state.enabled && !self.loading.contains(name), |entry| {
+                    entry.child(Button::new(format!("forget_{name}")).text().compact().icon(PandoraIcon::Trash2).tooltip(t::instance::sync::forget())
+                        .on_click(cx.listener(move |page, _, _, cx| {
+                            page.backend_handle.send(MessageToBackend::ForgetCustomSync { target: target.clone(), is_file });
+                            if let Some(sync_state) = &mut page.sync_state {
+                                sync_state.targets.remove(&target);
+                            }
+                            cx.notify();
+                        })))
+                }))
             }))
             .child(h_flex()
                 .w_full()
                 .gap_2()
-                .child(Input::new(&self.custom_input_state).max_w_128())
+                .child(Input::new(&self.custom_input_state).max_w_128().pixel_field(cx))
                 .child(Button::new("custom_file").label(t::instance::sync::sync_file()).on_click(cx.listener(|page, _, window, cx| {
                     let input = page.custom_input_state.read(cx).value();
                     let input = input.as_str().trim_ascii();
@@ -222,7 +260,7 @@ impl Render for SyncingPage {
 
                         page.custom_input_state.update(cx, |state, cx| state.set_value("", window, cx));
                     }
-                })))
+                })).pixel(PxButtonKind::Secondary))
                 .child(Button::new("custom_folder").label(t::instance::sync::sync_folder()).on_click(cx.listener(|page, _, window, cx| {
                     let input = page.custom_input_state.read(cx).value();
                     let input = input.as_str().trim_ascii();
@@ -242,7 +280,7 @@ impl Render for SyncingPage {
 
                         page.custom_input_state.update(cx, |state, cx| state.set_value("", window, cx));
                     }
-                }))));
+                })).pixel(PxButtonKind::Secondary)));
 
         content
     }

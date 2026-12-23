@@ -1,3 +1,6 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_dialog::PixelDialog;
+use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
 use bridge::{
@@ -54,6 +57,7 @@ impl ExportInstanceModalState {
             SharedString::new_static(t::instance::export::format::zip()),
             SharedString::new_static(t::instance::export::format::modrinth()),
             SharedString::new_static(t::instance::export::format::curseforge()),
+            SharedString::new_static(t::instance::export::format::server()),
         ];
         let format_select_state = cx.new(|cx| {
             let mut state = SelectState::new(format_options.clone(), None, window, cx);
@@ -115,6 +119,7 @@ impl ExportInstanceModalState {
                 0 => ExportFormat::Zip,
                 1 => ExportFormat::Modrinth,
                 2 => ExportFormat::Curseforge,
+                3 => ExportFormat::Server,
                 _ => ExportFormat::Zip,
             };
             cx.notify();
@@ -162,6 +167,7 @@ impl ExportInstanceModalState {
             include_logs: self.include_logs,
             include_cache: self.include_cache,
             include_synced: self.include_synced,
+            only_folders: None,
             modrinth: ExportModrinthOptions {
                 name: name.into(),
                 version: version.into(),
@@ -177,7 +183,7 @@ impl ExportInstanceModalState {
     }
 
     pub fn render(&mut self, dialog: gpui_component::dialog::Dialog, _window: &mut Window, cx: &mut Context<Self>) -> gpui_component::dialog::Dialog {
-        let format_group = Select::new(&self.format_select_state);
+        let format_group = Select::new(&self.format_select_state).pixel_field(cx);
 
         let common_options = v_flex()
             .gap_2()
@@ -224,15 +230,15 @@ impl ExportInstanceModalState {
 
         let modrinth_options = v_flex()
             .gap_2()
-            .child(labelled(t::instance::export::name(), Input::new(&self.name_input)))
-            .child(labelled(t::instance::export::version(), Input::new(&self.version_input)))
-            .child(labelled(t::instance::export::summary(), Textarea::new(&self.modrinth_summary_input)));
+            .child(labelled(t::instance::export::name(), Input::new(&self.name_input).pixel_field(cx)))
+            .child(labelled(t::instance::export::version(), Input::new(&self.version_input).pixel_field(cx)))
+            .child(labelled(t::instance::export::summary(), Textarea::new(&self.modrinth_summary_input).pixel_field(cx)));
 
         let curseforge_options = v_flex()
             .gap_2()
-            .child(labelled(t::instance::export::name(), Input::new(&self.name_input)))
-            .child(labelled(t::instance::export::version(), Input::new(&self.version_input)))
-            .child(labelled(t::instance::export::author(), Input::new(&self.curseforge_author_input)))
+            .child(labelled(t::instance::export::name(), Input::new(&self.name_input).pixel_field(cx)))
+            .child(labelled(t::instance::export::version(), Input::new(&self.version_input).pixel_field(cx)))
+            .child(labelled(t::instance::export::author(), Input::new(&self.curseforge_author_input).pixel_field(cx)))
             .child(h_flex()
                 .gap_2()
                 .child(Checkbox::new("curseforge_ram")
@@ -245,13 +251,16 @@ impl ExportInstanceModalState {
                 .child(NumberInput::new(&self.curseforge_recommended_ram_input)
                     .small()
                     .suffix(t::common::size::mib())
-                    .disabled(!self.curseforge_recommended_ram_enabled))
+                    .disabled(!self.curseforge_recommended_ram_enabled).pixel_field(cx))
             );
 
         let content = v_flex()
             .gap_3()
             .child(labelled(t::instance::export::format::label(), format_group))
-            .child(labelled(t::instance::export::options(), common_options))
+            .map(|this| match self.format {
+                ExportFormat::Server => this.child(t::instance::export::server_about()),
+                _ => this.child(labelled(t::instance::export::options(), common_options)),
+            })
             .when(self.format == ExportFormat::Modrinth, |this| {
                 this.child(labelled(t::instance::export::modrinth_options(), modrinth_options))
             })
@@ -260,12 +269,12 @@ impl ExportInstanceModalState {
             });
 
         dialog
-            .title(t::instance::export::title())
+            .pixel_title(t::instance::export::title(), cx)
             .child(content)
             .footer(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
                     .child(Button::new("export")
                         .label(t::instance::export::action())
                         .success()
@@ -288,6 +297,7 @@ impl ExportInstanceModalState {
                                     ExportFormat::Zip => format!("{}.zip", instance_name),
                                     ExportFormat::Modrinth => format!("{}.mrpack", instance_name),
                                     ExportFormat::Curseforge => format!("{}.zip", instance_name),
+                                    ExportFormat::Server => format!("{} server.zip", instance_name),
                                 };
 
                                 let user_dirs = directories::UserDirs::new();
@@ -308,7 +318,7 @@ impl ExportInstanceModalState {
                                     let extension = match format {
                                         ExportFormat::Zip => "zip",
                                         ExportFormat::Modrinth => "mrpack",
-                                        ExportFormat::Curseforge => "zip",
+                                        ExportFormat::Curseforge | ExportFormat::Server => "zip",
                                     };
                                     if path.extension().is_none() {
                                         path.set_extension(extension);
@@ -323,7 +333,7 @@ impl ExportInstanceModalState {
                                     });
                                 }).detach();
                             }
-                        })
+                        }).pixel(PxButtonKind::Primary)
                     )
             )
     }

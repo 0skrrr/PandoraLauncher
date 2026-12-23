@@ -1,3 +1,4 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::{cell::RefCell, num::NonZeroUsize, ops::Range, rc::Rc, sync::Arc};
 
 use ftree::FenwickTree;
@@ -73,7 +74,8 @@ impl GameOutput {
 
         Self {
             font: Font {
-                family: SharedString::new_static("Roboto Mono"),
+                // The theme's `font-mono`.
+                family: gpui_component::ActiveTheme::theme(&**cx).mono_font_family.clone(),
                 features: FontFeatures::default(),
                 fallbacks: None,
                 weight: FontWeight::NORMAL,
@@ -1066,12 +1068,30 @@ impl Render for GameOutputRoot {
                 let mut state = root.scroll_handler.state.borrow_mut();
                 state.scrolling = GameOutputScrolling::Top { offset: Pixels::ZERO };
                 cx.notify();
-            })))
+            })).pixel(PxButtonKind::Secondary))
             .child(Button::new("bottom").label(t::common::nav::bottom()).on_click(cx.listener(|root, _, _, cx| {
                 let mut state = root.scroll_handler.state.borrow_mut();
                 state.scrolling = GameOutputScrolling::Bottom;
                 cx.notify();
-            })));
+            })).pixel(PxButtonKind::Secondary))
+            .child(Button::new("copy").label(t::common::copy()).on_click(cx.listener(|root, _, _, cx| {
+                let Some(item_state) = &root.game_output.read(cx).item_state else {
+                    return;
+                };
+                let mut text = String::new();
+                for item in item_state.items.iter().filter(|item| !item.skip) {
+                    let time = match &item.time {
+                        TimeShapedLine::Timestamp(millis) => chrono::DateTime::from_timestamp_millis(*millis)
+                            .map(|t| t.with_timezone(&chrono::Local).time().format("%H:%M:%S%.3f").to_string())
+                            .unwrap_or_default(),
+                        TimeShapedLine::Shaped(shaped) => shaped.text.to_string(),
+                    };
+                    for line in item.text.iter() {
+                        text.push_str(&format!("[{}] [{}] {}\n", time, item.level.text, line));
+                    }
+                }
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            })).pixel(PxButtonKind::Secondary));
 
         v_flex()
             .size_full()

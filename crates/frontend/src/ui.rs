@@ -1,3 +1,5 @@
+mod shell;
+
 use std::{collections::VecDeque, sync::Arc};
 
 use gpui::{prelude::*, *};
@@ -11,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     component::{generic_title_bar::TitleBarState, main_title_bar::MainTitleBar, menu::{MenuGroup, MenuGroupItem}, page_path::PagePath, resize_panel::{ResizePanel, ResizePanelState}, shrinking_text::ShrinkingText}, entity::{
         DataEntities, account::AccountExt, instance::{InstanceAddedEvent, InstanceEntries, InstanceEntry, InstanceModifiedEvent, InstanceMovedToTopEvent, InstanceRemovedEvent}
-    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
+    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{bedrock_browse_page::BedrockBrowsePage, bedrock_page::BedrockPage, home_page::HomePage, library_page::LibraryPage, curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, screenshots_page::ScreenshotsPage, skins_met_page::SkinsMetPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
 };
 
 pub struct LauncherUI {
@@ -37,7 +39,6 @@ pub const MAX_SIDEBAR_WIDTH: f32 = 225.0;
 #[derive(Default, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Hash, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum PageType {
-    #[default]
     Quickplay,
     Instances,
     Skins,
@@ -49,6 +50,13 @@ pub enum PageType {
     },
     Import,
     Syncing,
+    Library,
+    Screenshots,
+    SkinsMet,
+    Bedrock,
+    BedrockBrowse,
+    #[default]
+    Home,
     ModrinthProject {
         project_id: SharedString,
         project_title: SharedString,
@@ -81,6 +89,12 @@ impl PageType {
             },
             PageType::Import => t::import::label().into(),
             PageType::Syncing => t::instance::sync::label().into(),
+            PageType::Library => t::shell::library().into(),
+            PageType::Screenshots => t::screenshots::title().into(),
+            PageType::SkinsMet => t::skins_met::title().into(),
+            PageType::Bedrock => t::bedrock::title().into(),
+            PageType::BedrockBrowse => t::bedrock::find().into(),
+            PageType::Home => t::shell::home().into(),
             PageType::ModrinthProject { project_title, .. } => project_title.clone(),
             PageType::InstancePage { name } => {
                 InstanceEntries::find_title_by_name(&data.instances, name, cx)
@@ -99,6 +113,12 @@ pub enum LauncherPage {
     Curseforge(Entity<CurseforgeSearchPage>),
     Import(Entity<ImportPage>),
     Syncing(Entity<SyncingPage>),
+    Library(Entity<LibraryPage>),
+    Screenshots(Entity<ScreenshotsPage>),
+    SkinsMet(Entity<SkinsMetPage>),
+    Bedrock(Entity<BedrockPage>),
+    BedrockBrowse(Entity<BedrockBrowsePage>),
+    Home(Entity<HomePage>),
     ModrinthProject(Entity<ModrinthProjectPage>),
     InstancePage(Entity<InstancePage>),
 }
@@ -119,6 +139,12 @@ impl LauncherPage {
             LauncherPage::Curseforge(entity) => process(entity, window, cx),
             LauncherPage::Import(entity) => process(entity, window, cx),
             LauncherPage::Syncing(entity) => process(entity, window, cx),
+            LauncherPage::Library(entity) => process(entity, window, cx),
+            LauncherPage::Screenshots(entity) => process(entity, window, cx),
+            LauncherPage::SkinsMet(entity) => process(entity, window, cx),
+            LauncherPage::Bedrock(entity) => process(entity, window, cx),
+            LauncherPage::BedrockBrowse(entity) => process(entity, window, cx),
+            LauncherPage::Home(entity) => process(entity, window, cx),
             LauncherPage::ModrinthProject(entity) => process(entity, window, cx),
             LauncherPage::InstancePage(entity) => process(entity, window, cx),
         };
@@ -323,6 +349,24 @@ impl LauncherUI {
             PageType::Syncing => {
                 Ok(LauncherPage::Syncing(cx.new(|cx| SyncingPage::new(data, window, cx))))
             },
+            PageType::Library => {
+                Ok(LauncherPage::Library(cx.new(|cx| LibraryPage::new(data, window, cx))))
+            },
+            PageType::SkinsMet => {
+                Ok(LauncherPage::SkinsMet(cx.new(|cx| SkinsMetPage::new(data, window, cx))))
+            },
+            PageType::Screenshots => {
+                Ok(LauncherPage::Screenshots(cx.new(|cx| ScreenshotsPage::new(data, window, cx))))
+            },
+            PageType::Bedrock => {
+                Ok(LauncherPage::Bedrock(cx.new(|cx| BedrockPage::new(data, window, cx))))
+            },
+            PageType::BedrockBrowse => {
+                Ok(LauncherPage::BedrockBrowse(cx.new(|cx| BedrockBrowsePage::new(data, window, cx))))
+            },
+            PageType::Home => {
+                Ok(LauncherPage::Home(cx.new(|cx| HomePage::new(data, window, cx))))
+            },
             PageType::ModrinthProject { project_id, install_for, project_title } => {
                 let install_for_id = install_for.as_ref().map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
 
@@ -383,7 +427,8 @@ impl LauncherUI {
         match Self::create_page(&self.data, page, window, cx) {
             Ok(page) => {
                 let previous_page = std::mem::replace(&mut self.page, page);
-                if page_path.contains(&previous_page_type) {
+                // The add-ons can change while looking for more, so that page is made again.
+                if page_path.contains(&previous_page_type) && previous_page_type != PageType::Bedrock {
                     self.previous_pages.insert(previous_page_type, previous_page);
                 }
                 self.previous_pages.retain(|k, _| page_path.contains(k));
@@ -445,6 +490,10 @@ impl Render for LauncherUI {
             (config.main_page.clone(), !config.hide_skins, config.sidebar_width == ICONIZED_SIDEBAR_WIDTH, config.show_sidebar_icons, config.show_quickplay_page)
         };
 
+        if let Some(sidebar) = self.render_shell_sidebar(&page_type, iconized_sidebar, window, cx) {
+            return ResizePanel::new(&self.sidebar_state, sidebar, self.page.clone().render(&self, window, cx));
+        }
+
         let page_groups: &[(&'static str, &[(bool, &'static str, PandoraIcon, PageType)])] = &[
             ("Minecraft", &[
                 (show_quickplay_page, t::quickplay::title(), PandoraIcon::Rocket, PageType::Quickplay),
@@ -499,7 +548,7 @@ impl Render for LauncherUI {
                                 let icon_path = instance.configuration.instance_fallback_icon
                                     .map(|s| s.as_str())
                                     .unwrap_or("icons/box.svg");
-                                Icon::default().path(icon_path).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                                Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
                             };
                             this.icon(icon)
                         })
@@ -579,7 +628,7 @@ impl Render for LauncherUI {
                         let icon_path = instance.configuration.instance_fallback_icon
                             .map(|s| s.as_str())
                             .unwrap_or("icons/box.svg");
-                        Icon::default().path(icon_path).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                        Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
                     };
 
                     group = group.child(div()
@@ -782,7 +831,7 @@ impl Render for LauncherUI {
     }
 }
 
-fn open_bug_report_url(window: &mut Window, cx: &mut App) {
+pub(crate) fn open_bug_report_url(window: &mut Window, cx: &mut App) {
     let mut body = String::from(r#"## Description of bug
 (Write here)
 

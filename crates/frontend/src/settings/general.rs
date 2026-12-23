@@ -1,9 +1,11 @@
+use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
+use bridge::message::MessageToBackend;
 use gpui::*;
 use gpui_component::select::{Select, SelectEvent};
 
-use crate::{component::named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem, SearchableNamedDropdown}, interface_config::{InterfaceConfig, LiveGameOutputDisplay}, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
+use crate::{component::pixel_toggle::PxToggle, component::named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem, SearchableNamedDropdown}, interface_config::{InterfaceConfig, LiveGameOutputDisplay}, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
 
 pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
     SettingPage {
@@ -36,6 +38,17 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         widget: create_live_game_output_dropdown(window, cx),
                         ..Default::default()
                     },
+                    SettingItem {
+                        title: t::settings::general::general::back_up_worlds,
+                        description: t::settings::general::general::back_up_worlds_desc,
+                        widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
+                            PxToggle::new("back-up-worlds").checked(backend.back_up_worlds).on_click(cx.listener(|root, on, _, cx| {
+                                root.backend_handle.send(MessageToBackend::SetBackUpWorlds { on: *on });
+                                root.update_backend_configuration(cx);
+                            })).into_any_element()
+                        })),
+                        ..Default::default()
+                    },
                 ].into(),
                 searched_items: None
             },
@@ -61,12 +74,28 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         ..Default::default()
                     },
                     // todo: Only hide when OBS is open
-                ].into(),
+                ].into_iter().chain(discord_activity()).collect(),
                 searched_items: None
             }
         ].into(),
         searched_groups: None
     }
+}
+
+/// Off until the user turns it on, and only in builds that have an application on Discord.
+fn discord_activity() -> Option<SettingItem> {
+    bridge::discord::APP_ID?;
+    Some(SettingItem {
+        title: t::settings::general::privacy::discord_activity,
+        description: t::settings::general::privacy::discord_activity_desc,
+        widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
+            PxToggle::new("discord-activity").checked(backend.discord_activity).on_click(cx.listener(|root, on, _, cx| {
+                root.backend_handle.send(MessageToBackend::SetDiscordActivity { on: *on });
+                root.update_backend_configuration(cx);
+            })).into_any_element()
+        })),
+        ..Default::default()
+    })
 }
 
 fn create_language_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWidget {
@@ -99,8 +128,8 @@ fn create_language_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWid
         cx.refresh_windows();
     }).detach();
 
-    SettingItemWidget::Any(Rc::new(move |_, _| {
-        Select::new(&dropdown).menu_width(px(200.0)).search_placeholder(t::common::search()).into_any_element()
+    SettingItemWidget::Any(Rc::new(move |_, cx| {
+        Select::new(&dropdown).menu_width(px(200.0)).search_placeholder(t::common::search()).pixel_field(cx)
     }))
 }
 
@@ -131,7 +160,7 @@ fn create_live_game_output_dropdown(window: &mut Window, cx: &mut App) -> Settin
         cx.refresh_windows();
     }).detach();
 
-    SettingItemWidget::Any(Rc::new(move |_, _| {
-        Select::new(&dropdown).menu_width(px(200.0)).into_any_element()
+    SettingItemWidget::Any(Rc::new(move |_, cx| {
+        Select::new(&dropdown).menu_width(px(200.0)).pixel_field(cx)
     }))
 }

@@ -1,3 +1,6 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_dialog::PixelDialog;
+use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
 
 use bridge::{
@@ -483,7 +486,7 @@ impl ChangeVersionDialog {
 
     fn render_version_select(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(items) = self.items.as_ref() else {
-            return Skeleton::new().w_full().min_h_8().max_h_8().rounded_md().into_any_element();
+            return Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius).into_any_element();
         };
 
         let state = if let Some(state) = self.version_select_state.clone() {
@@ -520,9 +523,9 @@ impl ChangeVersionDialog {
             select
                 .placeholder(t::instance::content::change_version::no_compatible_versions())
                 .disabled(true)
-                .into_any_element()
+                .pixel_field(cx)
         } else {
-            select.into_any_element()
+            select.pixel_field(cx)
         }
     }
 
@@ -592,7 +595,7 @@ impl ChangeVersionDialog {
     }
 
     fn render(&mut self, modal: Dialog, window: &mut Window, cx: &mut Context<Self>) -> Dialog {
-        let modal = modal.title(self.title.clone()).width(px(560.0));
+        let modal = modal.pixel_title(self.title.clone(), cx).width(px(560.0));
 
         if self.items.is_none() && self.versions_error.is_none() {
             self.request_versions(cx);
@@ -729,7 +732,7 @@ impl ChangeVersionDialog {
                     content_list.update(cx, |_, cx| cx.notify());
                     window.close_dialog(cx);
                 }
-            }));
+            })).pixel_if(selected.is_some() && !same_version, PxButtonKind::Primary);
 
         let buttons = h_flex()
             .w_full()
@@ -737,7 +740,7 @@ impl ChangeVersionDialog {
             .gap_2()
             .child(Button::new("cancel").label(t::common::cancel()).on_click(|_, window, cx| {
                 window.close_dialog(cx);
-            }))
+            }).pixel(PxButtonKind::Secondary))
             .child(action_button);
 
         let changelog_area = self.render_changelog_area(selected.as_ref().map(|selected| &selected.key), cx);

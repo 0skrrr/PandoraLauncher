@@ -1,10 +1,10 @@
+use crate::component::pixel_field::PixelField;
 use std::rc::Rc;
 
 use gpui::*;
 use gpui_component::{
     Disableable,
     input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction},
-    switch::Switch,
 };
 use schema::instance::InstanceJvmBinaryConfiguration;
 
@@ -25,7 +25,7 @@ pub(super) fn create_page() -> SettingPage {
                         description: t::settings::java::defaults::enable_memory_desc,
                         widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
                             let enabled = backend.memory.as_ref().is_some_and(|memory| memory.enabled);
-                            Switch::new("enable-default-memory").checked(enabled).on_click(cx.listener(|root, val, _, cx| {
+                            crate::component::pixel_toggle::PxToggle::new("enable-default-memory").checked(enabled).on_click(cx.listener(|root, val, _, cx| {
                                 let Some(backend) = root.backend_config().cloned() else {
                                     return;
                                 };
@@ -61,7 +61,7 @@ pub(super) fn create_page() -> SettingPage {
                         description: t::settings::java::defaults::enable_jvm_flags_desc,
                         widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
                             let enabled = backend.jvm_flags.as_ref().is_some_and(|flags| flags.enabled);
-                            Switch::new("enable-default-jvm-flags").checked(enabled).on_click(cx.listener(|root, val, _, cx| {
+                            crate::component::pixel_toggle::PxToggle::new("enable-default-jvm-flags").checked(enabled).on_click(cx.listener(|root, val, _, cx| {
                                 let Some(backend) = root.backend_config().cloned() else {
                                     return;
                                 };
@@ -91,7 +91,7 @@ pub(super) fn create_page() -> SettingPage {
                         description: t::settings::java::defaults::enable_jvm_binary_desc,
                         widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
                             let enabled = backend.jvm_binary.as_ref().is_some_and(|binary| binary.enabled);
-                            Switch::new("enable-default-jvm-binary").checked(enabled).on_click(cx.listener(|root, val, _, cx| {
+                            crate::component::pixel_toggle::PxToggle::new("enable-default-jvm-binary").checked(enabled).on_click(cx.listener(|root, val, _, cx| {
                                 let Some(backend) = root.backend_config().cloned() else {
                                     return;
                                 };
@@ -119,6 +119,7 @@ pub(super) fn create_page() -> SettingPage {
                 ].into(),
                 searched_items: None,
             },
+            crate::settings::launch_options::group(),
         ].into(),
         searched_groups: None,
     }
@@ -168,7 +169,7 @@ fn create_memory_min_widget() -> SettingItemWidget {
                 });
             }
         }
-        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).into_any_element()
+        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).pixel_field(cx)
     }))
 }
 
@@ -216,7 +217,7 @@ fn create_memory_max_widget() -> SettingItemWidget {
                 });
             }
         }
-        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).into_any_element()
+        NumberInput::new(&state).w(px(200.0)).disabled(!memory.enabled).pixel_field(cx)
     }))
 }
 
@@ -280,7 +281,7 @@ fn create_jvm_flags_widget() -> SettingItemWidget {
                 });
             }
         }
-        Input::new(&state).w(px(280.0)).disabled(!jvm_flags.enabled).into_any_element()
+        Input::new(&state).w(px(280.0)).disabled(!jvm_flags.enabled).pixel_field(cx)
     }))
 }
 

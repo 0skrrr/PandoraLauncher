@@ -1389,6 +1389,8 @@ sv = "Gå till Botten"
 ru = "Вниз"
 fr = "Aller en bas"
 it = "Vai alla fine"
+[common.copy]
+en = "Copy"
 [common.layout.cards]
 en = "Cards"
 tr = "Kartlar"
@@ -2729,7 +2731,7 @@ ru = "Для подтверждения введите \"${name: &str}\" в по
 fr = "Pour confirmer, saisissez '${name: &str}' dans le champ ci-dessous"
 it = "Per confermare, digita '${name: &str}' nella casella qui sotto"
 [instance.delete_dialog.warning]
-en = "This will permanently delete the '${name: &str}' instance and associated saves, resourcepacks, mods, configuration files, and more. These files will not be recoverable"
+en = "This moves the '${name: &str}' instance and its saves, resourcepacks, mods, configuration files, and more to Recently Deleted. You can restore it from Settings > Files for 30 days, then it is removed for good"
 tr = "'${name: &str}' profili ile ilişkili kayıtlar, kaynak paketleri, modlar, yapılandırma dosyaları ve diğer veriler kalıcı olarak silinecektir. Bu dosyalar kurtarılamaz"
 pl = "To spowoduje trwałe usunięcie instancji '${name: &str}' oraz powiązanych światów, paczek zasobów, modów, plików konfiguracyjnych i innych. Tych plików nie będzie można odzyskać"
 de = "Dadurch wird die Instanz „${name: &str}“ sowie die zugehörigen Spielstände, Ressourcenpakete, Mods, Konfigurationsdateien und weitere Elemente endgültig gelöscht. Diese Dateien können nicht wiederhergestellt werden."
@@ -2849,7 +2851,8 @@ sv = "Fel vid uppladdninga var loggar"
 ru = "Ошибка отправки логов"
 fr = "Erreur lors du téléchargement du fichier journal"
 it = "Errore durante il caricamento del file di log"
-
+[instance.logs.upload.copied]
+en = "The link to the log is copied"
 [instance.content.title]
 en = "Content"
 tr = "İçerik"
@@ -4078,6 +4081,10 @@ sv = "Användardefinierat"
 ru = "Другое"
 fr = "Personnalisé"
 it = "Personalizzato"
+[instance.sync.custom_desc]
+en = "What you add here shows up on your other computers too, where you can turn it on or off"
+[instance.sync.forget]
+en = "Remove from the list"
 [instance.sync.sync_name_file]
 en = "Sync ${name: &str} file"
 tr = "${name: &str} dosyasını eşitle"
@@ -4138,6 +4145,16 @@ sv = "Synka options.txt"
 ru = "Синхронизировать настройки Minecraft (options.txt)"
 fr = "Synchroniser le fichier options.txt"
 it = "Sincronizza il file options.txt"
+[instance.starter_tips.label]
+en = "Starter Tips"
+[instance.starter_tips.hide]
+en = "Hide Minecraft's starter tips (\"Move with WASD\" and similar)"
+[instance.sync.sizing_preset]
+en = "Sizing preset on this computer"
+[instance.sync.sizing_preset_off]
+en = "Off"
+[instance.sync.sizing_preset_desc]
+en = "Keeps GUI scale and chat size per computer. Presets sync, the choice doesn't. Changes made in game are saved to the preset on next launch"
 [instance.sync.targets.servers]
 en = "Sync servers.dat"
 tr = "servers.dat dosyasını eşitle"
@@ -4372,6 +4389,10 @@ en = "Where to display the game's live log output"
 tr = "Oyunun canlı günlük çıktısının nerede gösterileceği"
 ru = "Где показывать логи игры в реальном времени"
 hu = "Hol jelenjen meg a játék élő kimenete"
+[settings.general.general.back_up_worlds]
+en = "Back up worlds before updating mods"
+[settings.general.general.back_up_worlds_desc]
+en = "Worlds that changed since their last backup are copied first. You can restore them in the Worlds tab. Big worlds take time and space"
 [settings.general.general.live_game_output_display.tab_on_instance_page]
 en = "Tab on Instance Page"
 tr = "Profil Sayfasında Sekme"
@@ -4458,6 +4479,36 @@ en = "Root Folder"
 
 [settings.files.root_folder_desc]
 en = "The folder where the launcher stores all its files.\nChanging this may take a long time if there are many files to copy over"
+
+[settings.files.synced_folder]
+en = "Synced Folder"
+
+[settings.files.synced_folder_desc]
+en = "Pick a cloud folder, such as one in OneDrive, to share synced files with other computers. Pandora copies changes to and from it only while no game is running, and before each launch.\nThe path shown is the local copy that instances use"
+
+[settings.files.instance_sync_folder]
+en = "Instance Sync Folder"
+
+[settings.files.instance_sync_folder_desc]
+en = "Pick a folder in a cloud drive, such as OneDrive, and pick the same one on your other computers. All instances then stay the same everywhere, including new, renamed and deleted ones. Running instances sync once they are closed"
+
+[settings.files.sync_now]
+en = "Sync now"
+
+[settings.files.recently_deleted]
+en = "Recently Deleted"
+
+[settings.files.recently_deleted_desc]
+en = "Deleted instances, and files that syncing replaced, stay here for 30 days before they are removed for good"
+
+[settings.files.recently_deleted_empty]
+en = "Nothing deleted in the last 30 days"
+
+[settings.files.restore]
+en = "Restore"
+
+[settings.files.open_recently_deleted]
+en = "Open folder"
 
 [settings.appearance]
 en = "Appearance"
@@ -4609,7 +4660,22 @@ en = "JVM Binary"
 en = "Path to the default Java executable"
 [settings.java.defaults.select_jvm_binary]
 en = "Select JVM Binary"
-
+[settings.java.every]
+en = "Every Instance"
+[settings.java.every.sandbox]
+en = "Sandbox"
+[settings.java.every.sandbox_desc]
+en = "Launch every instance in the sandbox, also the ones where it is off"
+[settings.java.every.wrapper]
+en = "Wrapper Command"
+[settings.java.every.wrapper_desc]
+en = "Launch the game with a command, in instances without their own"
+[settings.java.every.command]
+en = "Command"
+[settings.java.every.command_desc]
+en = "The command that goes in front of Java"
+[settings.java.every.linux_desc]
+en = "For instances where none of the Linux options were changed"
 [settings.network]
 en = "Network"
 tr = "Ağ"
@@ -5151,3 +5217,679 @@ hu = "mp"
 ru = "с"
 fr = "s"
 it = "s"
+[shell.home]
+en = "Home"
+[shell.browse]
+en = "Browse"
+[shell.library]
+en = "Library"
+[shell.pinned]
+en = "Pinned"
+[shell.settings]
+en = "Settings"
+[shell.library_desc]
+en = "Everything that isn't one instance: look at screenshots, bring instances in, keep them synced, change your skin."
+[shell.import_desc]
+en = "Bring in instances from another launcher or a Minecraft folder."
+[shell.sync_desc]
+en = "Choose which files every instance shares, and where they are kept."
+[shell.skins_desc]
+en = "Change your skin and cape."
+[shell.play]
+en = "Play"
+[shell.stop]
+en = "Stop"
+[shell.content]
+en = "Content"
+[shell.mods_count]
+en = "${count: usize} mods"
+[shell.played]
+en = "${time: &str} played"
+[shell.not_played]
+en = "Not played yet"
+[shell.live]
+en = "Live"
+[shell.past_logs]
+en = "Past logs"
+[shell.start_another]
+en = "Start another copy"
+[shell.themes]
+en = "Theme"
+[shell.themes_desc]
+en = "Pick how Pandora looks. Each theme is a file in the themes folder, and Pandora reloads it when it changes."
+[shell.in_use]
+en = "In use"
+[shell.jump_back_in]
+en = "Jump back in"
+[shell.recent]
+en = "Recent"
+[shell.all_instances]
+en = "All instances"
+[shell.quickplay_desc]
+en = "Play a ready-made pack without setting up an instance."
+[shell.no_instances]
+en = "No instances yet"
+[shell.no_instances_desc]
+en = "Make one to start playing. You can also import from another launcher in Library."
+
+[crash.title]
+en = "${name: &str} crashed"
+[crash.subtitle_certain]
+en = "This is most likely why:"
+[crash.subtitle_involved]
+en = "These mods show up in the crash. Turning one off is a good way to check."
+[crash.unknown]
+en = "Pandora couldn't find the cause."
+[crash.out_of_memory]
+en = "The game ran out of memory."
+[crash.java_too_old]
+en = "It needs Java ${needs: u32}, but it ran with Java ${has: u32}."
+[crash.missing_mod]
+en = "${by: &str} needs ${needs: &str}, which isn't installed."
+[crash.mod_was_off]
+en = "${by: &str} needs ${needs: &str}, which was turned off."
+[crash.wrong_version]
+en = "${by: &str} needs ${range: &str} of ${needs: &str}. This instance has ${has: &str}."
+[crash.incompatible]
+en = "${a: &str} and ${b: &str} don't work together."
+[crash.duplicate]
+en = "${name: &str} is installed more than once: ${files: &str}"
+[crash.broken_file]
+en = "${file: &str} is damaged or made for another mod loader."
+[crash.mod_failed]
+en = "${name: &str} crashed while starting."
+[crash.graphics_driver]
+en = "The graphics driver crashed. Update it on the website of your graphics card's maker, then try again."
+[crash.use_memory]
+en = "Use ${gb: u32} GB"
+[crash.open_settings]
+en = "Open settings"
+[crash.use_pandora_java]
+en = "Use Pandora's Java"
+[crash.get_mod]
+en = "Get ${name: &str}"
+[crash.turn_off]
+en = "Turn off ${name: &str}"
+[crash.turned_off]
+en = "${name: &str} is off"
+[crash.turn_on]
+en = "Turn on ${name: &str}"
+[crash.turned_on]
+en = "${name: &str} is on"
+[crash.open_report]
+en = "Open crash report"
+[crash.open_log]
+en = "Open log"
+[crash.play_again]
+en = "Play again"
+[crash.upload]
+en = "Upload log and copy link"
+[crash.weak_graphics]
+en = "The game ran on ${used: &str}, which is weaker than the ${better: &str} in this computer. That makes it slow, and some mods crash on it."
+[crash.weak_graphics_windows]
+en = "To change it, open Graphics in Windows' display settings, add the Java that the game runs with, and choose High performance."
+[crash.weak_graphics_linux]
+en = "To change it, turn on Use Discrete GPU in the instance's settings."
+[mod_search.title]
+en = "Find the broken mod"
+[mod_search.intro]
+en = "Pandora turns off half of your mods, you play and say if the problem is still there, and it repeats that until one mod is left."
+[mod_search.intro_restore]
+en = "Mods that need each other stay together. When it's done, or when you stop, your mods are turned back on."
+[mod_search.start]
+en = "Start"
+[mod_search.attempt]
+en = "Try ${attempt: usize} of about ${attempts: usize}. ${on: usize} of ${total: usize} mods are on."
+[mod_search.question]
+en = "Play, and check if the problem is still there. Then close the game."
+[mod_search.crashed]
+en = "The game crashed. If that's the problem you're looking for, it's still there."
+[mod_search.still_broken]
+en = "Still broken"
+[mod_search.works]
+en = "It works now"
+[mod_search.stop]
+en = "Stop looking"
+[mod_search.found]
+en = "It's ${name: &str}."
+[mod_search.found_together]
+en = "These mods don't work together: ${names: &str}"
+[mod_search.turned_off]
+en = "Turned off: ${names: &str}. All other mods are back on."
+[mod_search.not_mods]
+en = "The problem is there without any mods too, so it isn't one of them. All mods are back on. Look at resource packs, settings or the world instead."
+[mod_search.done]
+en = "Done"
+[mod_search.notice]
+en = "Looking for the broken mod: ${on: usize} of ${total: usize} mods are on."
+[mod_search.continue_]
+en = "Continue"
+[undo_update.menu]
+en = "Undo last update (${count: usize})"
+[undo_update.crash_hint]
+en = "You installed updates on ${date: &str}. If the game worked before that, undo them."
+[local_file.title]
+en = "Replace the old version?"
+[local_file.intro]
+en = "This looks like another version of something you have. Turn the switch off to keep both."
+[local_file.replaces]
+en = "Replaces ${name: &str} ${version: &str} (${file: &str})"
+[local_file.next_to]
+en = "Added next to ${name: &str} ${version: &str} (${file: &str})"
+[local_file.add]
+en = "Add"
+[unused_mods.title]
+en = "Remove mods you don't need?"
+[unused_mods.intro]
+en = "These were only added for a mod you deleted, and no other mod needs them."
+[unused_mods.recently_deleted]
+en = "Removed mods go to Recently deleted."
+[unused_mods.keep]
+en = "Keep"
+[unused_mods.remove]
+en = "Remove"
+[mod_groups.all]
+en = "All"
+[mod_groups.by_group]
+en = "By group"
+[mod_groups.no_group]
+en = "No group"
+[mod_groups.add_to_group]
+en = "Add ${count: usize} to group"
+[mod_groups.new_group]
+en = "New group"
+[mod_groups.take_out]
+en = "Take out of group"
+[mod_groups.rename]
+en = "Rename group"
+[mod_groups.ungroup]
+en = "Ungroup"
+[mod_groups.on_count]
+en = "${on: usize} of ${total: usize} on"
+[mod_groups.name]
+en = "Name, such as Performance"
+[mod_groups.save]
+en = "Save"
+[mod_list.copy]
+en = "Copy as text"
+[mod_list.copied]
+en = "Copied the list. Paste it anywhere, or add it to another instance with Add from a list."
+[mod_list.copy_csv]
+en = "Copy as CSV"
+[mod_list.open_file]
+en = "Open a file"
+[mod_list.not_text]
+en = "This file isn't a list, or it's too big."
+[mod_list.menu]
+en = "Add from a list"
+[mod_list.title]
+en = "Add from a list"
+[mod_list.intro]
+en = "Paste links to Modrinth or CurseForge, one per line, or a link to a Modrinth collection. A CSV file with links works too."
+[mod_list.placeholder]
+en = "https://modrinth.com/mod/sodium"
+[mod_list.look_up]
+en = "Look up"
+[mod_list.looking]
+en = "Looking up the list"
+[mod_list.nothing_found]
+en = "Nothing in this list was found on Modrinth or CurseForge."
+[mod_list.installed]
+en = "Already added"
+[mod_list.no_version]
+en = "Not for this version"
+[mod_list.blocked]
+en = "Only on CurseForge's website"
+[mod_list.unknown]
+en = "Not found (${count: usize}):"
+[mod_list.back]
+en = "Back"
+[mod_list.add]
+en = "Add ${count: usize}"
+[world.details]
+en = "Data packs, backups and size"
+[world.scanning]
+en = "Looking through the world"
+[world.size]
+en = "${size: &str}, ${chunks: usize} chunks"
+[world.mods]
+en = "Mods in this world"
+[world.no_mods]
+en = "None. It only has blocks, items and creatures from Minecraft."
+[world.not_installed]
+en = "Not in this instance"
+[world.unexplored]
+en = "Unexplored chunks"
+[world.nothing_unexplored]
+en = "None to remove."
+[world.unexplored_hint]
+en = "In ${count: usize} of ${chunks: usize} chunks, players spent less than a minute. Removing them frees ${size: &str}. Minecraft makes them again when you go there. Chunks close to where you played stay, and ones with filled chests, signs, pets or lit portals."
+[world.trim]
+en = "Back up and remove"
+[world.trimming]
+en = "Backing up and removing chunks"
+[world.backups]
+en = "Backups"
+[world.no_backups]
+en = "None yet. Backups you make in Minecraft show up here too."
+[world.backups_hint]
+en = "Restoring one moves the world as it is now to Recently deleted."
+[world.back_up]
+en = "Back up now"
+[world.backing_up]
+en = "Backing up"
+[world.restore]
+en = "Restore"
+[world.restoring]
+en = "Restoring"
+[world.deleting]
+en = "Moving to Recently deleted"
+[world.running]
+en = "Close the game to change this world."
+[world.data_packs]
+en = "Data packs"
+[world.no_data_packs]
+en = "None yet."
+[world.add_data_pack]
+en = "Add data pack"
+[world.adding]
+en = "Adding"
+[world.find_data_packs]
+en = "Find on Modrinth"
+[world.switching]
+en = "Changing"
+[world.off_in_game]
+en = "Off in the game"
+[skins_met.title]
+en = "Skins you met"
+[skins_met.description]
+en = "The skins of players the game showed while you played."
+[skins_met.count]
+en = "${count: usize} skins"
+[skins_met.looking]
+en = "Looking for skins"
+[skins_met.none]
+en = "No skins yet. Play on a server, and the skins of the players you meet show up here."
+[skins_met.unknown_instance]
+en = "Unknown instance"
+[skins_met.unknown_player]
+en = "Unknown player"
+[skins_met.search]
+en = "Player name"
+[skins_met.find_names]
+en = "Find names"
+[skins_met.find_names_error]
+en = "Can't find names"
+[skins_met.add]
+en = "Add to my skins"
+[skins_met.added]
+en = "In your skins"
+[screenshots.title]
+en = "Screenshots"
+[screenshots.description]
+en = "Look through the screenshots of all your instances."
+[screenshots.all_instances]
+en = "All instances"
+[screenshots.shared]
+en = "Shared folder"
+[screenshots.count]
+en = "${count: usize} screenshots"
+[screenshots.looking]
+en = "Looking for screenshots"
+[screenshots.none]
+en = "No screenshots yet. Press F2 in Minecraft to take one."
+[screenshots.unreadable]
+en = "Can't show this one"
+[screenshots.copy]
+en = "Copy"
+[screenshots.copied]
+en = "Screenshot copied"
+[screenshots.reveal]
+en = "Show in folder"
+[files.title]
+en = "Files"
+[files.nothing]
+en = "Nothing here."
+[files.choose]
+en = "Choose a file to look at or change it."
+[files.not_text]
+en = "Pandora can only show text files up to 1 MB. Use the button above to open this one in another app."
+[files.save]
+en = "Save"
+[files.discard]
+en = "Discard changes"
+[files.bad_name]
+en = "Pandora can't change a file with this name. Use the button above to open it in another app."
+[import_folder.button]
+en = "Import a Minecraft folder"
+[import_folder.pick]
+en = "Choose"
+[import_folder.nothing]
+en = "There is no Minecraft in this folder. Choose a .minecraft folder, or an instance of another launcher."
+[import_folder.title]
+en = "Import a Minecraft folder"
+[import_folder.found]
+en = "Mods: ${mods: usize}, worlds: ${worlds: usize}, ${size: &str}"
+[import_folder.name]
+en = "Name"
+[import_folder.name_taken]
+en = "You have an instance with this name already."
+[import_folder.version]
+en = "Minecraft version"
+[import_folder.version_example]
+en = "1.21.4"
+[import_folder.version_unknown]
+en = "Pandora can't tell which version this folder is for."
+[import_folder.loader]
+en = "Mod loader"
+[import_folder.copies]
+en = "Pandora makes a copy, and the folder stays as it is."
+[shared_pack.button]
+en = "Share with friends"
+[shared_pack.title]
+en = "Shared pack"
+[shared_pack.about]
+en = "Save this instance as one file in a folder you share, such as OneDrive, or upload it somewhere. Friends open Import and choose \"Follow a shared pack\". When you change something, save it again, and they get it the next time they press Play."
+[shared_pack.not_shared]
+en = "Shared: mods, resource packs, shaders and mod settings. Not shared: your worlds, servers, controls and screenshots."
+[shared_pack.saved_to]
+en = "Saved to"
+[shared_pack.save]
+en = "Choose where to save it"
+[shared_pack.save_again]
+en = "Save again"
+[shared_pack.elsewhere]
+en = "Save somewhere else"
+[shared_pack.saving]
+en = "Saving the pack"
+[shared_pack.save_error]
+en = "Unable to save the pack"
+[shared_pack.following]
+en = "This instance follows a shared pack, and gets its new version when you press Play. Mods and settings that you added or changed yourself stay."
+[shared_pack.unfollow]
+en = "Stop following"
+[shared_pack.check]
+en = "Check now"
+[shared_pack.checking]
+en = "Checking the shared pack"
+[shared_pack.check_error]
+en = "Unable to update the pack"
+[shared_pack.follow_title]
+en = "Follow a shared pack"
+[shared_pack.follow_about]
+en = "Pandora makes an instance from the pack, and gets the new version when the owner changes something. The pack is an .mrpack file, or the pack.toml of a packwiz pack."
+[shared_pack.source]
+en = "Link or file"
+[shared_pack.choose_file]
+en = "Choose a file"
+[shared_pack.trust]
+en = "Mods are programs that run on your computer, so only follow people you trust."
+[shared_pack.follow]
+en = "Follow"
+[shared_pack.follow_error]
+en = "Unable to follow the pack"
+[instance.export.format.server]
+en = "Server Pack (.zip)"
+[instance.export.server_about]
+en = "The mods that a server needs, with their settings, to unzip into the server's folder. Mods that only do something in the game itself, such as shaders and minimaps, are left out. A README in it lists them."
+[second_copy.title]
+en = "Start another copy"
+[second_copy.same_files]
+en = "Both copies use the same folder. Settings that you change are kept from the copy that closes last, and some mods don't work when they run twice. The Stop button closes both."
+[second_copy.worlds]
+en = "Don't open the same world in both, because that can damage it. To play one together, open it to LAN in the first copy and join from the second."
+[second_copy.account]
+en = "Account for this copy"
+[second_copy.one_account]
+en = "With the same account you can't be in one world or server twice. Add another account from the bottom left first."
+[bedrock.title]
+en = "Bedrock Edition"
+[bedrock.description]
+en = "Play Minecraft for Windows, and manage its worlds and add-ons."
+[bedrock.is_open]
+en = "Minecraft is open"
+[bedrock.turn_on]
+en = "Turn them on in the game, in the settings of a world."
+[bedrock.none]
+en = "You have no add-ons yet. Find some on CurseForge, or add .mcpack and .mcaddon files that you already have."
+[bedrock.add]
+en = "Add a file"
+[bedrock.added]
+en = "Packs added: ${count: usize}. Turn them on in the game, in the settings of a world."
+[bedrock.deleted]
+en = "${name: &str} moved to Recently deleted"
+[bedrock.open_folder]
+en = "Open folder"
+[bedrock.find]
+en = "Find add-ons"
+[bedrock.find_addons]
+en = "Add-ons"
+[bedrock.find_textures]
+en = "Texture packs"
+[bedrock.find_skins]
+en = "Skins"
+[bedrock.find_maps]
+en = "Maps"
+[bedrock.find_scripts]
+en = "Scripts"
+[bedrock.all_categories]
+en = "All categories"
+[bedrock.search]
+en = "Search CurseForge for Bedrock Edition"
+[bedrock.nothing_found]
+en = "Nothing found. Try another word or another kind."
+[bedrock.no_files]
+en = "There are no files to download."
+[bedrock.for_versions]
+en = "For Minecraft ${versions: &str}"
+[bedrock.blocked]
+en = "The author only allows downloads on CurseForge itself. Download it there, then choose Add a file on the Bedrock page."
+[bedrock.open_curseforge]
+en = "Download on CurseForge"
+[bedrock.install_error]
+en = "Unable to install it"
+[bedrock.opened_in_game]
+en = "${name: &str} is downloaded and opens in Minecraft. The game adds it."
+[bedrock.behavior]
+en = "Behavior pack"
+[bedrock.resources]
+en = "Resource pack"
+[bedrock.skins]
+en = "Skin pack"
+[bedrock.error]
+en = "Unable to open it: ${error: &str}"
+[bedrock.windows_missing]
+en = "Minecraft for Windows isn't on this computer. If you just installed it, start it once from its own icon first."
+[bedrock.get_windows]
+en = "Get Minecraft for Windows"
+[bedrock.added_others]
+en = "${name: &str} is added. You find it in the game."
+[bedrock.loading]
+en = "Looking for Minecraft…"
+[bedrock.try_again]
+en = "Try again"
+[bedrock.failed]
+en = "Something went wrong"
+[bedrock.play_failed]
+en = "Minecraft didn't start or closed unexpectedly"
+[bedrock.mac_set_up]
+en = "Minecraft Bedrock Edition doesn't run on a Mac by itself. Pandora can run it with Blockintosh, a free app by fans and not by Mojang. You don't need to open that app. You do need to own Minecraft for Windows on your Microsoft account."
+[bedrock.mac_set_up_size]
+en = "The download is about 0.9 GB, and needs about 3.5 GB once it's unpacked."
+[bedrock.set_up]
+en = "Set up"
+[bedrock.mac_rosetta]
+en = "Minecraft needs Rosetta, Apple's tool for running Intel programs. If you install it, you agree to Apple's software license. Your Mac asks for your password."
+[bedrock.rosetta_install]
+en = "Agree and install"
+[bedrock.rosetta_license]
+en = "Read the license"
+[bedrock.mac_sign_in]
+en = "Sign in with the Microsoft account that owns Minecraft for Windows. Blockintosh opens the window for it, and keeps your sign-in in the keychain of this Mac."
+[bedrock.sign_in]
+en = "Sign in"
+[bedrock.mac_download]
+en = "You're signed in. Now download Minecraft. Microsoft checks if your account owns it."
+[bedrock.download]
+en = "Download Minecraft"
+[bedrock.mac_ready]
+en = "The first start takes a while."
+[bedrock.version]
+en = "Minecraft ${version: &str}"
+[bedrock.version_and_account]
+en = "Minecraft ${version: &str}, signed in as ${account: &str}"
+[bedrock.update]
+en = "Update to ${version: &str}"
+[bedrock.use_version]
+en = "Play this one"
+[bedrock.other_versions]
+en = "Other versions"
+[bedrock.versions_hint]
+en = "An older version can't open worlds that a newer one saved."
+[bedrock.download_version]
+en = "Download"
+[bedrock.delete]
+en = "Delete"
+[bedrock.instance]
+en = "Instance: ${name: &str}"
+[bedrock.new_instance]
+en = "New instance"
+[bedrock.copy_instance]
+en = "Copy this instance"
+[bedrock.copy_of]
+en = "${name: &str} copy"
+[bedrock.rename_instance]
+en = "Rename this instance"
+[bedrock.remove_instance]
+en = "Remove this instance"
+[bedrock.remove_title]
+en = "Remove ${name: &str}?"
+[bedrock.remove_text]
+en = "Its worlds and add-ons go with it. Blockintosh keeps them, and can bring the instance back in its own settings."
+[bedrock.played]
+en = "Played ${hours: usize} h ${minutes: usize} min from Pandora"
+[bedrock.worlds]
+en = "Worlds"
+[bedrock.no_backups]
+en = "None yet. Pandora makes one after you play this world."
+[bedrock.backups_hint]
+en = "Pandora makes one after you play this world, and keeps the last 5 of those. Restoring one moves the world as it is now to Recently deleted."
+[bedrock.no_worlds]
+en = "You have no worlds yet. Make one in the game, or add a .mcworld file."
+[bedrock.save]
+en = "Save"
+[bedrock.manage]
+en = "Manage"
+[bedrock.rename]
+en = "Rename"
+[bedrock.rename_world]
+en = "Rename the world"
+[bedrock.copy]
+en = "Copy"
+[bedrock.export]
+en = "Export"
+[bedrock.exported]
+en = "${name: &str} is exported. The file opens in Minecraft on every device."
+[bedrock.world_gone]
+en = "This world isn't here anymore."
+[bedrock.working]
+en = "One moment…"
+[bedrock.addons]
+en = "Add-ons"
+[bedrock.sync]
+en = "Sync between computers"
+[bedrock.sync_about]
+en = "Get the same worlds and add-ons on all your computers. Choose a folder in OneDrive or another cloud drive, and the same one on every computer."
+[bedrock.sync_is_off]
+en = "Sync is off. Turn it on to get the same worlds and add-ons on all your computers."
+[bedrock.synced_with]
+en = "Your worlds and add-ons sync with ${folder: &str} by themselves. That happens every few minutes, before Minecraft starts and after it closes. A world that you played on two computers at once is kept twice."
+[bedrock.only_default_synced]
+en = "Only the Default instance is synced."
+[bedrock.choose_folder]
+en = "Choose a folder"
+[bedrock.other_folder]
+en = "Choose another folder"
+[bedrock.sync_now]
+en = "Sync now"
+[bedrock.sync_on]
+en = "Turn on"
+[bedrock.sync_off]
+en = "Turn off"
+[bedrock.open_blockintosh]
+en = "More settings in Blockintosh"
+[bedrock.unavailable]
+en = "Bedrock Edition is only for Windows and Mac."
+
+[instance_menu.pin]
+en = "Pin to sidebar"
+[instance_menu.unpin]
+en = "Unpin from sidebar"
+[instance_menu.move_to_group]
+en = "Move to group"
+[instance_menu.delete]
+en = "Delete"
+
+[instance.not_a_picture]
+en = "Pandora can't read this file as a picture. Try a PNG, JPG, WebP or SVG."
+
+[instance_menu.default]
+en = "Use for new instances"
+[instance_menu.not_default]
+en = "Don't use for new instances"
+[instance.settings_from]
+en = "Starts with the settings and controls of ${name: &str}."
+
+[instance_sync.choose]
+en = "Choose what to sync"
+[instance_sync.title]
+en = "What this instance syncs"
+[instance_sync.about]
+en = "Turn off what this instance shouldn't share with the others. A folder that you turn off starts empty here, and the shared one keeps everything in it."
+[instance_sync.nothing]
+en = "Nothing is synced between instances yet. Choose files and folders in Library, Syncing."
+
+[settings.files.unused]
+en = "Free up space"
+[settings.files.unused_desc]
+en = "Delete downloads that none of your instances use"
+[settings.files.unused_look]
+en = "Look for unused files"
+
+[unused_files.title]
+en = "Free up space"
+[unused_files.looking]
+en = "Looking for files that nothing uses"
+[unused_files.intro]
+en = "None of your instances use these files. Pandora downloads them again if you ever need them."
+[unused_files.nothing]
+en = "There's nothing to delete. Everything Pandora downloaded is in use, or less than an hour old."
+[unused_files.versions_unknown]
+en = "Pandora couldn't look up what your Minecraft versions need, so it left game files and Java out. Try again with internet."
+[unused_files.downloads]
+en = "Downloads"
+[unused_files.downloads_about]
+en = "Mods, resource packs and shaders from Modrinth and CurseForge"
+[unused_files.game]
+en = "Game files"
+[unused_files.game_about]
+en = "Sounds, languages and the game, for Minecraft versions you have no instance of"
+[unused_files.java]
+en = "Java"
+[unused_files.java_about]
+en = "Java for Minecraft versions you have no instance of"
+[unused_files.temporary]
+en = "Temporary files"
+[unused_files.temporary_about]
+en = "Left behind when something stopped halfway"
+[unused_files.delete]
+en = "Delete ${size: &str}"
+[unused_files.deleting]
+en = "Deleting"
+[unused_files.deleted]
+en = "Freed ${size: &str}"
+
+[settings.general.privacy.discord_activity]
+en = "Show what you play on Discord"
+[settings.general.privacy.discord_activity_desc]
+en = "Friends see the instance's name, the Minecraft version, the mod loader and for how long. Not the server"

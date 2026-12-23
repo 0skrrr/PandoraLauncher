@@ -1,3 +1,7 @@
+use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_dialog::PixelDialog;
+mod view;
+
 use bridge::{
     handle::BackendHandle,
     instance::{InstanceID, InstanceStatus},
@@ -10,7 +14,7 @@ use gpui_component::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    entity::{DataEntities, instance::InstanceEntry}, game_output::GameOutputRoot, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{instance::{content_subpage::InstanceContentSubpage, logs_subpage::InstanceLogsSubpage, quickplay_subpage::InstanceQuickplaySubpage, settings_subpage::InstanceSettingsSubpage}, page::Page}, root
+    entity::{DataEntities, instance::InstanceEntry}, game_output::GameOutputRoot, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{instance::{content_subpage::InstanceContentSubpage, files_subpage::InstanceFilesSubpage, logs_subpage::InstanceLogsSubpage, quickplay_subpage::InstanceQuickplaySubpage, settings_subpage::InstanceSettingsSubpage}, page::Page}, root
 };
 
 use super::content_subpage::ContentType;
@@ -43,6 +47,10 @@ impl InstancePage {
 
 impl Page for InstancePage {
     fn controls(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if view::REDESIGNED {
+            return div().into_any_element();
+        }
+
         let instance = self.instance.read(cx);
         let id = instance.id;
         let name = instance.name.clone();
@@ -90,8 +98,8 @@ impl Page for InstancePage {
                         .on_click(move |_, window, cx| {
                             let name = name.clone();
                             let data = data.clone();
-                            window.open_dialog(cx, move |dialog, _, _| {
-                                dialog.title(t::instance::already_running::title())
+                            window.open_dialog(cx, move |dialog, _, cx| {
+                                dialog.pixel_title(t::instance::already_running::title(), cx)
                                     .overlay_closable(false)
                                     .flex()
                                     .line_height(rems(1.2))
@@ -106,7 +114,7 @@ impl Page for InstancePage {
                                                 .label(t::common::cancel())
                                                 .on_click(|_, window, cx| {
                                                     window.close_dialog(cx);
-                                                }).flex_grow(1.0)
+                                                }).flex_grow(1.0).pixel(PxButtonKind::Secondary)
                                         )
                                         .child(
                                             Button::new("ok")
@@ -119,7 +127,7 @@ impl Page for InstancePage {
                                                         window.close_dialog(cx);
                                                         root::start_instance(id, name.clone(), None, &data, window, cx);
                                                     }
-                                                })
+                                                }).pixel(PxButtonKind::Primary)
                                         ))
                             })
                         })).into_any_element()
@@ -135,9 +143,9 @@ impl Page for InstancePage {
             move |_, window, cx| {
                 crate::open_folder(&dot_minecraft, window, cx);
             }
-        });
+        }).pixel(PxButtonKind::Secondary);
 
-        h_flex().gap_3().child(button).child(open_dot_minecraft_button)
+        h_flex().gap_3().child(button).child(open_dot_minecraft_button).into_any_element()
     }
 
     fn scrollable(&self, _cx: &App) -> bool {
@@ -169,10 +177,14 @@ impl Render for InstancePage {
             self.subpage = InstanceSubpage::LiveGameOutput(desired_output.clone());
         }
 
+        if let Some(page) = self.render_redesigned(cx) {
+            return page;
+        }
+
         let selected_index = match &self.subpage {
             InstanceSubpage::Quickplay(_) => 0,
             InstanceSubpage::Logs(_) => 1,
-            InstanceSubpage::Mods(_) => 2,
+            InstanceSubpage::Mods(_) | InstanceSubpage::Files(_) => 2,
             InstanceSubpage::ResourcePacks(_) => 3,
             InstanceSubpage::Shaders(_) => 4,
             InstanceSubpage::Settings(_) => if show_shader_tab { 5 } else { 4 },
@@ -228,6 +240,7 @@ impl Render for InstancePage {
                     })),
             )
             .child(self.subpage.clone().into_any_element())
+            .into_any_element()
     }
 }
 
@@ -240,6 +253,7 @@ pub enum InstanceSubpageType {
     Mods,
     ResourcePacks,
     Shaders,
+    Files,
     Settings,
     LiveGameOutput,
 }
@@ -269,6 +283,9 @@ impl InstanceSubpageType {
             InstanceSubpageType::Shaders => InstanceSubpage::Shaders(cx.new(|cx| {
                 InstanceContentSubpage::new(instance, ContentType::Shaders, data, backend_handle, window, cx)
             })),
+            InstanceSubpageType::Files => InstanceSubpage::Files(cx.new(|cx| {
+                InstanceFilesSubpage::new(instance, backend_handle, window, cx)
+            })),
             InstanceSubpageType::Settings => InstanceSubpage::Settings(cx.new(|cx| {
                 InstanceSettingsSubpage::new(instance, data, backend_handle, window, cx)
             })),
@@ -290,6 +307,7 @@ pub enum InstanceSubpage {
     Mods(Entity<InstanceContentSubpage>),
     ResourcePacks(Entity<InstanceContentSubpage>),
     Shaders(Entity<InstanceContentSubpage>),
+    Files(Entity<InstanceFilesSubpage>),
     Settings(Entity<InstanceSettingsSubpage>),
     LiveGameOutput(Entity<GameOutputRoot>),
 }
@@ -302,6 +320,7 @@ impl InstanceSubpage {
             InstanceSubpage::Mods(_) => InstanceSubpageType::Mods,
             InstanceSubpage::ResourcePacks(_) => InstanceSubpageType::ResourcePacks,
             InstanceSubpage::Shaders(_) => InstanceSubpageType::Shaders,
+            InstanceSubpage::Files(_) => InstanceSubpageType::Files,
             InstanceSubpage::Settings(_) => InstanceSubpageType::Settings,
             InstanceSubpage::LiveGameOutput(_) => InstanceSubpageType::LiveGameOutput,
         }
@@ -314,6 +333,7 @@ impl InstanceSubpage {
             Self::Mods(entity) => entity.into_any_element(),
             Self::ResourcePacks(entity) => entity.into_any_element(),
             Self::Shaders(entity) => entity.into_any_element(),
+            Self::Files(entity) => entity.into_any_element(),
             Self::Settings(entity) => entity.into_any_element(),
             Self::LiveGameOutput(entity) => entity.into_any_element(),
         }

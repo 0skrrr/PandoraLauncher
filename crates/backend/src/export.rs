@@ -37,6 +37,8 @@ use crate::{
     },
 };
 
+mod server;
+
 #[derive(Debug)]
 enum ExportError {
     Cancelled,
@@ -139,6 +141,7 @@ pub async fn export_instance(
         ExportFormat::Zip => export_instance_zip(&backend, &instance, &options, &output, &modal_action).await,
         ExportFormat::Modrinth => export_modrinth_pack(&backend, &instance, &options, &output, &modal_action).await,
         ExportFormat::Curseforge => export_curseforge_pack(&backend, &instance, &options, &output, &modal_action).await,
+        ExportFormat::Server => server::export_server_pack(&backend, id, &instance, &options, &output, &modal_action).await,
     };
 
     if let Err(error) = result {
@@ -209,6 +212,10 @@ async fn export_modrinth_pack(
     }
 
     let loader_version = instance.determine_loader_version(backend).await;
+    // Without it, the pack would be for Minecraft without mods.
+    if loader_version.is_none() && instance.configuration.loader != Loader::Vanilla {
+        return Err(format!("Unable to find out which version of {} the pack needs", instance.configuration.loader.pretty_name()).into());
+    }
     let index_json = build_modrinth_index(instance, loader_version, options, &resolved)?;
     let extra_files = vec![("modrinth.index.json".to_string(), index_json)];
 
@@ -425,6 +432,10 @@ fn should_skip(rel: &SafePath, rel_to_dot_minecraft: Option<&SafePath>, options:
     let relative_path::Component::Normal(name) = first_component else {
         return true;
     };
+
+    if options.only_folders.is_some_and(|folders| !folders.contains(&name)) {
+        return true;
+    }
 
     match name {
         "logs" | "crash-reports" => !options.include_logs,
@@ -897,12 +908,14 @@ fn compute_murmur2(path: &Path) -> Result<u32, String> {
     Ok(murmur2_32(&data))
 }
 
-fn murmur2_32(data: &[u8]) -> u32 {
+/// The fingerprint CurseForge knows files by: MurmurHash2 with seed 1, without whitespace.
+pub fn murmur2_32(data: &[u8]) -> u32 {
     const M: u32 = 0x5bd1_e995;
     const R: u32 = 24;
 
+    let data: Vec<u8> = data.iter().copied().filter(|byte| !matches!(byte, b'\t' | b'\n' | b'\r' | b' ')).collect();
     let len = data.len() as u32;
-    let mut h = len;
+    let mut h = 1 ^ len;
 
     let mut i = 0;
     while i + 4 <= data.len() {
