@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::SystemTime};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
 
 use bridge::{message::{SyncState, SyncTargetState}, safe_path::SafePath};
 use once_cell::sync::Lazy;
@@ -269,7 +269,15 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
     };
     let mut entries = BTreeMap::default();
 
-    for file_target in sync_targets.files.iter() {
+    // Those that are off here, but are or were on, maybe on another computer.
+    let (custom_files, custom_folders): (Vec<_>, Vec<_>) = known_custom(directories).into_iter()
+        .filter(|(name, _)| !sync_targets.files.contains(name) && !sync_targets.folders.contains(name))
+        .partition(|(_, is_file)| *is_file);
+
+    let enabled_iter = sync_targets.files.iter().map(|f| (f, true));
+    let disabled_iter = custom_files.iter().map(|(f, _)| (f, false));
+
+    for (file_target, enabled) in enabled_iter.chain(disabled_iter) {
         let syncable_instances = syncable(file_target);
         if let Some(safe_file_target) = SafePath::new(file_target) {
             let mut cannot_sync_instances = Vec::new();
@@ -284,7 +292,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
             let cannot_sync_count = cannot_sync_instances.len();
 
             entries.insert(file_target.clone(), SyncTargetState {
-                enabled: true,
+                enabled,
                 is_file: true,
                 sync_count: syncable_instances.len().saturating_sub(cannot_sync_count),
                 cannot_sync_count,
@@ -292,7 +300,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
             });
         } else {
             entries.insert(file_target.clone(), SyncTargetState {
-                enabled: true,
+                enabled,
                 is_file: true,
                 sync_count: 0,
                 cannot_sync_count: total,
@@ -301,7 +309,7 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
         }
     }
 
-    let mut disabled = Vec::new();
+    let mut disabled: Vec<_> = custom_folders.into_iter().map(|(name, _)| name).collect();
     for default_folder in DEFAULT_FOLDERS.iter() {
         if !sync_targets.folders.contains(default_folder) {
             disabled.push(default_folder.clone());
@@ -370,6 +378,8 @@ fn is_empty_dir(path: &Path) -> bool {
     read_dir.next().is_none()
 }
 
+const DEFAULT_FILES: &[&str] = &["options.txt", "servers.dat", "command_history.txt", "hotbar.nbt"];
+
 static DEFAULT_FOLDERS: Lazy<Vec<Arc<str>>> = Lazy::new(|| {
     [
         "saves",
@@ -387,6 +397,54 @@ static DEFAULT_FOLDERS: Lazy<Vec<Arc<str>>> = Lazy::new(|| {
         "schematics",
     ].into_iter().map(Arc::from).collect()
 });
+
+/// The user typed in the name of a custom file or folder. Each has its own small file in the synced
+/// folder, so the other computers of the user show it too. Whether it's on is up to each computer.
+pub fn is_custom(name: &str, is_file: bool) -> bool {
+    if is_file { !DEFAULT_FILES.contains(&name) } else { !DEFAULT_FOLDERS.iter().any(|folder| &**folder == name) }
+}
+
+const FILE: &str = ".file";
+const FOLDER: &str = ".folder";
+
+fn custom_path(name: &str, is_file: bool, directories: &LauncherDirectories) -> PathBuf {
+    let kind = if is_file { FILE } else { FOLDER };
+    directories.own_synced_dir.join("custom").join(format!("{}{kind}", urlencoding::encode(name)))
+}
+
+/// Every custom file and folder, and whether it's a file.
+fn known_custom(directories: &LauncherDirectories) -> Vec<(Arc<str>, bool)> {
+    let entries = std::fs::read_dir(directories.own_synced_dir.join("custom")).into_iter().flatten().flatten();
+    entries.filter_map(|entry| {
+        let entry = entry.file_name().into_string().ok()?;
+        let (name, is_file) = entry.strip_suffix(FILE).map(|name| (name, true)).or_else(|| Some((entry.strip_suffix(FOLDER)?, false)))?;
+        let name = urlencoding::decode(name).ok()?;
+        (SafePath::new(&name).is_some() && is_custom(&name, is_file)).then(|| (Arc::from(&*name), is_file))
+    }).collect()
+}
+
+/// Makes sure that the custom ones that are on here are known.
+pub fn remember_custom(sync_targets: &SyncTargets, directories: &LauncherDirectories) {
+    let files = sync_targets.files.iter().map(|name| (name, true));
+    for (name, is_file) in files.chain(sync_targets.folders.iter().map(|name| (name, false))) {
+        let path = custom_path(name, is_file, directories);
+        if !is_custom(name, is_file) || path.exists() {
+            continue;
+        }
+        // Always the same time, so it's the same file on every computer.
+        let written = std::fs::create_dir_all(directories.own_synced_dir.join("custom")).and_then(|()| std::fs::write(&path, "on"))
+            .and_then(|()| std::fs::File::options().write(true).open(&path)?.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)));
+        if let Err(err) = written {
+            log::error!("Can't remember the custom sync {name:?}: {err}");
+        }
+    }
+}
+
+pub fn forget_custom(name: &str, is_file: bool, directories: &LauncherDirectories) {
+    if let Err(err) = std::fs::remove_file(custom_path(name, is_file, directories)) && err.kind() != std::io::ErrorKind::NotFound {
+        log::error!("Can't forget the custom sync {name:?}: {err}");
+    }
+}
 
 pub fn enable_all(name: &str, is_file: bool, instances: &mut BackendStateInstances, directories: &LauncherDirectories) -> std::io::Result<bool> {
     if is_file {
@@ -514,8 +572,6 @@ mod linking {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]

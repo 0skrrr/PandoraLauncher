@@ -308,12 +308,6 @@ impl BackendState {
                     let mut account_info = self.account_info.write();
                     account_info.mark_changed(&path);
                     self.send.send(account_info.get().create_update_message());
-                } else if file_name == "skins" {
-                    let is_not_unloaded = self.skin_manager.read().skin_library_state.is_not_unloaded();
-                    if is_not_unloaded {
-                        self.file_watching.write().watch_filesystem(path.clone(), WatchTarget::SkinLibraryDir);
-                        after_debounce_effects.skin_manager_changes.dirty_all();
-                    }
                 }
             }
             WatchTarget::InstancesDir => {

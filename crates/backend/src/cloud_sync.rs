@@ -35,7 +35,7 @@ use parking_lot::{Mutex, RwLock};
 use schema::backend_config::BackendConfig;
 
 use crate::{
-    BackendState, BackendStateInstances, directories::LauncherDirectories, instance::Instance, persistent::Persistent,
+    BackendState, BackendStateInstances, directories::LauncherDirectories, instance::Instance, own_synced, persistent::Persistent,
     recently_deleted::FileBatch,
 };
 
@@ -846,7 +846,10 @@ pub fn two_way_sync(local: &Path, cloud: &Path, state: &mut SyncState, skip: &dy
 
     // An empty side that held files at the last sync is far more likely an unmounted or
     // unsynced folder than a deliberate delete of everything, so stop instead.
-    if !state.files.is_empty() && (here.scan.files.is_empty() || there.scan.files.keys().all(|path| skip(path))) {
+    // Pandora's own files don't count, because it makes those itself.
+    let had_others = state.files.keys().any(|path| !own_synced::is_own(path));
+    let is_missing = |path: &String| had_others && own_synced::is_own(path);
+    if !state.files.is_empty() && (here.scan.files.keys().all(is_missing) || there.scan.files.keys().all(|path| skip(path) || is_missing(path))) {
         return Err(io::Error::other("One side of the sync is empty although it had files before, so nothing was synced"));
     }
 
@@ -978,9 +981,11 @@ impl SyncContext {
         }
 
         let directories = self.directories.clone();
+        let sync_targets = self.config.lock().get().sync_targets.clone();
         let result = tokio::task::spawn_blocking(move || {
             let synced_dir = directories.synced_dir.clone();
             let mut state = load_state(&directories);
+            own_synced::prepare(&directories, &cloud, &state, &sync_targets);
             let trash = FileBatch::new(&directories, &synced_dir, "Synced files".to_string());
             let summary = two_way_sync(&synced_dir, &cloud, &mut state, &|_| false, &trash)?;
             save_state(&directories, &state)?;
