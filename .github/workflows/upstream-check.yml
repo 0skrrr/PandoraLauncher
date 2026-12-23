@@ -1,0 +1,92 @@
+# Keeps this fork in step with Moulberry's Pandora Launcher.
+#
+# Every day it merges Moulberry's master into the working branch on a test branch.
+# - Clean merge that builds and passes tests: opens (or updates) a pull request to merge it.
+# - Clashing files, a failed build or failed tests: the run fails and its summary says why.
+#   GitHub emails the repository owner about failed scheduled runs.
+#
+# Scheduled runs only start from the repository's default branch, so this file has to be
+# on that branch for the daily run. "Run workflow" on the Actions tab works from any branch.
+
+name: upstream check
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  UPSTREAM: https://github.com/Moulberry/PandoraLauncher
+  UPSTREAM_BRANCH: master
+  WORKING_BRANCH: configurable-sync-folder
+  MERGE_BRANCH: upstream-merge
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the working branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.WORKING_BRANCH }}
+          fetch-depth: 0
+
+      - name: Fetch upstream
+        run: |
+          git fetch --no-tags "$UPSTREAM" "$UPSTREAM_BRANCH:refs/remotes/upstream/$UPSTREAM_BRANCH"
+          behind=$(git rev-list --count "HEAD..upstream/$UPSTREAM_BRANCH")
+          echo "behind=$behind" >> "$GITHUB_ENV"
+          if [ "$behind" = "0" ]; then
+            echo "Up to date with upstream: nothing to merge." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Merge upstream
+        if: env.behind != '0'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$MERGE_BRANCH"
+          if ! git merge --no-edit "upstream/$UPSTREAM_BRANCH"; then
+            {
+              echo "## Merging upstream clashes with these files"
+              echo
+              git diff --name-only --diff-filter=U | sed 's/^/- /'
+              echo
+              echo "Upstream commits not yet merged:"
+              echo
+              git log --oneline "HEAD..upstream/$UPSTREAM_BRANCH" | sed 's/^/- /'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Install needed packages
+        if: env.behind != '0'
+        run: sudo apt-get update --yes && sudo apt-get install --yes libssl-dev libdbus-1-dev libx11-xcb1 libxkbcommon-x11-dev pkg-config libseccomp-dev libfontconfig-dev libudev-dev
+
+      - name: Install toolchain
+        if: env.behind != '0'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build and test
+        if: env.behind != '0'
+        run: |
+          cargo check --workspace --frozen
+          cargo test --workspace --frozen
+
+      - name: Open or update the pull request
+        if: env.behind != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push --force origin "$MERGE_BRANCH"
+          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:$MERGE_BRANCH" --jq length)
+          if [ "$open" = "0" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls" \
+              -f title="Merge Moulberry's latest changes" \
+              -f head="$MERGE_BRANCH" -f base="$WORKING_BRANCH" \
+              -f body="Moulberry's master merged cleanly into $WORKING_BRANCH, builds, and passes the tests on Linux. Opened by the daily upstream check."
+          fi
+          echo "Merged $behind upstream commits cleanly; see the upstream-merge pull request." >> "$GITHUB_STEP_SUMMARY"
