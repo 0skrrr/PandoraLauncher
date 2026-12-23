@@ -295,7 +295,10 @@ impl Render for Accounts {
                         let valid = valid_name && valid_uuid;
 
                         let backend_handle = backend_handle.clone();
-                        let mut add_button = Button::new("add").label(t::account::add::submit()).disabled(!valid).on_click(move |_, window, cx| {
+                        let add = std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                            if !valid {
+                                return;
+                            }
                             window.close_all_dialogs(cx);
 
                             let uuid = if let Ok(uuid) = Uuid::try_parse(&uuid) {
@@ -311,12 +314,15 @@ impl Render for Accounts {
                                 uuid
                             });
                         });
+                        let on_enter = add.clone();
+                        let mut add_button = Button::new("add").label(t::account::add::submit()).disabled(!valid).on_click(move |_, window, cx| add(window, cx));
 
                         if valid {
                             add_button = add_button.success();
                         }
 
                         dialog.pixel_title(t::account::add::offline(), cx)
+                            .submit_on_enter(&name_input, move |window, cx| on_enter(window, cx))
                             .child(v_flex()
                                 .gap_2()
                                 .child(crate::labelled(t::account::name(), Input::new(&name_input).pixel_field(cx)))

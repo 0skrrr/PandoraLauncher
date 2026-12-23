@@ -89,6 +89,7 @@ pub fn open_delete_instance(
         };
 
         dialog
+            .pixel_title(title.clone(), cx)
             .on_ok({
                 let backend_handle = backend_handle.clone();
                 move |_, _, _| {
@@ -101,7 +102,6 @@ pub fn open_delete_instance(
                     true
                 }
             })
-            .pixel_title(title.clone(), cx)
             .child(content)
     });
 

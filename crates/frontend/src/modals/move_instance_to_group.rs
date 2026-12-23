@@ -50,6 +50,18 @@ impl MoveInstanceToGroupModalState {
         }
     }
 
+    fn add_to_new_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.new_group_name_input_state.read(cx).value();
+        if name.is_empty() {
+            return;
+        }
+        self.backend_handle.send(MessageToBackend::MoveInstanceToGroup {
+            instance_id: self.instance_id,
+            group: name.into(),
+        });
+        window.close_dialog(cx);
+    }
+
     pub fn render(&mut self, dialog: Dialog, _window: &mut Window, cx: &mut Context<Self>) -> Dialog {
         let content = v_flex()
             .gap_2()
@@ -73,18 +85,15 @@ impl MoveInstanceToGroupModalState {
             .child(h_flex()
                 .gap_2()
                 .child(Input::new(&self.new_group_name_input_state).pixel_field(cx))
-                .child(Button::new("create-new").label("Add to New Group").success().on_click(cx.listener(|this, _, window, cx| {
-                    let name = this.new_group_name_input_state.read(cx).value();
-                    this.backend_handle.send(MessageToBackend::MoveInstanceToGroup {
-                        instance_id: this.instance_id,
-                        group: name.into(),
-                    });
-                    window.close_dialog(cx);
-                })).pixel(PxButtonKind::Primary)));
+                .child(Button::new("create-new").label("Add to New Group").success().on_click(cx.listener(|this, _, window, cx| this.add_to_new_group(window, cx))).pixel(PxButtonKind::Primary)));
 
         dialog
             .overlay_closable(true)
             .pixel_title(self.title.clone(), cx)
+            .submit_on_enter(&self.new_group_name_input_state, {
+                let state = cx.entity();
+                move |window, cx| state.update(cx, |state, cx| state.add_to_new_group(window, cx))
+            })
             .child(content)
     }
 }

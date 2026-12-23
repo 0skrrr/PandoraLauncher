@@ -205,6 +205,28 @@ impl CreateInstanceModalState {
         }
     }
 
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.name_invalid {
+            return;
+        }
+        let Some(selected_version) = self.minecraft_version_dropdown.read(cx).selected_value().cloned() else {
+            return;
+        };
+
+        let mut name = self.name_input_state.read(cx).value().clone();
+        if name.is_empty() {
+            name = self.unique_fallback_name.clone();
+        }
+
+        self.backend_handle.send(MessageToBackend::CreateInstance {
+            name: name.as_str().into(),
+            version: selected_version.as_str().into(),
+            loader: self.selected_loader,
+            icon: self.icon.clone(),
+        });
+        window.close_dialog(cx);
+    }
+
     pub fn render(&mut self, modal: Dialog, _window: &mut Window, cx: &mut Context<Self>) -> Dialog {
         if let Some(error) = self.error_loading_versions.clone() {
             let error_widget = Alert::new("error", format!("{}", error))
@@ -307,6 +329,10 @@ impl CreateInstanceModalState {
         modal
             .overlay_closable(false)
             .pixel_title(t::instance::create(), cx)
+            .submit_on_enter(&self.name_input_state, {
+                let state = cx.entity();
+                move |window, cx| state.update(cx, |state, cx| state.submit(window, cx))
+            })
             .child(content)
             .when(name_is_invalid, |modal| {
                 modal.footer(h_flex().gap_2().w_full()
@@ -319,27 +345,7 @@ impl CreateInstanceModalState {
                     .child(Button::new("cancel").flex_1().label(t::common::cancel())
                         .on_click(|_, window, cx| window.close_dialog(cx)).pixel(PxButtonKind::Secondary))
                     .child(Button::new("ok").flex_1().label(t::common::ok())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if name_is_invalid {
-                                return;
-                            }
-                            let Some(selected_version) = this.minecraft_version_dropdown.read(cx).selected_value().cloned() else {
-                                return;
-                            };
-
-                            let mut name = this.name_input_state.read(cx).value().clone();
-                            if name.is_empty() {
-                                name = this.unique_fallback_name.clone();
-                            }
-
-                            this.backend_handle.send(MessageToBackend::CreateInstance {
-                                name: name.as_str().into(),
-                                version: selected_version.as_str().into(),
-                                loader: this.selected_loader,
-                                icon: this.icon.clone(),
-                            });
-                            window.close_dialog(cx);
-                        })).pixel(PxButtonKind::Primary)))
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))).pixel(PxButtonKind::Primary)))
             })
     }
 }
