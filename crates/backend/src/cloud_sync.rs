@@ -85,6 +85,12 @@ const WHOLE_FOLDERS: &[&str] = &["saves", "minecraftWorlds", "behavior_packs", "
 /// Files the operating system leaves in folders someone looked at. Not worth syncing.
 const SYSTEM_FILES: &[&str] = &[".DS_Store", "desktop.ini", "Thumbs.db"];
 
+/// Whether a file isn't worth syncing. OneDrive never uploads `.tmp` files, so another computer would
+/// wait for them.
+fn is_ignored(name: &str) -> bool {
+    SYSTEM_FILES.contains(&name) || name.to_ascii_lowercase().ends_with(".tmp")
+}
+
 /// The end of the names of files that aren't complete yet.
 const TEMP_SUFFIX: &str = ".pandora-sync-tmp";
 
@@ -198,13 +204,15 @@ impl UnitList {
         for entry in walkdir::WalkDir::new(cloud.join(LISTS)).into_iter().flatten().filter(|entry| entry.file_type().is_file()) {
             let path = entry.path().strip_prefix(cloud).unwrap_or(entry.path()).to_string_lossy();
             let path = normalizer.normalize(&path);
-            let Some(list) = std::fs::read(entry.path()).ok().and_then(|json| serde_json::from_slice::<UnitList>(&json).ok()) else {
+            let Some(mut list) = std::fs::read(entry.path()).ok().and_then(|json| serde_json::from_slice::<UnitList>(&json).ok()) else {
                 // The cloud drive can't provide it right now, so nobody knows what is whole.
                 let name = Path::new(&*path).strip_prefix(LISTS).unwrap_or(Path::new("")).with_extension("");
                 let name = name.to_string_lossy().replace('\\', "/");
                 lists.insert(name.clone(), UnitList { name, ..Default::default() });
                 continue;
             };
+            // Earlier versions put these in it.
+            list.files.retain(|path, _| !is_ignored(path));
             if Self::path(Path::new(""), &list.name) == Path::new(&*path) {
                 lists.insert(list.name.to_lowercase(), list);
             } else {
@@ -298,7 +306,7 @@ pub fn scan(root: &Path) -> io::Result<Scan> {
     });
     for entry in entries {
         let entry = entry.map_err(io::Error::other)?;
-        if entry.depth() == 0 || entry.file_name().to_str().is_some_and(|name| SYSTEM_FILES.contains(&name)) {
+        if entry.depth() == 0 || (!entry.file_type().is_dir() && entry.file_name().to_str().is_some_and(is_ignored)) {
             continue;
         }
         let Ok(relative) = entry.path().strip_prefix(root) else {
@@ -941,7 +949,7 @@ fn remove_empty_worlds(side: &Side) {
         }
         for entry in std::fs::read_dir(side.root.join(saves)).into_iter().flatten().flatten() {
             if entry.file_type().is_ok_and(|file_type| file_type.is_dir())
-                && walkdir::WalkDir::new(entry.path()).into_iter().all(|entry| entry.is_ok_and(|entry| entry.file_type().is_dir()))
+                && walkdir::WalkDir::new(entry.path()).into_iter().all(|entry| entry.is_ok_and(|entry| entry.file_type().is_dir() || entry.file_name().to_str().is_some_and(is_ignored)))
             {
                 _ = std::fs::remove_dir_all(entry.path());
             }
@@ -1577,6 +1585,35 @@ mod tests {
             assert_eq!(texts(&dir.local()), map(&base));
         }
         assert_eq!(state.files.len(), 4);
+    }
+
+    #[test]
+    fn files_that_never_arrive_do_not_hold_up_a_world() {
+        let dir = TempDir::new("tmp-files");
+        write(dir.local().join("saves/World/level.dat"), "base", 1000);
+        write(dir.local().join("saves/World/data/a.TMP"), "t", 1000);
+        let mut state = SyncState::default();
+        assert_eq!(run(&dir, &mut state), SyncSummary { copied_up: 1, ..Default::default() });
+        assert!(!dir.cloud().join("saves/World/data/a.TMP").exists());
+
+        // An earlier version listed it.
+        let path = UnitList::path(&dir.cloud(), "saves/World");
+        let mut list: UnitList = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        list.files.insert("saves/world/data/a.tmp".into(), list.files["saves/world/level.dat"]);
+        std::fs::write(&path, serde_json::to_vec(&list).unwrap()).unwrap();
+        assert_eq!(run(&dir, &mut state), SyncSummary::default());
+        std::fs::remove_dir_all(dir.local()).unwrap();
+        let mut other = SyncState::default();
+        assert_eq!(run(&dir, &mut other), SyncSummary { copied_down: 1, ..Default::default() });
+
+        // It doesn't keep a deleted world either.
+        write(dir.local().join("options.txt"), "o", 100);
+        run(&dir, &mut other);
+        write(dir.local().join("saves/World/data/a.tmp"), "t", 10);
+        std::fs::remove_dir_all(dir.cloud().join("saves/World")).unwrap();
+        forget_lists(&dir);
+        assert_eq!(run(&dir, &mut other).deleted_here, 1);
+        assert!(!dir.local().join("saves/World").exists());
     }
 
     #[test]
