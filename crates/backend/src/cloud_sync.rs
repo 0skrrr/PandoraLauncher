@@ -1467,12 +1467,19 @@ mod tests {
     /// Locks a file the way a game in another process does.
     #[cfg(target_os = "linux")]
     fn lock(path: &Path) -> std::fs::File {
-        use std::os::fd::AsRawFd;
         let file = std::fs::File::options().write(true).create(true).truncate(false).open(path).unwrap();
-        let mut lock: libc::flock = unsafe { std::mem::zeroed() };
-        lock.l_type = libc::F_WRLCK as _;
-        assert_eq!(unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) }, 0);
+        set_lock(&file, libc::F_WRLCK);
         file
+    }
+
+    /// A program that another test starts at the same time can hold a copy of the file for a moment,
+    /// so closing it isn't enough to unlock it.
+    #[cfg(target_os = "linux")]
+    fn set_lock(file: &std::fs::File, kind: libc::c_int) {
+        use std::os::fd::AsRawFd;
+        let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+        lock.l_type = kind as _;
+        assert_eq!(unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) }, 0);
     }
 
     #[cfg(target_os = "linux")]
@@ -1502,7 +1509,7 @@ mod tests {
                 assert_eq!(texts(&dir.local().join(world)), texts_in(&before, &format!("local/{world}/")));
                 assert_eq!(texts(&dir.cloud().join(world)), texts_in(&before, &format!("cloud/{world}/")));
             }
-            drop(game);
+            set_lock(&game, libc::F_UNLCK);
             assert_eq!(run(&dir, &mut state).conflicts.len(), 1);
         }
     }
