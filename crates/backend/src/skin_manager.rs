@@ -265,6 +265,7 @@ impl SkinManager {
 
         let skin_library_dir = backend.directories.skin_library_dir.clone();
         let backend = backend.clone();
+        _ = std::fs::create_dir_all(&skin_library_dir);
         backend.file_watching.write().watch_filesystem(skin_library_dir.clone(), crate::WatchTarget::SkinLibraryDir);
 
         if all_dirty {

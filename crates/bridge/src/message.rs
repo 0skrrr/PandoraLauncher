@@ -303,6 +303,11 @@ pub enum MessageToBackend {
         is_file: bool,
         value: bool,
     },
+    /// Removes a custom file or folder that is off from the list.
+    ForgetCustomSync {
+        target: Arc<str>,
+        is_file: bool,
+    },
     CleanupOldLogFiles {
         instance: InstanceID,
     },

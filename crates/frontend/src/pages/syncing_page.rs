@@ -214,8 +214,9 @@ impl Render for SyncingPage {
             .child(self.create_entry(sync_state, ".bobby".into(), false, t::instance::sync::targets::bobby().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "schematics".into(), false, t::instance::sync::targets::litematic().into(), warning, info, cx))
             .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::custom()))
+            .child(div().text_sm().text_color(info).child(t::instance::sync::custom_desc()))
             .children(sync_state.targets.iter().filter_map(|(name, state)| {
-                if !state.enabled || NAMED_SYNC_TARGETS.contains(&**name) {
+                if NAMED_SYNC_TARGETS.contains(&**name) {
                     return None;
                 }
                 let label = if state.is_file {
@@ -223,7 +224,18 @@ impl Render for SyncingPage {
                 } else {
                     t::instance::sync::sync_name_folder(&name)
                 };
-                Some(self.create_entry(sync_state, name.clone(), state.is_file, label.into(), warning, info, cx))
+                let entry = self.create_entry(sync_state, name.clone(), state.is_file, label.into(), warning, info, cx);
+                let (target, is_file) = (name.clone(), state.is_file);
+                Some(entry.when(!state.enabled && !self.loading.contains(name), |entry| {
+                    entry.child(Button::new(format!("forget_{name}")).text().compact().icon(PandoraIcon::Trash2).tooltip(t::instance::sync::forget())
+                        .on_click(cx.listener(move |page, _, _, cx| {
+                            page.backend_handle.send(MessageToBackend::ForgetCustomSync { target: target.clone(), is_file });
+                            if let Some(sync_state) = &mut page.sync_state {
+                                sync_state.targets.remove(&target);
+                            }
+                            cx.notify();
+                        })))
+                }))
             }))
             .child(h_flex()
                 .w_full()

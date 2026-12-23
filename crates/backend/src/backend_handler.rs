@@ -1238,6 +1238,7 @@ impl BackendState {
             },
             MessageToBackend::GetSyncState { channel } => {
                 let config = self.config.lock().get().clone();
+                crate::syncing::remember_custom(&config.sync_targets, &self.directories);
                 let result = crate::syncing::get_sync_state(&config.sync_targets, &mut *self.instance_state.write(), &self.directories);
 
                 match result {
@@ -1281,11 +1282,21 @@ impl BackendState {
 
                     other_set.remove(&target);
                     if value {
-                        _ = set.insert(target);
+                        _ = set.insert(target.clone());
                     } else {
                         set.remove(&target);
                     }
                 });
+                if value && crate::syncing::is_custom(&target, is_file) {
+                    crate::syncing::forget_custom(&target, !is_file, &self.directories);
+                    crate::syncing::remember_custom(&write.get().sync_targets, &self.directories);
+                    drop(write);
+                    self.sync_soon("custom sync added");
+                }
+            },
+            MessageToBackend::ForgetCustomSync { target, is_file } => {
+                crate::syncing::forget_custom(&target, is_file, &self.directories);
+                self.sync_soon("custom sync removed");
             },
             MessageToBackend::SetSizingPreset { preset } => {
                 self.config.lock().modify(|config| config.sizing_preset = preset);
@@ -1792,6 +1803,7 @@ impl BackendState {
             },
             MessageToBackend::RemoveFromSkinLibrary { skin } => {
                 SkinManager::remove_skin(&self, skin);
+                self.sync_soon("skin removed");
             },
             MessageToBackend::AddToSkinLibrary { source } => {
                 let (bytes, filename) = match source {
@@ -1876,6 +1888,8 @@ impl BackendState {
                 if let Err(err) = crate::fs::write_safe(&path, &bytes) {
                     log::error!("Error while saving skin: {:?}", err);
                     self.send.send_error("Error while saving skin, see logs for more details");
+                } else {
+                    self.sync_soon("skin added");
                 }
             },
             MessageToBackend::CopyPlayerSkin { username } => {
@@ -2011,6 +2025,8 @@ impl BackendState {
                 if let Err(err) = crate::fs::write_safe(&path, &bytes) {
                     log::error!("CopyPlayerSkin: failed to save skin: {:?}", err);
                     self.send.send_error("Error while saving skin, see logs for more details");
+                } else {
+                    self.sync_soon("skin added");
                 }
             },
             MessageToBackend::Login { account, modal_action } => {
