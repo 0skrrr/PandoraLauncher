@@ -27,9 +27,15 @@ const FOLDER: &str = "Pandora Bedrock";
 /// Whether Pandora is starting the game, or it's open since then.
 pub static PLAYING: AtomicBool = AtomicBool::new(false);
 
+/// A file in the folder of the game that tells whether it's still the same one. If the game was removed
+/// and installed again, it's gone.
+const MARKER: &str = ".pandora_bedrock";
+
 /// What was synced last, so it starts from scratch if one of the folders is another one.
 #[derive(Default, Serialize, Deserialize)]
 struct Synced {
+    #[serde(default)]
+    marker: String,
     local: PathBuf,
     cloud: PathBuf,
     state: SyncState,
@@ -41,13 +47,19 @@ impl Synced {
     }
 
     /// Syncs the folders `folders` in `local`, which is the folder of a player or the one with the packs.
-    fn sync(local: &Path, cloud: &Path, folders: &[&str], name: &str, directories: &LauncherDirectories) -> io::Result<SyncSummary> {
-        let path = Self::path(directories, name);
+    /// `player` is empty for the packs.
+    fn sync(local: &Path, cloud: &Path, folders: &[&str], name: &str, player: &str, directories: &LauncherDirectories) -> io::Result<SyncSummary> {
+        let path = Self::path(directories, &format!("{name}{player}"));
         let mut synced: Self = crate::fs::read_json(&path).unwrap_or_default();
-        // If all of it is gone, the game was removed or reset. That's not a reason to delete it everywhere.
-        let has_any = folders.iter().any(|folder| std::fs::read_dir(local.join(folder)).is_ok_and(|mut entries| entries.next().is_some()));
-        if synced.local != local || synced.cloud != cloud || !has_any {
-            synced = Self { local: local.to_path_buf(), cloud: cloud.to_path_buf(), ..Default::default() };
+        // If the game was removed or reset, that's not a reason to delete everything everywhere.
+        let marker = std::fs::read_to_string(local.join(MARKER)).unwrap_or_default();
+        let is_same = !marker.is_empty() && synced.marker == marker && folders.iter().any(|folder| local.join(folder).is_dir());
+        if synced.local != local || synced.cloud != cloud || !is_same {
+            synced = Self { local: local.to_path_buf(), cloud: cloud.to_path_buf(), marker, ..Default::default() };
+            if synced.marker.is_empty() {
+                synced.marker = uuid::Uuid::new_v4().simple().to_string();
+                std::fs::write(local.join(MARKER), &synced.marker)?;
+            }
         }
         std::fs::create_dir_all(cloud)?;
         let trash = FileBatch::new(directories, local, format!("Bedrock {name}"));
@@ -66,7 +78,7 @@ fn sync(packs: &Path, cloud: &Path, directories: &LauncherDirectories) -> io::Re
     }
     let mut summaries = Vec::new();
     // The packs first, because the worlds need them.
-    let mut summary = Synced::sync(packs, &cloud.join("packs"), &BedrockPackKind::ALL.map(BedrockPackKind::folder), "packs", directories)?;
+    let mut summary = Synced::sync(packs, &cloud.join("packs"), &BedrockPackKind::ALL.map(BedrockPackKind::folder), "packs", "", directories)?;
     if summary.copied_down > 0 || !summary.conflicts.is_empty() {
         // The game shows only one of two packs with the same id, so there's no reason to keep both.
         bedrock::remove_doubles(packs, directories)?;
@@ -77,7 +89,9 @@ fn sync(packs: &Path, cloud: &Path, directories: &LauncherDirectories) -> io::Re
 
     if let Some(player) = bedrock_worlds::last_player(packs) {
         let cloud = cloud.join("worlds");
-        let mut summary = Synced::sync(&player, &cloud, &[WORLDS], "worlds", directories)?;
+        // Every player has their own folder, `<player>/games/com.mojang`.
+        let id = player.ancestors().nth(2).and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+        let mut summary = Synced::sync(&player, &cloud, &[WORLDS], "worlds", &format!("_{id}"), directories)?;
         for (world, older) in &mut summary.conflicts {
             let older_path = player.join(&older);
             let name = bedrock_worlds::name(&older_path);
@@ -200,13 +214,13 @@ pub async fn run(task: BedrockTask, backend: &BackendState, modal_action: bridge
 fn play_on_windows() -> Result<(), String> {
     open::that_detached("minecraft://").map_err(|err| err.to_string())?;
     let started = Instant::now();
-    while !bedrock::is_open_on_windows() {
+    while !bedrock::is_open_on_windows().unwrap_or(false) {
         if started.elapsed() > Duration::from_secs(90) {
             return Err("Minecraft didn't start".into());
         }
         std::thread::sleep(Duration::from_secs(2));
     }
-    while bedrock::is_open_on_windows() {
+    while bedrock::is_open_on_windows().unwrap_or(false) {
         std::thread::sleep(Duration::from_secs(5));
     }
     Ok(())
@@ -246,6 +260,10 @@ mod tests {
             let folder = self.packs.join("resource_packs").join(folder);
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join("manifest.json"), manifest("Pack", "a", version, "resources")).unwrap();
+        }
+
+        fn packs_with_id(&self, folder: &str, id: &str) {
+            std::fs::write(self.packs.join("resource_packs").join(folder).join("manifest.json"), manifest("Pack", id, "[1]", "resources")).unwrap();
         }
 
         fn packs(&self) -> Vec<String> {
@@ -305,13 +323,19 @@ mod tests {
     fn a_reset_game_or_another_player_deletes_nothing() {
         let temp = TempDir::new(line!());
         let [mac, pc] = computers(&temp);
-        let world = make_world(&mac.packs, "1", "a=", "World");
+        make_world(&mac.packs, "1", "a=", "World");
         mac.add_pack("Pack", "[1]");
         mac.sync();
-        std::fs::remove_dir_all(&world).unwrap();
-        std::fs::remove_dir_all(mac.packs.join("resource_packs")).unwrap();
+        // The game was installed again, and already used before the next sync.
+        std::fs::remove_dir_all(mac.packs.ancestors().nth(3).unwrap()).unwrap();
+        make_world(&mac.packs, "1", "n=", "New");
+        mac.add_pack("New", "[1]");
+        mac.packs_with_id("New", "b");
         mac.sync();
-        assert_eq!((mac.worlds(), mac.packs()), (vec!["World".into()], vec!["Pack".into()]));
+        assert_eq!((mac.worlds(), mac.packs()), (vec!["New".into(), "World".into()], vec!["New".into(), "Pack".into()]));
+        std::fs::remove_dir_all(mac.packs.ancestors().nth(3).unwrap().join("1/games/com.mojang/minecraftWorlds/n=")).unwrap();
+        mac.sync();
+        assert_eq!(mac.worlds(), ["World"]);
 
         // Another account plays, which has no worlds yet or others.
         let options = mac.packs.ancestors().nth(3).unwrap().join("3/games/com.mojang/minecraftpe/options.txt");
@@ -320,9 +344,53 @@ mod tests {
         std::fs::write(options, "").unwrap();
         mac.sync();
         assert_eq!(mac.worlds(), ["Other", "World", "World"]);
+
+        // They play in turns, which is no conflict.
+        let folder = |player: &str| mac.packs.ancestors().nth(3).unwrap().join(player).join("games/com.mojang/minecraftWorlds/a=");
+        std::fs::write(folder("3").join("db/000003.ldb"), "played by 3").unwrap();
+        mac.sync();
+        let play_next = |player: &str| {
+            let options = mac.packs.ancestors().nth(3).unwrap().join(player).join("games/com.mojang/minecraftpe/options.txt");
+            std::fs::create_dir_all(options.parent().unwrap()).unwrap();
+            std::fs::write(&options, "").unwrap();
+            std::fs::File::options().write(true).open(&options).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
+        };
+        play_next("1");
+        assert!(mac.sync().iter().all(|summary| summary.conflicts.is_empty()));
+        assert_eq!(std::fs::read(folder("1").join("db/000003.ldb")).unwrap(), b"played by 3");
         make_world(&pc.packs, "2", "b=", "PC");
         pc.sync();
         assert_eq!(pc.worlds(), ["Other", "PC", "World"]);
+    }
+
+    #[test]
+    fn the_last_world_can_be_deleted() {
+        let temp = TempDir::new(line!());
+        let [mac, pc] = computers(&temp);
+        let world = make_world(&mac.packs, "1", "a=", "World");
+        make_world(&pc.packs, "2", "b=", "Other");
+        mac.add_pack("Pack", "[1]");
+        for computer in [&mac, &pc, &mac] {
+            computer.sync();
+        }
+        let worlds = world.parent().unwrap();
+        for id in ["a=", "b="] {
+            std::fs::remove_dir_all(worlds.join(id)).unwrap();
+        }
+        std::fs::remove_dir_all(mac.packs.join("resource_packs/Pack")).unwrap();
+        for computer in [&mac, &pc, &mac, &pc] {
+            computer.sync();
+            assert!(computer.worlds().is_empty() && computer.packs().is_empty());
+        }
+        // In case that was a mistake.
+        for computer in [&mac, &pc] {
+            let kept = walkdir::WalkDir::new(crate::recently_deleted::folder(&computer.directories)).into_iter().flatten().filter(|entry| entry.file_name() == "level.dat");
+            assert_eq!(kept.count(), 2);
+        }
+        make_world(&pc.packs, "2", "c=", "New");
+        pc.sync();
+        mac.sync();
+        assert_eq!(mac.worlds(), ["New"]);
     }
 
     #[test]

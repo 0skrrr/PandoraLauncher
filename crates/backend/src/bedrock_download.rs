@@ -7,7 +7,7 @@ use rustc_hash::FxHashSet;
 use schema::curseforge::{CURSEFORGE_RELATION_TYPE_REQUIRED_DEPENDENCY, CurseforgeFile, CurseforgeGetModFilesRequest, CurseforgeReleaseType};
 use zip::ZipArchive;
 
-use crate::{BackendState, bedrock, bedrock_mac, directories::LauncherDirectories, metadata::items::CurseforgeGetModFilesMetadataItem};
+use crate::{BackendState, bedrock, bedrock_mac, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, metadata::items::CurseforgeGetModFilesMetadataItem};
 
 const NOT_HERE: &str = "Bedrock Edition isn't on this computer yet. Get it on the Bedrock page first";
 const PACKS: [&str; 2] = ["mcpack", "mcaddon"];
@@ -28,12 +28,16 @@ pub async fn install(backend: &BackendState, file: CurseforgeFile, modal_action:
         downloads.push((file.file_name.to_string(), path.to_path_buf()));
     }
     let directories = backend.directories.clone();
-    tokio::task::spawn_blocking(move || add(&game, &downloads, &directories)).await
+    tokio::task::spawn_blocking(move || {
+        let _guard = SYNC_LOCK.blocking_lock();
+        add(&game, &downloads, &directories)
+    }).await
         .map_err(|err| err.to_string())?.map_err(|err| err.to_string())
 }
 
 /// Adds files that the user picked.
 pub fn add_files(files: &[PathBuf], directories: &LauncherDirectories) -> Result<BedrockInstalled, String> {
+    let _guard = SYNC_LOCK.blocking_lock();
     let game = bedrock::find_game(directories);
     if let BedrockGame::Windows { folder, .. } = &game {
         let packs = bedrock::add_to(folder, files, directories).map_err(|err| err.to_string())?;
