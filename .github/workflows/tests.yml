@@ -1,0 +1,21 @@
+name: tests
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  # Links between instances and synced files are junctions here, which no other system has.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run the backend tests
+        run: cargo test --frozen -p backend --lib
