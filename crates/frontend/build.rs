@@ -6,6 +6,13 @@ fn main() {
         git_hash.truncate(8);
         println!("cargo:rustc-env=GIT_REVISION={}", git_hash);
     }
+    // Changes with every commit and checkout. Without it, the version shown in the settings stays an old one.
+    if let Ok(output) = Command::new("git").args(["rev-parse", "--git-path", "logs/HEAD"]).output() {
+        let log = String::from_utf8_lossy(&output.stdout);
+        if Path::new(log.trim()).exists() {
+            println!("cargo:rerun-if-changed={}", log.trim());
+        }
+    }
 
     generate_icons();
 }
