@@ -35,6 +35,7 @@ mod bedrock_download;
 mod bedrock_mac;
 mod bedrock_sync;
 mod bedrock_worlds;
+mod data_export;
 mod data_packs;
 mod dependencies;
 mod local_file;

@@ -11,6 +11,7 @@ pub mod instance;
 pub mod keep_alive;
 pub mod message;
 pub mod meta;
+pub mod data_export;
 pub mod dependencies;
 pub mod local_file;
 pub mod mod_list;
