@@ -89,6 +89,15 @@ impl<'a> FileBatch<'a> {
         crate::fs::rename_with_fallback_across_devices(path, &dest)
     }
 
+    /// Undoes [`Self::move_in`], if `path` was moved.
+    pub fn put_back(&self, path: &Path) -> io::Result<()> {
+        let Some(entry) = self.entry.get() else {
+            return Ok(());
+        };
+        let from = entry.join(path.strip_prefix(self.root).map_err(io::Error::other)?);
+        if from.exists() { crate::fs::rename_with_fallback_across_devices(&from, path) } else { Ok(()) }
+    }
+
     /// Keeps a copy of `file`, which isn't in the folder but belongs at `relative` in it.
     pub fn copy_in(&self, file: &Path, relative: &str) -> io::Result<()> {
         std::fs::copy(file, self.dest(Path::new(relative))?).map(|_| ())

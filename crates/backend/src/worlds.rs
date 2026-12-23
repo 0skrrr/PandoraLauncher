@@ -148,10 +148,19 @@ impl World {
     }
 }
 
-/// Whether a program has the world open. Minecraft locks a file in it, so this also finds a game that
-/// another instance with the same worlds, another launcher or an earlier run of Pandora started.
-fn is_open(world: &Path) -> bool {
-    let Ok(file) = File::options().read(true).write(true).open(world.join(LOCK_FILE)) else { return false };
+/// Whether a program has the world or database open. Minecraft locks a file in it, so this also finds a
+/// game that another instance with the same worlds, another launcher or an earlier run of Pandora started.
+/// The second file is the one in the worlds of Bedrock Edition, and the last one is in Voxy's databases.
+pub fn is_open(world: &Path) -> bool {
+    [LOCK_FILE, "db/LOCK", "LOCK"].iter().any(|file| is_locked(&world.join(file)))
+}
+
+fn is_locked(file: &Path) -> bool {
+    let file = match File::options().read(true).write(true).open(file) {
+        Ok(file) => file,
+        // Windows doesn't let others open it at all, if the program asked for that.
+        Err(err) => return cfg!(windows) && err.raw_os_error() == Some(32),
+    };
     #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
