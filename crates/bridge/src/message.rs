@@ -314,6 +314,11 @@ pub enum MessageToBackend {
         is_file: bool,
         value: bool,
     },
+    /// Syncs the skin library, or the skins the user met, with other computers.
+    SetSkinSync {
+        met: bool,
+        value: bool,
+    },
     /// Removes a custom file or folder that is off from the list.
     ForgetCustomSync {
         target: Arc<str>,
@@ -668,6 +673,19 @@ pub struct SyncState {
     pub targets: BTreeMap<Arc<str>, SyncTargetState>,
     pub total_count: usize,
     pub sizing_preset: u8,
+    pub skins: SkinSyncState,
+    pub skins_met: SkinSyncState,
+    /// Whether there is a cloud folder. Without one, nothing reaches other computers.
+    pub has_cloud_folder: bool,
+    pub last_sync: Option<std::time::SystemTime>,
+}
+
+#[derive(Debug, Default)]
+pub struct SkinSyncState {
+    pub enabled: bool,
+    /// How many of the skins were in the cloud folder after the last sync.
+    pub synced: usize,
+    pub total: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

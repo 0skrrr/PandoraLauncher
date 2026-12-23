@@ -915,7 +915,7 @@ pub fn two_way_sync(local: &Path, cloud: &Path, state: &mut SyncState, skip: &dy
     let had_others = state.files.keys().any(|path| !own_synced::is_own(path));
     let is_missing = |path: &String| had_others && own_synced::is_own(path);
     let is_missing_there = there.scan.files.keys().all(|path| skip(path) || is_missing(path)) && !is_emptied;
-    if !state.files.is_empty() && (here.scan.files.keys().all(is_missing) || is_missing_there) {
+    if state.files.keys().any(|path| !skip(path)) && (here.scan.files.keys().all(is_missing) || is_missing_there) {
         return Err(io::Error::other("One side of the sync is empty although it had files before, so nothing was synced"));
     }
 
@@ -965,7 +965,12 @@ fn state_path(directories: &LauncherDirectories) -> PathBuf {
     directories.root_launcher_dir.join(STATE_FILE)
 }
 
-fn load_state(directories: &LauncherDirectories) -> SyncState {
+/// When the last sync was.
+pub fn last_sync(directories: &LauncherDirectories) -> Option<SystemTime> {
+    std::fs::metadata(state_path(directories)).ok()?.modified().ok()
+}
+
+pub fn load_state(directories: &LauncherDirectories) -> SyncState {
     std::fs::read(state_path(directories)).ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -1050,13 +1055,13 @@ impl SyncContext {
         }
 
         let directories = self.directories.clone();
-        let sync_targets = self.config.lock().get().sync_targets.clone();
+        let config = self.config.lock().get().clone();
         let result = tokio::task::spawn_blocking(move || {
             let synced_dir = directories.synced_dir.clone();
             let mut state = load_state(&directories);
-            own_synced::prepare(&directories, &cloud, &state, &sync_targets);
+            own_synced::prepare(&directories, &cloud, &state, &config);
             let trash = FileBatch::new(&directories, &synced_dir, "Synced files".to_string());
-            let summary = two_way_sync(&synced_dir, &cloud, &mut state, &|_| false, &trash)?;
+            let summary = two_way_sync(&synced_dir, &cloud, &mut state, &|path| own_synced::is_off(path, &config), &trash)?;
             save_state(&directories, &state)?;
             Ok::<_, io::Error>(summary)
         }).await;

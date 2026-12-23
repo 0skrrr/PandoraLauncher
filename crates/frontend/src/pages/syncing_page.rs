@@ -1,8 +1,8 @@
 use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_field::PixelField;
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
-use bridge::{handle::BackendHandle, message::{MessageToBackend, SyncState}, safe_path::SafePath};
+use bridge::{handle::BackendHandle, message::{MessageToBackend, SkinSyncState, SyncState}, safe_path::SafePath};
 use gpui::{prelude::*, *};
 use gpui_component::{
     button::{Button, ButtonVariants}, checkbox::Checkbox, h_flex, input::{Input, InputState}, spinner::Spinner, v_flex, ActiveTheme as _, Disableable, Sizable
@@ -19,6 +19,7 @@ pub struct SyncingPage {
     loading: FxHashSet<Arc<str>>,
     custom_input_state: Entity<InputState>,
     _get_sync_state_task: Task<()>,
+    _refresh_task: Task<()>,
 }
 
 impl SyncingPage {
@@ -30,6 +31,7 @@ impl SyncingPage {
             loading: FxHashSet::default(),
             custom_input_state: cx.new(|cx| InputState::new(window, cx)),
             _get_sync_state_task: Task::ready(()),
+            _refresh_task: Task::ready(()),
         };
 
         page.update_sync_state(cx);
@@ -54,6 +56,11 @@ impl SyncingPage {
                 if !page.loading.is_empty() {
                     page.pending = page.loading.clone();
                     page.update_sync_state(cx);
+                } else if page.waits_for_skins() {
+                    page._refresh_task = cx.spawn(async move |page, cx| {
+                        cx.background_executor().timer(Duration::from_secs(3)).await;
+                        _ = page.update(cx, |page, cx| page.update_sync_state(cx));
+                    });
                 }
             });
         });
@@ -162,6 +169,46 @@ impl SyncingPage {
     }
 }
 
+impl SyncingPage {
+    /// Whether the next sync brings skins to the cloud folder, which is worth looking at again.
+    fn waits_for_skins(&self) -> bool {
+        self.sync_state.as_ref().is_some_and(|state| {
+            state.has_cloud_folder && [&state.skins, &state.skins_met].iter().any(|skins| skins.enabled && skins.synced < skins.total)
+        })
+    }
+
+    fn create_skins_entry(&self, met: bool, skins: &SkinSyncState, has_cloud_folder: bool, info: Hsla, cx: &mut Context<Self>) -> Div {
+        let (id, label) = if met { ("sync-skins-met", t::instance::sync::skins_met()) } else { ("sync-skins", t::instance::sync::own_skins()) };
+        let checkbox = Checkbox::new(id).label(label).checked(skins.enabled).on_click(cx.listener(move |page, value, _, cx| {
+            page.backend_handle.send(MessageToBackend::SetSkinSync { met, value: *value });
+            if let Some(state) = &mut page.sync_state {
+                (if met { &mut state.skins_met } else { &mut state.skins }).enabled = *value;
+            }
+            page.update_sync_state(cx);
+            cx.notify();
+        }));
+        h_flex().line_height(relative(1.0)).gap_2p5().child(checkbox).when(skins.enabled && has_cloud_folder, |this| {
+            this.child(div().text_color(info).child(t::instance::sync::skins_count(skins.synced, skins.total)))
+        })
+    }
+
+    fn create_skins_section(&self, sync_state: &SyncState, info: Hsla, cx: &mut Context<Self>) -> Div {
+        let about = if !sync_state.has_cloud_folder {
+            t::instance::sync::skins_no_folder().into()
+        } else if let Some(last_sync) = sync_state.last_sync {
+            let time = chrono::DateTime::<chrono::Local>::from(last_sync).format("%d/%m/%Y %H:%M").to_string();
+            t::instance::sync::skins_last_sync(&time).into()
+        } else {
+            SharedString::from(t::instance::sync::skins_not_yet())
+        };
+        v_flex().w_full().gap_3().items_start()
+            .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::skins()))
+            .child(self.create_skins_entry(false, &sync_state.skins, sync_state.has_cloud_folder, info, cx))
+            .child(self.create_skins_entry(true, &sync_state.skins_met, sync_state.has_cloud_folder, info, cx))
+            .child(div().text_sm().text_color(info).child(about))
+    }
+}
+
 impl Page for SyncingPage {
     fn controls(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         gpui::Empty
@@ -198,6 +245,7 @@ impl Render for SyncingPage {
             .child(self.create_entry(sync_state, "servers.dat".into(), true, t::instance::sync::targets::servers().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "command_history.txt".into(), true, t::instance::sync::targets::commands().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "hotbar.nbt".into(), true, t::instance::sync::targets::hotbars().into(), warning, info, cx))
+            .child(self.create_skins_section(sync_state, info, cx))
             .child(div().w_full().border_b_1().border_color(cx.theme().border).text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::sync::folders()))
             .child(self.create_entry(sync_state, "saves".into(), false, t::instance::sync::targets::saves().into(), warning, info, cx))
             .child(self.create_entry(sync_state, "config".into(), false, t::instance::sync::targets::config().into(), warning, info, cx))

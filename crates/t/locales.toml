@@ -4081,6 +4081,20 @@ sv = "Användardefinierat"
 ru = "Другое"
 fr = "Personnalisé"
 it = "Personalizzato"
+[instance.sync.skins]
+en = "Skins"
+[instance.sync.own_skins]
+en = "Sync your skins"
+[instance.sync.skins_met]
+en = "Sync skins you met"
+[instance.sync.skins_count]
+en = "(${count: usize}/${total: usize} skins synced)"
+[instance.sync.skins_last_sync]
+en = "Shared with your other computers. Last synced ${time: &str}"
+[instance.sync.skins_not_yet]
+en = "Shared with your other computers at the next sync"
+[instance.sync.skins_no_folder]
+en = "To share them with your other computers, pick a synced folder in Settings, Files"
 [instance.sync.custom_desc]
 en = "What you add here shows up on your other computers too, where you can turn it on or off"
 [instance.sync.forget]

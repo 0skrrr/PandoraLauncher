@@ -1252,7 +1252,11 @@ impl BackendState {
                 match result {
                     Ok(mut state) => {
                         state.sizing_preset = config.sizing_preset;
-                        _ = channel.send(state);
+                        let directories = self.directories.clone();
+                        tokio::task::spawn_blocking(move || {
+                            crate::own_synced::add_skins(&mut state, &config, &directories);
+                            _ = channel.send(state);
+                        });
                     },
                     Err(error) => {
                         self.send.send_error(format!("Error while getting sync state: {error}"));
@@ -1301,6 +1305,13 @@ impl BackendState {
                     drop(write);
                     self.sync_soon("custom sync added");
                 }
+            },
+            MessageToBackend::SetSkinSync { met, value } => {
+                self.config.lock().modify(|config| {
+                    *(if met { &mut config.skins_met_sync_off } else { &mut config.skins_sync_off }) = !value;
+                });
+                // Also when it's turned off: what is deleted here from now on isn't deleted anywhere else.
+                self.sync_soon("skin sync changed");
             },
             MessageToBackend::ForgetCustomSync { target, is_file } => {
                 crate::syncing::forget_custom(&target, is_file, &self.directories);
