@@ -21,7 +21,7 @@ permissions:
 env:
   UPSTREAM: https://github.com/Moulberry/PandoraLauncher
   UPSTREAM_BRANCH: master
-  WORKING_BRANCH: configurable-sync-folder
+  WORKING_BRANCH: master
   MERGE_BRANCH: upstream-merge
 
 jobs:
