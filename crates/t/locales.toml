@@ -1389,6 +1389,8 @@ sv = "Gå till Botten"
 ru = "Вниз"
 fr = "Aller en bas"
 it = "Vai alla fine"
+[common.copy]
+en = "Copy"
 [common.layout.cards]
 en = "Cards"
 tr = "Kartlar"
