@@ -162,6 +162,7 @@ pub fn start(runtime: tokio::runtime::Runtime, launcher_dir: Arc<Path>, send: Fr
 
     // Create initial directories
     let _ = std::fs::create_dir_all(&directories.instances_dir);
+    crate::own_synced::move_skin_library(&directories);
     state_file_watching.watch_filesystem(directories.root_launcher_dir.clone(), WatchTarget::RootDir);
 
     // Load accounts
@@ -518,6 +519,7 @@ impl BackendState {
     fn check_child_processes(&self) {
         let mut any_process_alive = false;
         let mut closed_any = false;
+        let mut collecting = Vec::new();
 
         let mut instance_state = self.instance_state.write();
         for instance in instance_state.instances.iter_mut() {
@@ -597,9 +599,12 @@ impl BackendState {
                 });
                 let (directories, name) = (self.directories.clone(), instance.name);
                 let (client, log) = (self.http_client_provider.client(), instance.dot_minecraft_path.join("logs/latest.log"));
+                let (collected, collect_done) = tokio::sync::oneshot::channel::<()>();
+                collecting.push(collect_done);
                 tokio::task::spawn(async move {
                     let collecting = directories.clone();
                     _ = tokio::task::spawn_blocking(move || crate::skins_met::collect(&collecting, &name, played)).await;
+                    drop(collected);
                     _ = crate::skin_names::find(client, directories, vec![log], &Default::default()).await;
                 });
                 closed_any = true;
@@ -612,12 +617,26 @@ impl BackendState {
             let sync = crate::cloud_sync::SyncContext::new(self).sync_now("game closed");
             let pending = PendingSync::new();
             tokio::task::spawn(async move {
+                // The skins of this game are synced too.
+                for done in collecting {
+                    _ = done.await;
+                }
                 sync.await;
                 drop(pending);
             });
         }
 
         self.quit_coordinator.set_can_quit(!any_process_alive && !PendingSync::any());
+    }
+
+    /// Syncs the synced folder in the background, unless a game is running.
+    pub fn sync_soon(&self, reason: &'static str) {
+        let sync = crate::cloud_sync::SyncContext::new(self).sync_now(reason);
+        let pending = PendingSync::new();
+        tokio::task::spawn(async move {
+            sync.await;
+            drop(pending);
+        });
     }
 
     pub async fn update_http_clients(&self) {

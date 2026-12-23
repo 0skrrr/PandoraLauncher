@@ -1,8 +1,9 @@
 //! The skins of the players you met. The game keeps every skin it shows in `assets/skins`, one
 //! folder for all instances, so after a game what's new there is written down with the name of
-//! the instance. `skin_names` finds out whose skin it is.
+//! the instance. `skin_names` finds out whose skin it is. All of it is also kept in the synced
+//! folder, for the user's other computers.
 
-use std::{collections::BTreeMap, fs::DirEntry, path::Path, sync::Arc, time::{Duration, SystemTime}};
+use std::{collections::{BTreeMap, BTreeSet}, fs::DirEntry, path::Path, sync::Arc, time::{Duration, SystemTime}};
 
 use bridge::skins_met::SkinMet;
 use image::GenericImageView;
@@ -17,9 +18,21 @@ type Instances = BTreeMap<String, Arc<str>>;
 
 pub static WRITING: Mutex<()> = Mutex::new(());
 
-/// The files in `assets/skins`, which are in folders named after the start of their name.
+/// The name of the synced folder with the skins, and of the files with the instances and players.
+const SYNCED: &str = "skins_met";
+const INSTANCES: &str = "skins_met.json";
+const NAMES: &str = "skin_names.json";
+
+/// Every skin and cape that this computer or another one downloaded.
 pub fn files(directories: &LauncherDirectories) -> impl Iterator<Item = (String, DirEntry, SystemTime)> {
-    let folders = std::fs::read_dir(directories.assets_root_dir.join("skins")).into_iter().flatten().flatten();
+    let mut seen = BTreeSet::new();
+    files_in(&directories.assets_root_dir.join("skins")).chain(files_in(&directories.own_synced_dir.join(SYNCED)))
+        .filter(move |(name, ..)| seen.insert(name.clone()))
+}
+
+/// The files in `folder`, which are in folders named after the start of their name.
+fn files_in(folder: &Path) -> impl Iterator<Item = (String, DirEntry, SystemTime)> + use<> {
+    let folders = std::fs::read_dir(folder).into_iter().flatten().flatten();
     folders.flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten()).filter_map(|file| {
         let metadata = file.metadata().ok().filter(|metadata| metadata.is_file())?;
         Some((file.file_name().into_string().ok()?, file, metadata.modified().ok()?))
@@ -45,10 +58,10 @@ pub fn collect(directories: &LauncherDirectories, instance: &str, played: Durati
     // Some file systems only keep whole seconds, and so does the play time.
     let Some(started) = SystemTime::now().checked_sub(played + Duration::from_secs(2)) else { return };
     let _guard = WRITING.lock();
-    let path = directories.root_launcher_dir.join("skins_met.json");
+    let path = directories.root_launcher_dir.join(INSTANCES);
     let mut instances: Instances = load(&path);
     let before = instances.len();
-    for (name, _, seen) in files(directories) {
+    for (name, _, seen) in files_in(&directories.assets_root_dir.join("skins")) {
         if seen >= started {
             instances.entry(name).or_insert_with(|| instance.into());
         }
@@ -62,8 +75,9 @@ pub fn collect(directories: &LauncherDirectories, instance: &str, played: Durati
 
 /// Every skin that is still there, newest first.
 pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
-    let instances: Instances = load(&directories.root_launcher_dir.join("skins_met.json"));
-    let names: Names = load(&crate::skin_names::path(directories));
+    let [own, synced] = [&directories.root_launcher_dir, &directories.own_synced_dir];
+    let instances = merge_instances([load(&own.join(INSTANCES)), load(&synced.join(INSTANCES))]);
+    let names = merge_names([load(&own.join(NAMES)), load(&synced.join(NAMES))]);
     let mut skins: Vec<_> = files(directories).filter_map(|(name, file, seen)| {
         let bytes = std::fs::read(file.path()).ok()?;
         is_skin(&bytes).then(|| SkinMet {
@@ -76,6 +90,64 @@ pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
     }).collect();
     skins.sort_by(|a, b| b.seen.cmp(&a.seen).then_with(|| a.path.cmp(&b.path)));
     skins
+}
+
+/// Every computer has to get the same result, or they would keep changing each other's.
+fn merge_instances(all: impl IntoIterator<Item = Instances>) -> Instances {
+    let mut merged = Instances::new();
+    for (skin, instance) in all.into_iter().flatten() {
+        let first = merged.entry(skin).or_insert_with(|| instance.clone());
+        if instance < *first {
+            *first = instance;
+        }
+    }
+    merged
+}
+
+fn merge_names(all: impl IntoIterator<Item = Names>) -> Names {
+    let mut merged = Names::new();
+    for (skin, players) in all.into_iter().flatten() {
+        merged.entry(skin).or_default().extend(players);
+    }
+    merged
+}
+
+/// Puts what's new in the synced folder, right before that is synced. `cloud` is the folder of the
+/// other computers that belongs to `LauncherDirectories::own_synced_dir`.
+pub fn share(directories: &LauncherDirectories, cloud: &Path) {
+    let _guard = WRITING.lock();
+    let synced = &directories.own_synced_dir;
+    for (_, file, seen) in files_in(&directories.assets_root_dir.join("skins")) {
+        let path = file.path();
+        let Some(relative) = path.strip_prefix(&directories.assets_root_dir).ok().and_then(|path| path.strip_prefix("skins").ok()) else { continue };
+        let copy = synced.join(SYNCED).join(relative);
+        if copy.exists() {
+            continue;
+        }
+        let Some(bytes) = std::fs::read(&path).ok().filter(|bytes| is_skin(bytes)) else { continue };
+        // The same skin from another computer is no other version of it.
+        let seen = std::fs::metadata(cloud.join(SYNCED).join(relative)).and_then(|metadata| metadata.modified()).unwrap_or(seen);
+        let written = copy.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::fs::write_safe(&copy, &bytes))
+            .and_then(|()| std::fs::File::options().write(true).open(&copy)?.set_modified(seen));
+        if let Err(err) = written {
+            log::error!("Can't put a skin in the synced folder: {err}");
+            return;
+        }
+    }
+    share_list(INSTANCES, directories, cloud, merge_instances);
+    share_list(NAMES, directories, cloud, merge_names);
+}
+
+fn share_list<T: Default + PartialEq + Serialize + DeserializeOwned>(name: &str, directories: &LauncherDirectories, cloud: &Path, merge: fn([T; 3]) -> T) {
+    let [own, synced, cloud] = [&directories.root_launcher_dir, &directories.own_synced_dir, cloud].map(|folder| folder.join(name));
+    let merged = merge([load(&own), load(&synced), load(&cloud)]);
+    // If the cloud has it already, the sync brings it.
+    if merged != load(&synced) && merged != load(&cloud) {
+        save(&synced, &merged);
+    }
+    if merged != load(&own) {
+        save(&own, &merged);
+    }
 }
 
 /// Capes are in the same folder. They are as big as an old skin, but have nothing where the
