@@ -4078,6 +4078,10 @@ sv = "Användardefinierat"
 ru = "Другое"
 fr = "Personnalisé"
 it = "Personalizzato"
+[instance.sync.custom_desc]
+en = "What you add here shows up on your other computers too, where you can turn it on or off"
+[instance.sync.forget]
+en = "Remove from the list"
 [instance.sync.sync_name_file]
 en = "Sync ${name: &str} file"
 tr = "${name: &str} dosyasını eşitle"

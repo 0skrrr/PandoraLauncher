@@ -52,6 +52,8 @@ pub struct Instance {
     content_generation: usize,
 
     pub frozen_mods_folder: bool,
+    /// The last sync before a launch is done, so the files belong to the game from now on.
+    pub synced_for_launch: bool,
     pub content_state: enum_map::EnumMap<ContentFolder, ContentFolderState>,
 }
 
@@ -136,6 +138,16 @@ impl InstanceContentDirectories {
 }
 
 impl Instance {
+    pub fn is_running(&self) -> bool {
+        !self.processes.is_empty() || !self.closing_processes.is_empty()
+    }
+
+    /// Whether a game uses the files of this instance, so that sync has to leave them alone.
+    pub fn uses_files(&self) -> bool {
+        // After a crash of Pandora, the mods folder can still be the one that was made for the game.
+        self.is_running() || self.synced_for_launch || self.frozen_mods_folder || self.root_path.join("original_mods").exists()
+    }
+
     pub fn should_send_notifications(&self) -> bool {
         return self.name != schema::quickplay::INSTANCE_NAME;
     }
@@ -852,6 +864,7 @@ impl Instance {
             content_generation: 0,
 
             frozen_mods_folder: false,
+            synced_for_launch: false,
             content_state,
         })
     }

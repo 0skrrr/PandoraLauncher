@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
     BackendState, BackendStateFileWatching, BackendStateInstances,
-    cloud_sync::{SYNC_LOCK, SyncState, scan, two_way_sync},
+    cloud_sync::{PendingSync, SYNC_LOCK, SyncState, SyncSummary, are_nested, is_protected, scan, two_way_sync},
     directories::LauncherDirectories,
     instance::{Instance, InstanceStats},
     persistent::Persistent,
@@ -42,7 +42,7 @@ static FOLDER: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 const TIMER: Duration = Duration::from_secs(5 * 60);
 
-const ID_FILE: &str = ".pandora_sync_id";
+pub(crate) const ID_FILE: &str = ".pandora_sync_id";
 const INFO_FILE: &str = "info_v1.json";
 const STATS_FILE: &str = "stats_v1.json";
 
@@ -69,11 +69,34 @@ struct Followed {
     added: usize,
     renamed: usize,
     deleted: usize,
+    /// Worlds that were played on two computers.
+    conflicts: Vec<String>,
     errors: Vec<String>,
 }
 
 fn is_synced_separately(relative: &str) -> bool {
     matches!(relative, ID_FILE | INFO_FILE | STATS_FILE) || crate::undo_update::is_undo_file(relative)
+}
+
+/// The hidden instance of the Quick play page, which every computer makes for itself.
+fn is_quick_play(name: &str) -> bool {
+    name == schema::quickplay::INSTANCE_NAME
+}
+
+/// Forgets what was synced with another folder than `cloud`.
+fn forget_other_folder(directories: &LauncherDirectories, cloud: &Path) -> io::Result<()> {
+    let state_dir = state_dir(directories);
+    let folder_file = state_dir.join("folder.txt");
+    let cloud = cloud.to_string_lossy();
+    if fs::read_to_string(&folder_file).ok().as_deref() != Some(&*cloud) {
+        _ = fs::remove_dir_all(&state_dir);
+        crate::fs::write_safe(&folder_file, cloud.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn state_dir(directories: &LauncherDirectories) -> PathBuf {
+    directories.root_launcher_dir.join("instance_sync")
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
@@ -102,7 +125,7 @@ fn list_instances(folder: &Path) -> io::Result<BTreeMap<String, Option<String>>>
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if !name.starts_with('.') && entry.file_type()?.is_dir() && entry.path().join(INFO_FILE).is_file() {
+        if !is_quick_play(&name) && !name.starts_with('.') && entry.file_type()?.is_dir() && entry.path().join(INFO_FILE).is_file() {
             instances.insert(name, read_id(&entry.path()));
         }
     }
@@ -160,12 +183,8 @@ impl InstanceSync<'_> {
         self.cloud.join(name)
     }
 
-    fn state_dir(&self) -> PathBuf {
-        self.directories.root_launcher_dir.join("instance_sync")
-    }
-
     fn state_path(&self, name: &str) -> PathBuf {
-        self.state_dir().join(format!("{name}.json"))
+        state_dir(self.directories).join(format!("{name}.json"))
     }
 
     fn forget(&self, name: &str) -> io::Result<()> {
@@ -175,18 +194,10 @@ impl InstanceSync<'_> {
         }
     }
 
-    /// Loads what is known from the last sync. A different sync folder starts from scratch.
+    /// Loads what is known from the last sync.
     fn load_states(&self) -> io::Result<BTreeMap<String, InstanceSyncState>> {
-        let state_dir = self.state_dir();
-        let folder_file = state_dir.join("folder.txt");
-        let cloud = self.cloud.to_string_lossy();
-        if fs::read_to_string(&folder_file).ok().as_deref() != Some(&*cloud) {
-            _ = fs::remove_dir_all(&state_dir);
-            crate::fs::write_safe(&folder_file, cloud.as_bytes())?;
-        }
-
         let mut states = BTreeMap::new();
-        for entry in fs::read_dir(&state_dir)? {
+        for entry in fs::read_dir(state_dir(self.directories))? {
             let path = entry?.path();
             if path.extension().is_some_and(|extension| extension == "json")
                 && let Some(name) = path.file_stem().and_then(|name| name.to_str())
@@ -200,8 +211,8 @@ impl InstanceSync<'_> {
 
     fn is_unchanged(&self, instance: &Path, state: &InstanceSyncState) -> io::Result<bool> {
         let files = scan(instance)?.files;
-        let count = files.keys().filter(|path| !is_synced_separately(path)).count();
-        Ok(count == state.files.files.len()
+        // Files that a `.voxy` database removed itself are still known.
+        Ok(state.files.files.keys().all(|path| files.contains_key(path) || is_protected(path))
             && files.iter().all(|(path, stamp)| is_synced_separately(path) || state.files.files.get(path).is_some_and(|before| before.same_as(stamp))))
     }
 
@@ -333,12 +344,15 @@ impl InstanceSync<'_> {
     ) -> io::Result<()> {
         let deleted_here = self.deleted.contains(name);
         match (local.get(name).cloned(), cloud.get(name).cloned()) {
-            (None, Some(_)) => {
+            (None, Some(there)) => {
                 // Only a delete in Pandora is followed. If the folder went missing in another
                 // way, it's copied back.
                 if deleted_here {
-                    self.delete_from_cloud(name, state)?;
-                    cloud.remove(name);
+                    // Another computer may have made a new one with the same name since.
+                    if there.is_none_or(|id| id == state.id) {
+                        self.delete_from_cloud(name, state)?;
+                        cloud.remove(name);
+                    }
                     dealt_with.push(name.to_string());
                 }
                 self.forget(name)
@@ -394,19 +408,26 @@ impl InstanceSync<'_> {
 
     /// Syncs the files, settings and stats of one instance both ways.
     fn sync_instance(&self, name: &str, followed: &mut Followed) -> io::Result<()> {
+        if is_quick_play(name) {
+            return Ok(());
+        }
         let local = self.local_path(name);
         let cloud = self.cloud_path(name);
         let state: Option<InstanceSyncState> = read_json(&self.state_path(name));
         let in_cloud = cloud.join(INFO_FILE).is_file();
 
         if !local.exists() {
-            if !in_cloud {
+            // It can be deleted or renamed here while a sync of all instances is going on.
+            if !in_cloud || self.deleted.contains(name) {
                 return Ok(());
             }
             // Copied to a temporary folder first, so the launcher only sees it once it's complete.
             let temp = self.directories.temp_dir.join("instance_sync").join(name);
             _ = fs::remove_dir_all(&temp);
-            let state = self.sync_contents(name, &temp, &cloud, None)?;
+            let (state, summary) = self.sync_contents(name, &temp, &cloud, None)?;
+            if let Some(error) = summary.error() {
+                return Err(io::Error::other(error));
+            }
             crate::fs::rename_with_fallback_across_devices(&temp, &local)?;
             write_json(&self.state_path(name), &state)?;
             followed.added += 1;
@@ -422,29 +443,46 @@ impl InstanceSync<'_> {
             return Ok(());
         }
 
+        if let (Some(here), Some(there)) = (read_id(&local), read_id(&cloud)) && here != there {
+            log::info!("Not syncing instance {name:?} yet, the sync folder has another one with that name");
+            return Ok(());
+        }
+
         fs::create_dir_all(&cloud)?;
-        let state = self.sync_contents(name, &local, &cloud, state)?;
-        write_json(&self.state_path(name), &state)
+        let (state, summary) = self.sync_contents(name, &local, &cloud, state)?;
+        write_json(&self.state_path(name), &state)?;
+        followed.conflicts.extend(summary.conflict_messages().chain(summary.waiting_message()).map(|message| format!("Instance '{name}': {message}")));
+        summary.error().map_or(Ok(()), |error| Err(io::Error::other(error)))
     }
 
-    fn sync_contents(&self, name: &str, local: &Path, cloud: &Path, before: Option<InstanceSyncState>) -> io::Result<InstanceSyncState> {
-        let settings_here = read_settings(local);
-        let settings_there = read_settings(cloud).map(shared_settings);
+    fn sync_contents(&self, name: &str, local: &Path, cloud: &Path, before: Option<InstanceSyncState>) -> io::Result<(InstanceSyncState, SyncSummary)> {
+        let (settings_here, settings_there) = (read_settings(local), read_settings(cloud).map(shared_settings));
+        let trash = FileBatch::new(self.directories, local, format!("{name} (files replaced by sync)"));
         let stats_before = before.as_ref().map(|before| before.stats.clone());
 
         let mut state = match before {
             Some(before) => before,
-            // The first sync of an instance that is on both sides. Combining the two would bring
-            // back old versions of updated mods, so the side that was used last is copied as it
-            // is. That's done by treating the other side as what both had before.
+            // The first sync of an instance that is on both sides. The two are combined, except
+            // for the mods. That would bring back old versions of updated mods, so the mods of the
+            // side that was used last are copied as they are. That's done by treating the mods of
+            // the other side as what both had before.
             None if settings_here.is_some() && settings_there.is_some() => {
                 let (here, there) = (scan(local)?, scan(cloud)?);
                 let newest = |files: &BTreeMap<String, crate::cloud_sync::FileStamp>| {
                     files.iter().filter(|(path, _)| !is_synced_separately(path)).map(|(_, stamp)| stamp.modified).max()
                 };
                 let here_is_newer = newest(&here.files) >= newest(&there.files);
+                let there_path = |path: &str| there.path(cloud, path);
+                let (mut older, newer) = if here_is_newer { (there.files.clone(), &here.files) } else { (here.files, &there.files) };
+                older.retain(|path, _| path.starts_with(".minecraft/mods/"));
+                if here_is_newer {
+                    // Only this computer still knows about them once they are gone from the cloud.
+                    for path in older.iter().filter(|(path, stamp)| !newer.get(*path).is_some_and(|newer| newer.same_as(stamp))).map(|(path, _)| path) {
+                        trash.copy_in(&there_path(path), path)?;
+                    }
+                }
                 InstanceSyncState {
-                    files: SyncState { files: if here_is_newer { there.files } else { here.files } },
+                    files: SyncState::new(older),
                     settings: if here_is_newer { settings_there.clone() } else { settings_here.clone().map(shared_settings) }.unwrap_or_default(),
                     ..Default::default()
                 }
@@ -458,16 +496,9 @@ impl InstanceSync<'_> {
             (None, None) => state.id,
         };
 
-        let trash = FileBatch::new(self.directories, local, format!("{name} (files replaced by sync)"));
-        let summary = two_way_sync(local, cloud, &mut state.files, &is_synced_separately, &|path| trash.move_in(path))?;
+        let summary = two_way_sync(local, cloud, &mut state.files, &is_synced_separately, &trash)?;
         if summary != Default::default() {
             log::info!("Synced instance {name:?}: {summary:?}");
-        }
-        if summary.deleted_here > 0 {
-            remove_empty_worlds(local);
-        }
-        if summary.deleted_in_cloud > 0 {
-            remove_empty_worlds(cloud);
         }
 
         let stats_here: Option<InstanceStats> = read_json(&local.join(STATS_FILE));
@@ -490,6 +521,8 @@ impl InstanceSync<'_> {
         }
 
         // The settings go last, because a folder only counts as an instance once they are there.
+        // Copying the files can take minutes, and the user may have changed a setting meanwhile.
+        let (settings_here, settings_there) = (read_settings(local), read_settings(cloud).map(shared_settings));
         state.settings = match (settings_here.clone().map(shared_settings), &settings_there) {
             (Some(here), Some(there)) => merge_settings(&here, there, &state.settings),
             (Some(here), None) => here,
@@ -508,18 +541,7 @@ impl InstanceSync<'_> {
         if read_settings(cloud).as_ref() != Some(&state.settings) {
             write_json(&cloud.join(INFO_FILE), &state.settings)?;
         }
-        Ok(state)
-    }
-}
-
-/// Removes the empty folders that deleted worlds leave behind, which would show up as broken worlds.
-fn remove_empty_worlds(instance: &Path) {
-    for entry in fs::read_dir(instance.join(".minecraft").join("saves")).into_iter().flatten().flatten() {
-        if entry.file_type().is_ok_and(|file_type| file_type.is_dir())
-            && walkdir::WalkDir::new(entry.path()).into_iter().all(|entry| entry.is_ok_and(|entry| entry.file_type().is_dir()))
-        {
-            _ = fs::remove_dir_all(entry.path());
-        }
+        Ok((state, summary))
     }
 }
 
@@ -548,8 +570,7 @@ impl InstanceSyncContext {
 
     /// Sets the sync folder chosen in the settings, and syncs with it.
     pub async fn set_folder(self, folder: PathBuf) {
-        let instances_dir = fs::canonicalize(&self.directories.instances_dir).unwrap_or_else(|_| self.directories.instances_dir.to_path_buf());
-        if fs::canonicalize(&folder).is_ok_and(|folder| folder.starts_with(&instances_dir) || instances_dir.starts_with(&folder)) {
+        if are_nested(&folder, &self.directories.instances_dir) {
             self.send.send_warning("The instance sync folder and the instances folder can't be inside each other");
             return;
         }
@@ -561,7 +582,7 @@ impl InstanceSyncContext {
     pub async fn run_timer(self) {
         loop {
             tokio::time::sleep(TIMER).await;
-            if self.names(|instance| is_running(instance) || is_launching(instance)).is_empty() {
+            if self.names(|instance| instance.uses_files() || is_launching(instance)).is_empty() {
                 self.clone().sync_all(false).await;
             }
         }
@@ -590,17 +611,19 @@ impl InstanceSyncContext {
         include_launching: bool,
         sync: impl FnOnce(&InstanceSync) -> io::Result<T> + Send + 'static,
     ) -> io::Result<Option<T>> {
+        let _pending = PendingSync::new();
         let _guard = SYNC_LOCK.lock().await;
         let Some(folder) = FOLDER.read().clone() else {
             return Ok(None);
         };
         let context = self.clone();
         tokio::task::spawn_blocking(move || {
+            forget_other_folder(&context.directories, &folder)?;
             let deleted = context.config.lock().get().deleted_instances.clone();
             sync(&InstanceSync {
                 directories: &context.directories,
                 cloud: &folder,
-                busy: &context.names(|instance| is_running(instance) || (!include_launching && is_launching(instance))),
+                busy: &context.names(|instance| instance.uses_files() || (!include_launching && is_launching(instance))),
                 deleted: &deleted,
                 rename_local: &|old, new| context.rename_local(old, new),
             }).map(Some)
@@ -618,6 +641,7 @@ impl InstanceSyncContext {
     /// Syncs all instances that aren't running, and returns whether that worked. With
     /// `show_errors`, tells the user when it didn't.
     pub async fn sync_all(self, show_errors: bool) -> bool {
+        let _pending = PendingSync::new();
         let mut errors = Vec::new();
         let mut followed = Followed::default();
 
@@ -635,14 +659,23 @@ impl InstanceSyncContext {
                 // One at a time, so that a launch never waits for more than one instance.
                 for name in names {
                     let error_name = name.clone();
-                    match self.run(false, move |sync| {
+                    let result = self.run(false, move |sync| {
                         let mut followed = Followed::default();
-                        if !sync.busy.contains(&name) {
-                            sync.sync_instance(&name, &mut followed)?;
-                        }
-                        Ok(followed.added)
-                    }).await {
-                        Ok(added) => followed.added += added.unwrap_or(0),
+                        let result = if sync.busy.contains(&name) { Ok(()) } else { sync.sync_instance(&name, &mut followed) };
+                        Ok((followed, result))
+                    }).await;
+                    self.mark_changed(&error_name);
+                    let result = match result {
+                        Ok(Some((synced, result))) => {
+                            followed.added += synced.added;
+                            followed.conflicts.extend(synced.conflicts);
+                            result
+                        },
+                        Ok(None) => Ok(()),
+                        Err(err) => Err(err),
+                    };
+                    match result {
+                        Ok(()) => {},
                         Err(err) => errors.push(format!("Unable to sync instance '{error_name}': {err}")),
                     }
                 }
@@ -657,6 +690,9 @@ impl InstanceSyncContext {
             if show_errors {
                 self.send.send_error(error);
             }
+        }
+        for conflict in followed.conflicts {
+            self.send.send_warning(conflict);
         }
         let changes: Vec<String> = [(followed.added, "added"), (followed.renamed, "renamed"), (followed.deleted, "moved to Recently Deleted")]
             .into_iter().filter(|(count, _)| *count > 0).map(|(count, what)| format!("{count} {what}")).collect();
@@ -673,21 +709,34 @@ impl InstanceSyncContext {
         };
         let result = self.run(true, {
             let name = name.clone();
-            move |sync| if sync.busy.contains(&name) { Ok(()) } else { sync.sync_instance(&name, &mut Followed::default()) }
+            move |sync| {
+                let mut followed = Followed::default();
+                let result = if sync.busy.contains(&name) { Ok(()) } else { sync.sync_instance(&name, &mut followed) };
+                Ok((followed.conflicts, result))
+            }
         }).await;
+        let (conflicts, result) = match result {
+            Ok(synced) => synced.unwrap_or((Vec::new(), Ok(()))),
+            Err(err) => (Vec::new(), Err(err)),
+        };
+        for conflict in conflicts {
+            self.send.send_warning(conflict);
+        }
         if let Err(err) = result {
             self.send.send_error(format!("Unable to sync instance '{name}': {err}"));
         }
-        // Don't wait for the file watcher to notice, the instance may be about to launch.
-        if let Some(instance) = self.instance_state.write().instances.iter_mut().find(|instance| instance.root_path == instance_dir) {
-            instance.configuration.mark_changed(&instance_dir.join(INFO_FILE));
-            instance.stats.mark_changed(&instance_dir.join(STATS_FILE));
+        self.mark_changed(&name);
+    }
+
+    /// Reads the settings and playtime of an instance again. The file watcher only notices later,
+    /// and a setting changed before that, or a launch, would use the old ones.
+    fn mark_changed(&self, name: &str) {
+        let folder = self.directories.instances_dir.join(name);
+        if let Some(instance) = self.instance_state.write().instances.iter_mut().find(|instance| *instance.root_path == *folder) {
+            instance.configuration.mark_changed(&folder.join(INFO_FILE));
+            instance.stats.mark_changed(&folder.join(STATS_FILE));
         }
     }
-}
-
-fn is_running(instance: &Instance) -> bool {
-    !instance.processes.is_empty() || !instance.closing_processes.is_empty()
 }
 
 fn is_launching(instance: &Instance) -> bool {
@@ -759,6 +808,7 @@ mod tests {
 
         fn try_sync(&mut self) -> io::Result<Followed> {
             let mut followed = Followed::default();
+            forget_other_folder(&self.directories, &self.cloud)?;
             let sync = InstanceSync {
                 directories: &self.directories,
                 cloud: &self.cloud,
@@ -767,10 +817,11 @@ mod tests {
                 rename_local: &|old, new| fs::rename(self.instance(old), self.instance(new)),
             };
             let (names, dealt_with) = sync.follow_renames_and_deletes(&mut followed)?;
+            let deleted: BTreeSet<String> = self.deleted.iter().filter(|name| !dealt_with.contains(name)).cloned().collect();
             for name in names {
-                sync.sync_instance(&name, &mut followed)?;
+                InstanceSync { deleted: &deleted, ..sync }.sync_instance(&name, &mut followed)?;
             }
-            self.deleted.retain(|name| !dealt_with.contains(name));
+            self.deleted = deleted;
             assert_eq!(followed.errors, Vec::<String>::new());
             Ok(followed)
         }
@@ -832,6 +883,21 @@ mod tests {
         assert!(!a.instance("One").join(".minecraft/mods/a.jar").exists());
         assert!(a.instance("One").join(".minecraft/mods/a-2.jar").exists());
         assert_eq!(a.recently_deleted(), names(&["One (files replaced by sync)"]));
+    }
+
+    #[test]
+    fn quick_play_is_not_synced() {
+        let computers = Computers::new("quick-play");
+        let (mut a, mut b) = synced_pair(&computers);
+        let name = schema::quickplay::INSTANCE_NAME;
+        a.create(name);
+        assert_eq!(a.sync(), Followed::default());
+        assert!(!computers.cloud().join(name).exists());
+
+        // An earlier version did sync it.
+        write(computers.cloud().join(name).join(INFO_FILE), "{}", 1000);
+        assert_eq!(b.sync(), Followed::default());
+        assert!(!b.instance(name).exists() && a.instance(name).exists());
     }
 
     #[test]
@@ -1000,5 +1066,110 @@ mod tests {
         a.sync();
         b.sync();
         assert!(!b.instance("One").join(".minecraft/saves/World").exists());
+    }
+
+    #[test]
+    fn first_sync_keeps_the_worlds_of_both_sides() {
+        let computers = Computers::new("first-worlds");
+        let (mut a, mut b) = (computers.computer("a"), computers.computer("b"));
+        for (computer, name, time) in [(&a, "a", 500), (&b, "b", 100)] {
+            computer.create("Pack");
+            write(computer.instance("Pack").join(format!(".minecraft/mods/voxy-{name}.jar")), name, time);
+            write(computer.instance("Pack").join(format!(".minecraft/saves/Only {name}/level.dat")), name, time);
+            write(computer.instance("Pack").join(".minecraft/saves/Same/level.dat"), name, time);
+            write(computer.instance("Pack").join(format!(".minecraft/saves/Same/region/{name}.mca")), name, time);
+        }
+        a.sync();
+        assert_eq!(b.sync().conflicts.len(), 1);
+        a.sync();
+        for computer in [&a, &b] {
+            let saves = computer.instance("Pack").join(".minecraft/saves");
+            let level = |world: &str| read(saves.join(world).join("level.dat"));
+            assert_eq!(["Only a", "Only b", "Same", "Same (2)"].map(level), ["a", "b", "b", "a"].map(|text| Some(text.to_string())));
+            assert!(!saves.join("Same/region/a.mca").exists() && !saves.join("Same (2)/region/b.mca").exists());
+            assert!(!computer.instance("Pack").join(".minecraft/mods/voxy-a.jar").exists());
+        }
+        // The computer that the older mods came from may be gone.
+        let kept = recently_deleted::folder(&b.directories).read_dir().unwrap().next().unwrap().unwrap().path();
+        assert_eq!(read(kept.join(".minecraft/mods/voxy-a.jar")).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn an_instance_deleted_or_renamed_during_a_sync_stays_so() {
+        let computers = Computers::new("during");
+        let (mut a, _) = synced_pair(&computers);
+        a.delete("One");
+        let no_rename = |_: &str, _: &str| Ok(());
+        let sync = InstanceSync { directories: &a.directories, cloud: &a.cloud, busy: &a.busy, deleted: &a.deleted, rename_local: &no_rename };
+        // The list of instances was made before the delete.
+        sync.sync_instance("One", &mut Followed::default()).unwrap();
+        assert_eq!(a.instances(), names(&["Two"]));
+    }
+
+    #[test]
+    fn another_instance_with_the_same_name_is_not_mixed_in() {
+        let computers = Computers::new("other-instance");
+        let (mut a, mut b) = synced_pair(&computers);
+        a.delete("One");
+        a.create("One");
+        write(a.instance("One").join(".minecraft/mods/a.jar"), "remade", 5);
+        a.sync();
+
+        // Before a launch, only that instance is synced.
+        let no_rename = |_: &str, _: &str| Ok(());
+        let sync = InstanceSync { directories: &b.directories, cloud: &b.cloud, busy: &b.busy, deleted: &b.deleted, rename_local: &no_rename };
+        sync.sync_instance("One", &mut Followed::default()).unwrap();
+        assert_eq!(read(b.instance("One").join(".minecraft/mods/a.jar")).as_deref(), Some("One"));
+
+        // Deleting the old one here leaves the new one alone.
+        b.delete("One");
+        b.sync();
+        assert_eq!(read(b.instance("One").join(".minecraft/mods/a.jar")).as_deref(), Some("remade"));
+        assert_eq!(a.sync(), Followed::default());
+        assert_eq!(a.recently_deleted(), names(&["One"]));
+    }
+
+    #[test]
+    fn a_sync_folder_that_is_still_downloading_deletes_nothing() {
+        let computers = Computers::new("downloading");
+        let (mut a, mut b) = synced_pair(&computers);
+        a.rename("One", "Uno");
+        a.sync();
+        fs::rename(computers.cloud().join("Uno/.minecraft"), computers.0.join("later")).unwrap();
+        assert!(b.try_sync().is_err());
+        assert!(b.instance("Uno").join(".minecraft/mods/a.jar").exists());
+        fs::rename(computers.0.join("later"), computers.cloud().join("Uno/.minecraft")).unwrap();
+        b.sync();
+        assert!(b.recently_deleted().is_empty());
+    }
+
+    #[test]
+    fn another_sync_folder_starts_from_scratch() {
+        let computers = Computers::new("other-folder");
+        let (mut a, _) = synced_pair(&computers);
+        a.cloud = computers.0.join("new cloud");
+        fs::create_dir_all(a.cloud.join("One")).unwrap();
+        fs::copy(a.instance("One").join(INFO_FILE), a.cloud.join("One").join(INFO_FILE)).unwrap();
+        a.sync();
+        assert!(a.instance("One").join(".minecraft/mods/a.jar").exists());
+        assert!(a.cloud.join("One/.minecraft/mods/a.jar").exists());
+    }
+
+    #[test]
+    fn deletes_are_followed_after_voxy_removed_its_own_files() {
+        let computers = Computers::new("voxy-delete");
+        let (mut a, mut b) = (computers.computer("a"), computers.computer("b"));
+        a.create("One");
+        a.create("Two");
+        for file in ["CURRENT", "1.sst"] {
+            write(a.instance("One").join(".minecraft/.voxy/db").join(file), "x", 100);
+        }
+        a.sync();
+        b.sync();
+        fs::remove_file(b.instance("One").join(".minecraft/.voxy/db/1.sst")).unwrap();
+        b.sync();
+        a.delete("One");
+        a.sync();
+        assert_eq!(b.sync(), Followed { deleted: 1, ..Default::default() });
     }
 }
