@@ -191,6 +191,14 @@ impl BackendState {
                 let backend = self.clone();
                 tokio::task::spawn(async move { channel.send(crate::unused_files::delete(&backend, &kinds).await) });
             },
+            MessageToBackend::FindData { channel } => {
+                let backend = self.clone();
+                tokio::task::spawn(async move { channel.send(crate::data_export::find(&backend).await) });
+            },
+            MessageToBackend::ExportData { kinds, folder, modal_action, channel } => {
+                let backend = self.clone();
+                tokio::task::spawn(async move { channel.send(crate::data_export::export(&backend, kinds, folder, &modal_action).await) });
+            },
             MessageToBackend::SetInstanceSync { id, target, on } => crate::instance_defaults::set_sync(&self, id, target, on),
             MessageToBackend::SetDefaultInstance { id, value } => crate::instance_defaults::set_default(&self, id, value),
             MessageToBackend::SetInstanceHideStarterTips { id, hide_starter_tips } => {
@@ -2249,6 +2257,11 @@ impl BackendState {
                 self.restore_mods_folder_if_stopped(instance);
                 self.send.send(instance.create_modify_message());
             }
+        }
+
+        if crate::data_export::is_running() {
+            modal_action.set_finished_with_error(crate::data_export::RUNNING.into());
+            return;
         }
 
         let Some(login_info) = self.get_login_info(&modal_action, account.or(configuration.preferred_account)).await else {

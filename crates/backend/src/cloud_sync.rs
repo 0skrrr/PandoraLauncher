@@ -111,7 +111,7 @@ const GIVE_UP_AFTER_SECS: u64 = 24 * 60 * 60;
 
 const OPEN: &str = "a game has it open";
 
-const STATE_FILE: &str = "cloud_sync_state.json";
+pub const STATE_FILE: &str = "cloud_sync_state.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FileStamp {

@@ -134,6 +134,17 @@ pub enum MessageToBackend {
         kinds: Vec<crate::unused_files::UnusedKind>,
         channel: tokio::sync::oneshot::Sender<Option<u64>>,
     },
+    /// Looks for everything that can be saved as a zip file.
+    FindData {
+        channel: tokio::sync::oneshot::Sender<crate::data_export::DataFound>,
+    },
+    /// Saves all data of these kinds as a zip file in `folder`. Answers with the file, or `None` if there is none.
+    ExportData {
+        kinds: Vec<crate::data_export::DataKind>,
+        folder: std::path::PathBuf,
+        modal_action: ModalAction,
+        channel: tokio::sync::oneshot::Sender<Option<std::path::PathBuf>>,
+    },
     /// Turns the sync of one file or folder on or off for one instance.
     SetInstanceSync {
         id: InstanceID,

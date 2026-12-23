@@ -22,7 +22,7 @@ const KEPT_BACKUPS: usize = 5;
 
 /// The folders that can have worlds, with the name of the player's folder. `packs` is the folder that
 /// the packs are in.
-fn player_folders(packs: &Path) -> Vec<(String, PathBuf)> {
+pub fn player_folders(packs: &Path) -> Vec<(String, PathBuf)> {
     let users = packs.ancestors().nth(3).filter(|users| packs == users.join("Shared/games/com.mojang"));
     let Some(users) = users else { return vec![("Shared".into(), packs.to_path_buf())] };
     std::fs::read_dir(users).into_iter().flatten().flatten()

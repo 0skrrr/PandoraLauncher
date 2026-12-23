@@ -33,6 +33,14 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         ..Default::default()
                     },
                     SettingItem {
+                        title: t::settings::files::export,
+                        description: t::settings::files::export_desc,
+                        widget: SettingItemWidget::Any(Rc::new(|_, cx| Button::new("export-data").label(t::settings::files::export_button())
+                            .on_click(cx.listener(|root, _, window, cx| crate::modals::export_data::open(root.backend_handle.clone(), window, cx)))
+                            .pixel(PxButtonKind::Secondary).into_any_element())),
+                        ..Default::default()
+                    },
+                    SettingItem {
                         title: t::settings::files::unused,
                         description: t::settings::files::unused_desc,
                         widget: SettingItemWidget::Any(Rc::new(|_, cx| Button::new("unused-files").label(t::settings::files::unused_look())

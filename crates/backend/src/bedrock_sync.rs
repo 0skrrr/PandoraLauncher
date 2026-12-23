@@ -238,6 +238,7 @@ impl BedrockSync {
 pub async fn run(task: BedrockTask, backend: &BackendState, modal_action: bridge::modal_action::ModalAction) -> Result<(), String> {
     let (client, directories) = (backend.http_client_provider.redirecting(), backend.directories.clone());
     match task {
+        BedrockTask::Play if crate::data_export::is_running() => Err(crate::data_export::RUNNING.into()),
         BedrockTask::Play if cfg!(windows) => BedrockSync::new(backend).play(play_on_windows).await,
         BedrockTask::Play => crate::bedrock_mac::play(BedrockSync::new(backend), directories).await,
         task => crate::bedrock_mac::run(task, client, directories, modal_action).await,

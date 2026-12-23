@@ -4495,6 +4495,15 @@ en = "Pick a folder in a cloud drive, such as OneDrive, and pick the same one on
 [settings.files.sync_now]
 en = "Sync now"
 
+[settings.files.export]
+en = "Export all data"
+
+[settings.files.export_desc]
+en = "Save everything as one zip file: instances, mods, worlds, skins, shaders, resource packs, Bedrock worlds and settings"
+
+[settings.files.export_button]
+en = "Export"
+
 [settings.files.recently_deleted]
 en = "Recently Deleted"
 
@@ -5855,6 +5864,39 @@ en = "Free up space"
 en = "Delete downloads that none of your instances use"
 [settings.files.unused_look]
 en = "Look for unused files"
+
+[export_data.title]
+en = "Export all data"
+[export_data.looking]
+en = "Looking for all files"
+[export_data.intro]
+en = "Pandora saves all of this as one zip file. Games can't start until it's done."
+[export_data.instances]
+en = "Instances and their mods"
+[export_data.synced]
+en = "Worlds, packs, shaders, shared files"
+[export_data.skins]
+en = "Skins, also of players you met"
+[export_data.bedrock]
+en = "Bedrock Edition"
+[export_data.recently_deleted]
+en = "Recently deleted"
+[export_data.game]
+en = "Game files and Java"
+[export_data.folder]
+en = "Save in"
+[export_data.sign_in]
+en = "Your Microsoft sign-in isn't in it. Mods can keep private things in their settings, so be careful who you give the file to."
+[export_data.save]
+en = "Save up to ${size: &str}"
+[export_data.saving]
+en = "Exporting all data"
+[export_data.error]
+en = "Unable to export all data"
+[export_data.saved]
+en = "Your data is saved as ${name: &str}"
+[export_data.show]
+en = "Show file"
 
 [unused_files.title]
 en = "Free up space"

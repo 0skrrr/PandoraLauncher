@@ -295,6 +295,15 @@ pub fn find(directories: &LauncherDirectories) -> BedrockMac {
     found
 }
 
+/// The folders with the packs of the setups that aren't used, by the names of the setups.
+pub fn other_packs(found: &BedrockMac) -> Vec<(String, Result<Option<PathBuf>, String>)> {
+    let Some(app) = &found.app else { return Vec::new() };
+    found.setups.iter().filter(|setup| setup.id != found.setup).map(|setup| {
+        let status = Blockintosh { app: app.clone(), setup: setup.id.to_string(), version: None }.status();
+        (setup.name.to_string(), status.map(|status| status.content_path.as_deref().and_then(packs_folder)))
+    }).collect()
+}
+
 /// The versions that can be downloaded.
 pub fn find_versions(directories: &LauncherDirectories) -> BedrockVersions {
     Blockintosh::find(directories).and_then(|blockintosh| blockintosh.versions().ok()).unwrap_or_default()

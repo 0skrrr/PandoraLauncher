@@ -16,7 +16,7 @@ use crate::{
     mod_search::is_in_use,
 };
 
-type Hash = [u8; 20];
+pub type Hash = [u8; 20];
 
 /// Something may still be busy with files that are newer than this.
 const MIN_AGE: Duration = Duration::from_secs(60 * 60);
@@ -164,7 +164,7 @@ fn find_game_files(directories: &LauncherDirectories, needed: &Needed, unused: &
 }
 
 /// The files of the content library. Their names are the SHA-1 of what's in them.
-fn library_files(library: &Path) -> Vec<(Hash, PathBuf, Metadata)> {
+pub fn library_files(library: &Path) -> Vec<(Hash, PathBuf, Metadata)> {
     let mut files = Vec::new();
     for file in entries(library).flat_map(|folder| entries(&folder.path())) {
         let path = file.path();
@@ -181,7 +181,7 @@ fn library_files(library: &Path) -> Vec<(Hash, PathBuf, Metadata)> {
 
 /// The hashes of the files in the library that are in one of the `.minecraft` folders too, or in a
 /// modpack there. `modpack_files` returns what a modpack downloads.
-fn used_downloads(folders: &[PathBuf], library: &[(Hash, PathBuf, Metadata)], modpack_files: impl Fn(&Path) -> Vec<Hash>) -> FxHashSet<Hash> {
+pub fn used_downloads(folders: &[PathBuf], library: &[(Hash, PathBuf, Metadata)], modpack_files: impl Fn(&Path) -> Vec<Hash>) -> FxHashSet<Hash> {
     let sizes: FxHashSet<u64> = library.iter().map(|(_, _, metadata)| metadata.len()).collect();
     let mut used = FxHashSet::default();
     for folder in folders.iter().flat_map(|folder| ["mods", "resourcepacks", "shaderpacks"].map(|name| folder.join(name))) {
@@ -217,7 +217,7 @@ fn size_of(path: &Path) -> u64 {
         .filter_map(|entry| entry.metadata().ok()).filter(Metadata::is_file).map(|metadata| metadata.len()).sum()
 }
 
-fn entries(folder: &Path) -> impl Iterator<Item = std::fs::DirEntry> + use<> {
+pub fn entries(folder: &Path) -> impl Iterator<Item = std::fs::DirEntry> + use<> {
     std::fs::read_dir(folder).into_iter().flatten().flatten()
 }
 
