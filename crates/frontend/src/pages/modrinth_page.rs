@@ -119,11 +119,21 @@ pub fn env_display(client_side: ModrinthSideRequirement, server_side: ModrinthSi
     }
 }
 
+fn search_placeholder(project_type: ModrinthProjectType) -> &'static str {
+    match project_type {
+        ModrinthProjectType::Mod => t::instance::content::search::mod_(),
+        ModrinthProjectType::Modpack => t::instance::content::search::modpack(),
+        ModrinthProjectType::Resourcepack => t::instance::content::search::resourcepack(),
+        ModrinthProjectType::Shader => t::instance::content::search::shader(),
+        ModrinthProjectType::Other => t::common::search(),
+    }
+}
+
 impl ModrinthSearchPage {
     pub fn new(install_for: Option<InstanceID>, data: &DataEntities, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_state = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(t::instance::content::search::mod_())
+                .placeholder(search_placeholder(InterfaceConfig::get(cx).modrinth_page_project_type))
                 .clean_on_escape()
         });
         let last_search = crate::modals::crash::take_mod_search(&search_state, window, cx);
@@ -263,14 +273,7 @@ impl ModrinthSearchPage {
         InterfaceConfig::get_mut(cx).modrinth_page_project_type = project_type;
         self.filter_categories.clear();
         self.search_state.update(cx, |state, cx| {
-            let placeholder = match project_type {
-                ModrinthProjectType::Mod => t::instance::content::search::mod_(),
-                ModrinthProjectType::Modpack => t::instance::content::search::modpack(),
-                ModrinthProjectType::Resourcepack => t::instance::content::search::resourcepack(),
-                ModrinthProjectType::Shader => t::instance::content::search::shader(),
-                ModrinthProjectType::Other => t::common::search(),
-            };
-            state.set_placeholder(placeholder, window, cx)
+            state.set_placeholder(search_placeholder(project_type), window, cx)
         });
         self.reload(cx);
     }

@@ -3,19 +3,26 @@
 //! notched border and hard shadow, through the small patch in `patches/gpui-component-pixel-surface.patch`.
 
 use gpui::*;
-use gpui_component::{ActiveTheme, PixelSurface, dialog::Dialog, set_pixel_surface};
+use gpui_component::{ActiveTheme, PixelSurface, dialog::Dialog, input::InputState, set_pixel_surface};
 
 use crate::component::pixel::{display_font, is_pixel, token_color, token_px, token_shadow};
 
 pub trait PixelDialog: Sized {
     /// Sets the dialog's title in the display font, and styles the dialog for the theme.
     fn pixel_title(self, title: impl IntoElement, cx: &App) -> Self;
+
+    /// Enter in `input` does what the main button does. Goes after [`Self::pixel_title`].
+    fn submit_on_enter(self, input: &Entity<InputState>, submit: impl Fn(&mut Window, &mut App) + 'static) -> Self;
 }
 
 impl PixelDialog for Dialog {
     fn pixel_title(self, title: impl IntoElement, cx: &App) -> Self {
         let heading = div().font_family(display_font(cx)).text_size(px(18.0)).line_height(px(22.0)).font_weight(FontWeight::MEDIUM).child(title);
-        let dialog = self.title(heading);
+        // Enter would close the dialog. Now it only presses the button that has the focus.
+        let dialog = self.title(heading).on_ok(|_, _, cx| {
+            cx.propagate();
+            false
+        });
         if !is_pixel(cx) {
             return dialog;
         }
@@ -24,6 +31,18 @@ impl PixelDialog for Dialog {
         dialog
             .border_0()
             .bg(token_color("bg-elevated", cx).unwrap_or(theme.background))
+    }
+
+    fn submit_on_enter(self, input: &Entity<InputState>, submit: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        let input = input.clone();
+        self.on_ok(move |_, window, cx| {
+            if input.focus_handle(cx).is_focused(window) {
+                submit(window, cx);
+            } else {
+                cx.propagate();
+            }
+            false
+        })
     }
 }
 

@@ -983,7 +983,7 @@ fn create_descriptions(name: Option<Arc<str>>, version: Arc<str>, authors: Arc<s
                 .overflow_x_hidden()
                 .line_height(relative(1.0))
                 .child(SharedString::from(filename))
-                .child(div().line_clamp(2).child(styled_text));
+                .child(div().h_8().line_clamp(2).child(styled_text)); // Every row is as high as the first one
             return (description1, None);
         }
 
