@@ -47,7 +47,7 @@ enum SkinEntry {
 }
 
 impl SkinManager {
-    fn create_skin(&mut self, image: RgbaImage, bytes: &[u8]) -> UniqueBytes {
+    pub fn create_skin(&mut self, image: RgbaImage, bytes: &[u8]) -> UniqueBytes {
         if let Some(cached) = self.skin_cache.get(&image) {
             cached.clone()
         } else {

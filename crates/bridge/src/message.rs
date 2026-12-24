@@ -398,6 +398,18 @@ pub enum MessageToBackend {
     CopyPlayerSkin {
         username: Arc<str>,
     },
+    /// Saves a skin from the skin editor to the library. `replace` is the file it was saved to before.
+    SaveEditedSkin {
+        name: Arc<str>,
+        png: Arc<[u8]>,
+        replace: Option<Arc<str>>,
+        channel: tokio::sync::oneshot::Sender<Result<crate::skin_parts::SavedSkin, Arc<str>>>,
+    },
+    /// Changes the skin parts, if there's a change, and sends them all.
+    SkinParts {
+        change: Option<crate::skin_parts::SkinPartChange>,
+        channel: tokio::sync::oneshot::Sender<Vec<crate::skin_parts::SkinPart>>,
+    },
     Login {
         account: Uuid,
         modal_action: ModalAction,

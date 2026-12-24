@@ -56,6 +56,7 @@ mod shortcut;
 mod shortcut_icon;
 mod skin_manager;
 mod skin_names;
+mod skin_parts;
 mod own_synced;
 mod skins_met;
 mod syncing;

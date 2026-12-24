@@ -1,6 +1,8 @@
 use image::{GenericImage, GenericImageView, ImageFormat, Pixel, RgbaImage};
 use schema::minecraft_profile::SkinVariant;
 
+pub mod edit;
+
 #[derive(Clone, Copy, Debug)]
 struct V3 {
     x: f64,

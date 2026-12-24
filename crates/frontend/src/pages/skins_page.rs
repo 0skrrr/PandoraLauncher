@@ -417,6 +417,13 @@ impl Render for SkinsPage {
             controls = t::skins::select_account().into_any_element();
         }
 
+        // The account's skin is selected when it arrives, so this waits for it.
+        if self.request_account_skin.is_none() && let Some(skin) = crate::skin_editor::take_saved(cx) {
+            let variant = determine_skin_variant(&skin).unwrap_or(SkinVariant::Classic);
+            self.select_skin(skin, variant, cx);
+            cx.notify();
+        }
+
         let skin_library = self.data.use_skin_library(cx).cloned();
         let sort_descending = InterfaceConfig::get(cx).skin_list_sort_desc;
         let skin_library_iter = skin_library.iter().flat_map(|l| {
@@ -545,6 +552,8 @@ impl Render for SkinsPage {
                                 cx.notify();
                             })
                         }).pixel(PxButtonKind::Primary)))
+                .child(Button::new("new-skin").label(t::skin_editor::new_skin()).icon(PandoraIcon::Plus).small().compact()
+                    .on_click(|_, window, cx| crate::skin_editor::edit_new(window, cx)).pixel(PxButtonKind::Secondary))
                 .child(Button::new("open-folder")
                     .label(t::skins::open_folder())
                     .icon(PandoraIcon::FolderOpen)
@@ -697,6 +706,10 @@ impl Render for SkinsPage {
                 .gap_4()
                 .h_full()
                 .child(controls)
+                .child(Button::new("edit-skin").label(t::skin_editor::edit()).icon(PandoraIcon::Pencil).on_click(cx.listener(|page, _, window, cx| {
+                    let variant = page.player_model_widget.read(cx).get_variant();
+                    crate::skin_editor::edit(&page.selected_skin, variant, window, cx);
+                })).pixel(PxButtonKind::Secondary))
                 .child(self.player_model_widget.clone()))
             .child(library
                 .overflow_y_scrollbar()
