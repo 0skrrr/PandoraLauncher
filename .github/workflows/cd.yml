@@ -83,6 +83,8 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
+          # Published by hand, after a look at the files and with notes on what's new
+          draft: true
           fail_on_unmatched_files: true
           files: ./artifacts/**/*
         env:
