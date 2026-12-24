@@ -7,15 +7,22 @@ on:
   push:
     tags:
       - "v*"
+  # Builds the downloads without releasing them, to check changes to how they are made.
+  pull_request:
+    paths:
+      - ".github/workflows/cd.yml"
+      - "scripts/**"
+      - "package/**"
 
 jobs:
   build:
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         platform:
           - os_name: Linux-x86_64
-            os: ubuntu-latest
+            # Not ubuntu-latest: the build doesn't start on systems older than the one it's made on
+            os: ubuntu-24.04
             targets: x86_64-unknown-linux-gnu
             buildscript: ./scripts/build_linux.sh
           - os_name: Windows-x86_64
@@ -23,12 +30,12 @@ jobs:
             targets: x86_64-pc-windows-msvc
             buildscript: ./scripts/build_windows.sh
           - os_name: MacOS-arm64
-            os: macos-latest
+            # The arm64 runners (macos-latest) often have no free machine
+            os: macos-15-intel
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             buildscript: ./scripts/build_mac.sh
 
     runs-on: ${{ matrix.platform.os }}
-    environment: production
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,8 +58,12 @@ jobs:
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.SIGNER_PASSWORD }}
           PANDORA_UPDATE_PUBKEY: ${{ secrets.SIGNER_PUBLIC_KEY }}
           GITHUB_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-          PANDORA_DISTRIBUTION: official
-        run: ${{ matrix.platform.buildscript }} ${{ github.ref_name }}
+          PANDORA_DISTRIBUTION: ${{ github.repository }}
+          VERSION: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0' }}
+        run: |
+          # Without a signing key there are no updates to look for. An empty key would still turn the check on.
+          [ -n "$PANDORA_UPDATE_PUBKEY" ] || unset PANDORA_UPDATE_PUBKEY
+          ${{ matrix.platform.buildscript }} "$VERSION"
         shell: bash
 
       - name: Upload artifacts
@@ -62,6 +73,7 @@ jobs:
           path: dist/*
   release:
     needs: [build]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts

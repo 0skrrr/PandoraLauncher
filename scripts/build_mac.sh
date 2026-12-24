@@ -31,8 +31,11 @@ env -u CARGO_PACKAGER_SIGN_PRIVATE_KEY cargo packager --config '{'\
 '  "authors": ["Moulberry"],'\
 '  "binaries": [{ "path": "PandoraLauncher-macOS-Universal", "main": true }],'\
 '  "icons": ["package/mac.icns"],'\
-'  "macos": {"entitlements": "package/mac/entitlements.plist", "infoPlistPath": "package/mac/Info.plist"}'\
+'  "macos": {"signingIdentity": "-", "entitlements": "package/mac/entitlements.plist", "infoPlistPath": "package/mac/Info.plist"}'\
 '}'
+
+# Without a complete signature macOS calls the downloaded app damaged
+codesign --verify --deep --strict dist/PandoraLauncher.app
 
 mv -f dist/PandoraLauncher-macOS-Universal dist/PandoraLauncher-macOS-Universal-Portable
 mv -f dist/PandoraLauncher*.dmg dist/PandoraLauncher.dmg
