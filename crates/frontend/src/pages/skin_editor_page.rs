@@ -202,7 +202,7 @@ impl SkinEditorPage {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Not while typing a colour.
-        if !self.focus_handle.is_focused(window) {
+        if self.hex.focus_handle(cx).is_focused(window) {
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -476,6 +476,8 @@ fn saved_notification() -> Notification {
             crate::root::switch_page(crate::ui::PageType::Skins, &[crate::ui::PageType::Library], window, cx);
         }))
     })
+    // It covers the save button.
+    .autohide(true)
 }
 
 /// Asks where to save a picture.
