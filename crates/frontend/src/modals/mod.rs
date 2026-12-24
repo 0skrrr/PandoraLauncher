@@ -26,4 +26,5 @@ pub mod unused_files;
 pub mod unused_mods;
 pub mod update_prompt;
 pub mod screenshot;
+pub mod skin_part;
 pub mod world;

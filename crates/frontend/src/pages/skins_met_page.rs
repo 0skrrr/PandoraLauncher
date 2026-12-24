@@ -202,7 +202,11 @@ impl SkinsMetPage {
         let add = PxButton::new("add-skin-met").primary().icon(PandoraIcon::Plus).label(label).disabled(has_it).on_click(move |_, _, _| {
             backend.send(MessageToBackend::AddToSkinLibrary { source: UrlOrFile::File { path: path.to_path_buf() } });
         });
-        Some(v_flex().h_full().flex_none().gap_4().child(add).child(model))
+        let skin = met.clone();
+        let edit = PxButton::new("edit-skin-met").icon(PandoraIcon::Pencil).label(t::skin_editor::edit()).on_click(move |_, window, cx| {
+            crate::skin_editor::edit(&skin.skin, variant(&skin), window, cx);
+        });
+        Some(v_flex().h_full().flex_none().gap_4().child(add).child(edit).child(model))
     }
 }
 

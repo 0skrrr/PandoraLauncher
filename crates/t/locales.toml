@@ -4084,7 +4084,7 @@ it = "Personalizzato"
 [instance.sync.skins]
 en = "Skins"
 [instance.sync.own_skins]
-en = "Sync your skins"
+en = "Sync your skins and skin parts"
 [instance.sync.skins_met]
 en = "Sync skins you met"
 [instance.sync.skins_count]
@@ -5257,7 +5257,7 @@ en = "Bring in instances from another launcher or a Minecraft folder."
 [shell.sync_desc]
 en = "Choose which files every instance shares, and where they are kept."
 [shell.skins_desc]
-en = "Change your skin and cape."
+en = "Change, edit and combine your skins."
 [shell.play]
 en = "Play"
 [shell.stop]
@@ -5949,3 +5949,236 @@ en = "Freed ${size: &str}"
 en = "Show what you play on Discord"
 [settings.general.privacy.discord_activity_desc]
 en = "Friends see the instance's name, the Minecraft version, the mod loader and for how long. Not the server"
+
+[skin_editor.title]
+en = "Skin editor"
+[skin_editor.edit]
+en = "Edit skin"
+[skin_editor.new_skin]
+en = "New skin"
+[skin_editor.file_name]
+en = "My skin"
+[skin_editor.layer_skin]
+en = "Skin"
+[skin_editor.new_layer]
+en = "New layer"
+[skin_editor.save]
+en = "Save"
+[skin_editor.save_file]
+en = "Save as a PNG file"
+[skin_editor.saved]
+en = "Saved to your skins"
+[skin_editor.show_saved]
+en = "Show my skins"
+[skin_editor.not_saved]
+en = "Couldn't save it: ${err: &str}"
+[skin_editor.unsaved]
+en = "You have an unsaved skin"
+[skin_editor.unsaved_about]
+en = "The skin editor still has changes that aren't in your skins. Opening another skin throws them away."
+[skin_editor.discard]
+en = "Throw away"
+[skin_editor.keep_editing]
+en = "Keep editing it"
+[skin_editor.undo]
+en = "Undo"
+[skin_editor.redo]
+en = "Redo"
+[skin_editor.outer]
+en = "Outer layer"
+[skin_editor.body]
+en = "Body"
+[skin_editor.model]
+en = "3D"
+[skin_editor.flat]
+en = "Flat"
+[skin_editor.mirror]
+en = "Paint both sides"
+[skin_editor.grid]
+en = "Show the pixel grid"
+[skin_editor.spread]
+en = "Move body parts apart"
+[skin_editor.turn_left]
+en = "Turn left"
+[skin_editor.turn_right]
+en = "Turn right"
+[skin_editor.reset_view]
+en = "Reset the view"
+[skin_editor.hide_limb]
+en = "Show or hide"
+[skin_editor.painting]
+en = "Layer: ${layer: &str}"
+[skin_editor.painting_at]
+en = "Layer: ${layer: &str}, ${place: &str}"
+[skin_editor.missing]
+en = "Empty body pixels, which the game shows black: ${count: usize}"
+[skin_editor.paint_tab]
+en = "Paint"
+[skin_editor.layers_tab]
+en = "Layers"
+[skin_editor.size]
+en = "Brush size"
+[skin_editor.strength]
+en = "Difference between pixels"
+[skin_editor.shift_hue]
+en = "Warmer lights, cooler shadows"
+[skin_editor.fill_what]
+en = "Fill"
+[skin_editor.select_what]
+en = "Select"
+[skin_editor.opacity]
+en = "Opacity"
+[skin_editor.shades]
+en = "Shades"
+[skin_editor.recent]
+en = "Used before"
+[skin_editor.skin_colors]
+en = "Colours in this skin"
+[skin_editor.add_layer]
+en = "Add an empty layer"
+[skin_editor.layer_up]
+en = "Move the layer up"
+[skin_editor.layer_down]
+en = "Move the layer down"
+[skin_editor.merge_down]
+en = "Merge with the layer below"
+[skin_editor.flip]
+en = "Swap left and right"
+[skin_editor.delete_layer]
+en = "Delete the layer"
+[skin_editor.hide_layer]
+en = "Hide"
+[skin_editor.show_layer]
+en = "Show"
+[skin_editor.nudge]
+en = "Move one pixel"
+[skin_editor.nudge_layer]
+en = "Move everything on it"
+[skin_editor.clears_below]
+en = "Remove the outer layer under it"
+[skin_editor.recolor]
+en = "Change its colours"
+[skin_editor.hue]
+en = "Hue"
+[skin_editor.saturation]
+en = "Saturation"
+[skin_editor.brightness]
+en = "Brightness"
+[skin_editor.apply]
+en = "Apply"
+[skin_editor.tool.pencil]
+en = "Pencil (B)"
+[skin_editor.tool.eraser]
+en = "Eraser (E)"
+[skin_editor.tool.auto_tone]
+en = "Textured pencil (T)"
+[skin_editor.tool.fill]
+en = "Fill (G)"
+[skin_editor.tool.darken]
+en = "Darken (D)"
+[skin_editor.tool.lighten]
+en = "Lighten (L)"
+[skin_editor.tool.picker]
+en = "Pick a colour (I)"
+[skin_editor.tool.select]
+en = "Select (S)"
+[skin_editor.scope.brush]
+en = "Brush"
+[skin_editor.scope.area]
+en = "Area"
+[skin_editor.scope.side]
+en = "Side"
+[skin_editor.scope.limb]
+en = "Body part"
+[skin_editor.scope.color]
+en = "Same colour"
+[skin_editor.selection.title]
+en = "Selected pixels"
+[skin_editor.selection.to_layer]
+en = "Own layer"
+[skin_editor.selection.erase]
+en = "Erase"
+[skin_editor.selection.clear]
+en = "Select nothing"
+[skin_editor.limb.head]
+en = "head"
+[skin_editor.limb.body]
+en = "body"
+[skin_editor.limb.right_arm]
+en = "right arm"
+[skin_editor.limb.left_arm]
+en = "left arm"
+[skin_editor.limb.right_leg]
+en = "right leg"
+[skin_editor.limb.left_leg]
+en = "left leg"
+[skin_editor.piece.hat]
+en = "Hat"
+[skin_editor.piece.head]
+en = "Head"
+[skin_editor.piece.jacket]
+en = "Jacket"
+[skin_editor.piece.body]
+en = "Body"
+[skin_editor.piece.sleeves]
+en = "Sleeves"
+[skin_editor.piece.arms]
+en = "Arms"
+[skin_editor.piece.trousers]
+en = "Trousers"
+[skin_editor.piece.legs]
+en = "Legs"
+[skin_editor.parts.title]
+en = "Skin parts"
+[skin_editor.parts.about]
+en = "Click one to put it on your skin, on a layer of its own."
+[skin_editor.parts.save]
+en = "Save as a skin part"
+[skin_editor.parts.from_skin]
+en = "From a skin"
+[skin_editor.parts.from_file]
+en = "From a file"
+[skin_editor.parts.from_skin_title]
+en = "Take a part from a skin"
+[skin_editor.parts.choose_skin]
+en = "Choose a skin with the hat, hair or clothes you want."
+[skin_editor.parts.no_skins]
+en = "You have no skins yet. Add one on the Skins page first."
+[skin_editor.parts.new_name]
+en = "Skin part"
+[skin_editor.parts.name]
+en = "Name"
+[skin_editor.parts.pieces]
+en = "What to take"
+[skin_editor.parts.nothing]
+en = "There's nothing on this layer yet."
+[skin_editor.parts.keep]
+en = "Keep as a skin part"
+[skin_editor.parts.add]
+en = "Put on my skin"
+[skin_editor.parts.rename]
+en = "Rename"
+[skin_editor.parts.rename_title]
+en = "Rename skin part"
+[skin_editor.parts.delete]
+en = "Delete"
+[skin_editor.parts.choose_file]
+en = "Choose skin parts"
+[skin_editor.parts.not_a_skin]
+en = "That isn't a skin part. It has to be a PNG file with the size of a skin, 64x64."
+[skin_editor.parts.beanie]
+en = "Beanie"
+[skin_editor.parts.cap]
+en = "Cap"
+[skin_editor.parts.crown]
+en = "Crown"
+[skin_editor.parts.headphones]
+en = "Headphones"
+[skin_editor.parts.glasses]
+en = "Glasses"
+[skin_editor.parts.beard]
+en = "Beard"
+[skin_editor.parts.scarf]
+en = "Scarf"
+[skin_editor.parts.hoodie]
+en = "Hoodie"

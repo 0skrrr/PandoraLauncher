@@ -1,13 +1,13 @@
 //! What Pandora itself keeps in the synced folder, so that it's the same on every computer of the
-//! user: the skin library, the skins they met (see `skins_met`), and the names of custom syncs
-//! (see `syncing`).
+//! user: the skin library, skin parts (see `skin_parts`), the skins they met (see `skins_met`), and
+//! the names of custom syncs (see `syncing`).
 
 use std::{collections::BTreeSet, io, path::{Path, PathBuf}, time::SystemTime};
 
 use bridge::message::SkinSyncState;
 use schema::backend_config::BackendConfig;
 
-use crate::{cloud_sync::{self, SyncState}, directories::LauncherDirectories, fs::unique_name, skins_met};
+use crate::{cloud_sync::{self, SyncState}, directories::LauncherDirectories, fs::unique_name, skin_parts, skins_met};
 
 pub const FOLDER: &str = ".pandora";
 /// The skin library in it.
@@ -23,7 +23,7 @@ pub fn is_own(relative: &str) -> bool {
 pub fn is_off(relative: &str, config: &BackendConfig) -> bool {
     let Some(own) = relative.strip_prefix(FOLDER).and_then(|rest| rest.strip_prefix('/')) else { return false };
     match own.split('/').next() {
-        Some(SKINS) => config.skins_sync_off,
+        Some(SKINS | skin_parts::FOLDER) => config.skins_sync_off,
         Some(skins_met::SYNCED | skins_met::INSTANCES | skins_met::NAMES) => config.skins_met_sync_off,
         _ => false,
     }
@@ -77,8 +77,10 @@ pub fn prepare(directories: &LauncherDirectories, cloud: &Path, state: &SyncStat
     if !config.skins_met_sync_off {
         skins_met::share(directories, &cloud);
     }
-    if !config.skins_sync_off && let Err(err) = keep_both_skins(&directories.skin_library_dir, &cloud.join(SKINS), state) {
-        log::error!("Can't compare the skin library with the one in the cloud folder: {err}");
+    for folder in [SKINS, skin_parts::FOLDER] {
+        if !config.skins_sync_off && let Err(err) = keep_both_skins(directories, folder, &cloud, state) {
+            log::error!("Can't compare {folder} with the one in the cloud folder: {err}");
+        }
     }
 }
 
@@ -108,12 +110,13 @@ fn skins_in(folder: &Path) -> io::Result<Vec<Skin>> {
 /// Skins that were added on two computers can have the same name. The sync would keep only the
 /// newer one, so the one from here gets another name. If they are the same skin, it becomes the
 /// same file.
-fn keep_both_skins(here: &Path, cloud: &Path, state: &SyncState) -> io::Result<()> {
+fn keep_both_skins(directories: &LauncherDirectories, folder: &str, cloud: &Path, state: &SyncState) -> io::Result<()> {
+    let (here, cloud) = (&directories.own_synced_dir.join(folder), &cloud.join(folder));
     if !cloud.is_dir() || !here.is_dir() {
         return Ok(());
     }
     let synced: BTreeSet<String> = state.files.keys()
-        .filter_map(|path| Some(path.strip_prefix(FOLDER)?.strip_prefix("/skins/")?.to_lowercase())).collect();
+        .filter_map(|path| Some(path.strip_prefix(FOLDER)?.strip_prefix('/')?.strip_prefix(folder)?.strip_prefix('/')?.to_lowercase())).collect();
     let cloud_skins = skins_in(cloud)?;
     let skins = skins_in(here)?;
     let mut taken: BTreeSet<String> = skins.iter().chain(&cloud_skins).map(|skin| skin.key.clone()).collect();
@@ -271,6 +274,26 @@ mod tests {
         pc.sync();
         assert_eq!(pc.skins(), map(&[("Me.png", "mac"), ("me (2).png", "pc!"), ("both.png", "edited")]));
         assert_eq!(pc.try_sync().unwrap(), SyncSummary::default());
+    }
+
+    #[test]
+    fn skin_parts_are_kept_like_skins() {
+        let temp = TempDir::new(line!());
+        let [mut mac, mut pc] = computers(&temp);
+        let folder = |computer: &Computer| computer.directories.own_synced_dir.join(skin_parts::FOLDER);
+        write(&folder(&mac).join("Hat.png"), b"mac");
+        write(&folder(&pc).join("Hat.png"), b"pc!");
+        mac.sync();
+        pc.config.skins_sync_off = true;
+        pc.sync();
+        assert_eq!(std::fs::read_dir(folder(&pc)).unwrap().count(), 1);
+        pc.config.skins_sync_off = false;
+        pc.sync();
+        mac.sync();
+        for computer in [&mac, &pc] {
+            assert_eq!(std::fs::read(folder(computer).join("Hat.png")).unwrap(), b"mac");
+            assert_eq!(std::fs::read(folder(computer).join("Hat (2).png")).unwrap(), b"pc!");
+        }
     }
 
     #[test]

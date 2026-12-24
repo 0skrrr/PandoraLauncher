@@ -35,6 +35,7 @@ pub mod png_render_cache;
 pub mod processor;
 pub mod root;
 pub mod settings;
+pub mod skin_editor;
 pub mod skin_renderer;
 pub mod skin_thumbnail_cache;
 pub mod theme_file;

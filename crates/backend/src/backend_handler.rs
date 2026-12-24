@@ -2048,6 +2048,28 @@ impl BackendState {
                     self.sync_soon("skin added");
                 }
             },
+            MessageToBackend::SaveEditedSkin { name, png, replace, channel } => {
+                let saved = crate::skin_parts::save_skin(&self.directories.skin_library_dir, &name, &png, replace.as_deref());
+                let saved = saved.map_err(|err| Arc::from(err.to_string())).and_then(|file| {
+                    let image = image::load_from_memory(&png).map_err(|err| Arc::from(err.to_string()))?;
+                    // The library can have the same picture in another file, which it shows for both.
+                    let skin = self.skin_manager.write().create_skin(image.into_rgba8(), &png);
+                    Ok(bridge::skin_parts::SavedSkin { file, skin })
+                });
+                if saved.is_ok() {
+                    self.sync_soon("skin edited");
+                }
+                _ = channel.send(saved);
+            },
+            MessageToBackend::SkinParts { change, channel } => {
+                if let Some(change) = change {
+                    match crate::skin_parts::change(&self.directories, change) {
+                        Ok(()) => self.sync_soon("skin parts changed"),
+                        Err(err) => self.send.send_error(format!("Unable to change the skin parts: {err}")),
+                    }
+                }
+                _ = channel.send(crate::skin_parts::list(&self.directories.own_synced_dir.join(crate::skin_parts::FOLDER)));
+            },
             MessageToBackend::Login { account, modal_action } => {
                 self.login_flow(&modal_action, Some(account)).await;
                 modal_action.set_finished();

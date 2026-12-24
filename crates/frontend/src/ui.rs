@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     component::{generic_title_bar::TitleBarState, main_title_bar::MainTitleBar, menu::{MenuGroup, MenuGroupItem}, page_path::PagePath, resize_panel::{ResizePanel, ResizePanelState}, shrinking_text::ShrinkingText}, entity::{
         DataEntities, account::AccountExt, instance::{InstanceAddedEvent, InstanceEntries, InstanceEntry, InstanceModifiedEvent, InstanceMovedToTopEvent, InstanceRemovedEvent}
-    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{bedrock_browse_page::BedrockBrowsePage, bedrock_page::BedrockPage, home_page::HomePage, library_page::LibraryPage, curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, screenshots_page::ScreenshotsPage, skins_met_page::SkinsMetPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
+    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{bedrock_browse_page::BedrockBrowsePage, bedrock_page::BedrockPage, home_page::HomePage, library_page::LibraryPage, curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, screenshots_page::ScreenshotsPage, skin_editor_page::SkinEditorPage, skins_met_page::SkinsMetPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
 };
 
 pub struct LauncherUI {
@@ -53,6 +53,7 @@ pub enum PageType {
     Library,
     Screenshots,
     SkinsMet,
+    SkinEditor,
     Bedrock,
     BedrockBrowse,
     #[default]
@@ -92,6 +93,7 @@ impl PageType {
             PageType::Library => t::shell::library().into(),
             PageType::Screenshots => t::screenshots::title().into(),
             PageType::SkinsMet => t::skins_met::title().into(),
+            PageType::SkinEditor => t::skin_editor::title().into(),
             PageType::Bedrock => t::bedrock::title().into(),
             PageType::BedrockBrowse => t::bedrock::find().into(),
             PageType::Home => t::shell::home().into(),
@@ -116,6 +118,7 @@ pub enum LauncherPage {
     Library(Entity<LibraryPage>),
     Screenshots(Entity<ScreenshotsPage>),
     SkinsMet(Entity<SkinsMetPage>),
+    SkinEditor(Entity<SkinEditorPage>),
     Bedrock(Entity<BedrockPage>),
     BedrockBrowse(Entity<BedrockBrowsePage>),
     Home(Entity<HomePage>),
@@ -142,6 +145,7 @@ impl LauncherPage {
             LauncherPage::Library(entity) => process(entity, window, cx),
             LauncherPage::Screenshots(entity) => process(entity, window, cx),
             LauncherPage::SkinsMet(entity) => process(entity, window, cx),
+            LauncherPage::SkinEditor(entity) => process(entity, window, cx),
             LauncherPage::Bedrock(entity) => process(entity, window, cx),
             LauncherPage::BedrockBrowse(entity) => process(entity, window, cx),
             LauncherPage::Home(entity) => process(entity, window, cx),
@@ -354,6 +358,9 @@ impl LauncherUI {
             },
             PageType::SkinsMet => {
                 Ok(LauncherPage::SkinsMet(cx.new(|cx| SkinsMetPage::new(data, window, cx))))
+            },
+            PageType::SkinEditor => {
+                Ok(LauncherPage::SkinEditor(cx.new(|cx| SkinEditorPage::new(data, window, cx))))
             },
             PageType::Screenshots => {
                 Ok(LauncherPage::Screenshots(cx.new(|cx| ScreenshotsPage::new(data, window, cx))))
