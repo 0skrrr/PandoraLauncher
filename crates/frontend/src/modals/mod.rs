@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod associate_source;
 pub mod bedrock;
 pub mod bedrock_install;
 pub mod change_version;
