@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::*;
 use gpui_component::{
-    ActiveTheme, Disableable, ThemeRegistry,
+    ActiveTheme, ThemeRegistry,
     button::Button,
     h_flex,
     select::{Select, SelectEvent},
