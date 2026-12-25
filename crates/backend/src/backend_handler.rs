@@ -153,20 +153,18 @@ impl BackendState {
                 tokio::task::spawn(Instance::load_screenshots(self.clone(), id));
             },
             MessageToBackend::DeleteScreenshots { id, path } => {
-                let mut instance_state = self.instance_state.write();
-                let Some(instance) = instance_state.instances.get_mut(id) else {
-                    self.send.send_error("Unable to find instance, unknown id");
-                    return;
-                };
-                if !path.starts_with(&*instance.screenshots_path) {
-                    self.send.send_error("Unable to delete screenshot, invalid path");
-                    return;
-                }
-
-                if let Err(err) = std::fs::remove_file(&path) {
-                    log::warn!("Unable to delete screenshot {:?}: {err}", path);
-                }
-                instance.mark_screenshots_dirty(self, true);
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+                        return;
+                    };
+                    if let Err(err) = crate::screenshots::delete(backend.clone(), id, filename.into()).await {
+                        backend.send.send_error(format!("Unable to delete screenshot: {err}"));
+                    }
+                    if let Some(instance) = backend.instance_state.write().instances.get_mut(id) {
+                        instance.mark_screenshots_dirty(&backend, true);
+                    }
+                });
             },
             MessageToBackend::ReorderServers {
                 id,
