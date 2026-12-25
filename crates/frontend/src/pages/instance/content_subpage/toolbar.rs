@@ -63,10 +63,23 @@ impl InstanceContentSubpage {
         window.push_notification((NotificationType::Success, t::mod_list::copied()), cx);
     }
 
+    fn link_files(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(content) = self.content.read(cx).clone() else {
+            return;
+        };
+        let data = self.content_list.read(cx).delegate().data().clone();
+        crate::modals::link_mod::open_all(self.instance, &content, &data, window, cx);
+    }
+
     /// Always `Some`; the `Option` keeps the hook in `render` to one line.
     pub(super) fn render_toolbar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let source = InterfaceConfig::get(cx).preferred_add_content_source;
         let self_entity = cx.entity();
+        let can_link = self
+            .content
+            .read(cx)
+            .as_ref()
+            .is_some_and(|content| content.iter().any(crate::modals::link_mod::can_link));
 
         let (add_label, add): (&'static str, PxButton) = match source {
             PreferredAddContentSource::Modrinth => (
@@ -103,6 +116,11 @@ impl InstanceContentSubpage {
                 .item(
                     PopupMenuItem::new(t::mod_list::menu())
                         .on_click(window.listener_for(&self_entity, InstanceContentSubpage::add_from_list)),
+                )
+                .item(
+                    PopupMenuItem::new(t::link_mod::menu())
+                        .disabled(!can_link)
+                        .on_click(window.listener_for(&self_entity, InstanceContentSubpage::link_files)),
                 )
                 .separator()
                 .item(

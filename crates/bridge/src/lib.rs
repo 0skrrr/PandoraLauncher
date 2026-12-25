@@ -19,6 +19,7 @@ pub mod mod_list;
 pub mod mod_search;
 pub mod modal_action;
 pub mod notify_signal;
+pub mod online_match;
 pub mod quit;
 pub mod recently_deleted;
 pub mod safe_path;

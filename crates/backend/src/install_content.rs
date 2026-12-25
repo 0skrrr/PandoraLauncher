@@ -844,12 +844,11 @@ impl BackendState {
 
                 tracker.set_count(3);
 
-                if self
-                    .mod_metadata_manager
-                    .read_content_sources()
-                    .get(&hash)
-                    .should_replace_with(&content_file.content_source)
-                {
+                let replace_source = {
+                    let sources = self.mod_metadata_manager.read_content_sources();
+                    sources.is_linked(&hash) || sources.get(&hash).should_replace_with(&content_file.content_source)
+                };
+                if replace_source {
                     self.mod_metadata_manager.set_content_source(hash, content_file.content_source.clone());
                 }
 

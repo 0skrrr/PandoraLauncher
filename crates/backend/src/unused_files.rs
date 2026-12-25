@@ -110,7 +110,8 @@ async fn find_all(backend: &BackendState) -> (Vec<Unused>, bool) {
         let mut unused = Vec::new();
         for (hash, path, metadata) in library {
             // The library can hold the only copy of a file that came from this computer.
-            if !used.contains(&hash) && sources.get(&hash) != ContentSource::Manual && is_older(&metadata, MIN_AGE) {
+            let from_here = sources.get(&hash) == ContentSource::Manual || sources.is_linked(&hash);
+            if !used.contains(&hash) && !from_here && is_older(&metadata, MIN_AGE) {
                 unused.push(Unused {
                     kind: UnusedKind::Downloads,
                     path,

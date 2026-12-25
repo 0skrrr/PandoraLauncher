@@ -1367,7 +1367,10 @@ fn create_instance_content_summary(
     filename_without_disabled.hash(&mut hasher);
     let filename_hash = hasher.finish();
 
-    let content_source = mod_metadata_manager.read_content_sources().get(&summary.hash);
+    let (content_source, linked) = {
+        let sources = mod_metadata_manager.read_content_sources();
+        (sources.get(&summary.hash), sources.is_linked(&summary.hash))
+    };
 
     let lowercase_search_keys = summary
         .id
@@ -1403,6 +1406,7 @@ fn create_instance_content_summary(
         can_toggle: true,
         enabled,
         content_source,
+        linked,
         update: ContentUpdateContext::new(update_status, for_loader, for_version.as_str()),
         disabled_children: Arc::new(disabled_children),
     })
@@ -1455,6 +1459,7 @@ fn try_load_resourcepack_folder(
         can_toggle: false,
         enabled: true,
         content_source: schema::content::ContentSource::Manual,
+        linked: false,
         update: ContentUpdateContext::new(ContentUpdateStatus::ManualInstall, Loader::Vanilla, ""),
         disabled_children: Default::default(),
     });

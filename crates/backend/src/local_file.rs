@@ -17,25 +17,44 @@ use crate::{BackendState, instance::Instance};
 /// Mod loaders in file names, which can differ between versions.
 const LOADERS: [&str; 4] = ["fabric", "forge", "neoforge", "quilt"];
 
-fn normalise(name: &str) -> String {
+pub fn normalise(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// The part of a file name before the version: `sodium-fabric-0.6.13+mc1.21.jar` gives `sodium`.
-fn name_in_filename(filename: &str) -> Option<String> {
-    let filename = filename.trim_end_matches(".disabled").to_lowercase();
-    let stem = filename.rsplit_once('.').map_or(&*filename, |(stem, _)| stem);
+/// The words of a file name before the version: `Better-Leaves-fabric-1.2.jar` gives `better` and `leaves`.
+pub fn words_in_filename(filename: &str) -> Vec<String> {
+    let filename = filename.trim_end_matches(".disabled");
+    let stem = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
     let is_version = |part: &str| {
         part.trim_start_matches("mc")
             .trim_start_matches('v')
             .starts_with(|c: char| c.is_ascii_digit())
     };
-    let name: String = stem
-        .split(|c: char| !c.is_alphanumeric())
+    stem.split(|c: char| !c.is_alphanumeric())
         .filter(|part| !part.is_empty())
-        .take_while(|part| !is_version(part))
-        .filter(|part| !LOADERS.contains(part))
-        .collect();
+        .take_while(|part| !is_version(&part.to_lowercase()))
+        .filter(|part| !LOADERS.contains(&&*part.to_lowercase()))
+        .flat_map(split_capitals)
+        .collect()
+}
+
+/// `BetterLeaves` gives `better` and `leaves`.
+fn split_capitals(text: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut after_lowercase = false;
+    for c in text.chars() {
+        if after_lowercase && c.is_uppercase() {
+            words.push(String::new());
+        }
+        after_lowercase = c.is_lowercase();
+        words.last_mut().unwrap().extend(c.to_lowercase());
+    }
+    words
+}
+
+/// The part of a file name before the version: `sodium-fabric-0.6.13+mc1.21.jar` gives `sodium`.
+fn name_in_filename(filename: &str) -> Option<String> {
+    let name = words_in_filename(filename).concat();
     // Very short names match too easily.
     (name.chars().count() >= 3).then_some(name)
 }
@@ -193,6 +212,18 @@ mod tests {
             ("lithium.jar", Some("lithium")),
         ] {
             assert_eq!(name_in_filename(filename).as_deref(), name, "{filename}");
+        }
+    }
+
+    #[test]
+    fn splits_file_names_into_words() {
+        for (filename, words) in [
+            ("ComplementaryReimagined_r5.3.zip", "complementary reimagined r5"),
+            ("Better-Leaves-fabric-1.2.jar.disabled", "better leaves"),
+            ("BetterLeaves-NeoForge-MC1.21.jar", "better leaves"),
+            ("lithium.jar", "lithium"),
+        ] {
+            assert_eq!(words_in_filename(filename).join(" "), words, "{filename}");
         }
     }
 

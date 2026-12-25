@@ -43,6 +43,7 @@ mod mod_groups;
 mod mod_list;
 mod mod_metadata;
 mod mod_search;
+mod online_match;
 mod own_synced;
 mod packwiz;
 mod persistent;

@@ -1,5 +1,4 @@
 pub mod accounts;
-pub mod associate_source;
 pub mod bedrock;
 pub mod bedrock_install;
 pub mod change_version;
@@ -14,6 +13,7 @@ pub mod find_broken_mod;
 pub mod generic;
 pub mod import_folder;
 pub mod instance_sync;
+pub mod link_mod;
 pub mod local_file;
 pub mod manual_curseforge_downloads;
 pub mod mod_list;

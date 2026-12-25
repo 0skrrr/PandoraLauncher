@@ -157,6 +157,10 @@ impl ContentListDelegate {
         }
     }
 
+    pub fn data(&self) -> &DataEntities {
+        &self.data
+    }
+
     /// Shows only the mods in `only`, if set, under the names of `groups`, if there are any.
     /// Takes effect with the next [`Self::set_content`].
     pub fn show_groups(&mut self, only: Option<std::collections::BTreeSet<String>>, groups: Vec<ModGroup>) {
@@ -279,35 +283,35 @@ impl ContentListDelegate {
         };
         let update_button = match status {
             bridge::instance::ContentUpdateStatus::Unknown | bridge::instance::ContentUpdateStatus::ManualInstall => {
-                if summary.content_source == ContentSource::Manual {
+                if crate::modals::link_mod::can_link(summary) {
+                    let (summary, data) = (summary.clone(), self.data.clone());
                     Some(
                         Button::new(("update", element_id))
                             .ghost()
                             .icon(PandoraIcon::FileQuestionMark)
-                            .tooltip(t::instance::content::change_version::installed_manually())
-                            .on_click({
-                                let summary = summary.clone();
-                                let data = self.data.clone();
-                                cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx| {
-                                    cx.stop_propagation();
-
-                                    let delegate = this.delegate_mut();
-                                    let ids = if delegate.is_selected(element_id) {
-                                        let ids = delegate
-                                            .content
-                                            .iter()
-                                            .filter_map(|summary| {
-                                                delegate.is_selected(summary.filename_hash).then_some(summary.id)
-                                            })
-                                            .collect::<Vec<_>>();
-
-                                        ids
-                                    } else {
-                                        vec![summary.id]
-                                    };
-                                    crate::modals::associate_source::open(id, ids, &data, window, cx);
-                                })
-                            }),
+                            .tooltip(t::link_mod::tooltip())
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                let delegate = this.delegate();
+                                let selected: Vec<_> = delegate
+                                    .content
+                                    .iter()
+                                    .filter(|summary| delegate.is_selected(summary.filename_hash))
+                                    .cloned()
+                                    .collect();
+                                if selected.len() > 1 && delegate.is_selected(element_id) {
+                                    crate::modals::link_mod::open_all(id, &selected, &data, window, cx);
+                                } else {
+                                    crate::modals::link_mod::open_one(id, &summary, &data, window, cx);
+                                }
+                            })),
+                    )
+                } else if summary.content_source == ContentSource::Manual {
+                    Some(
+                        Button::new(("update", element_id))
+                            .ghost()
+                            .icon(PandoraIcon::FileQuestionMark)
+                            .tooltip(t::instance::content::change_version::installed_manually()),
                     )
                 } else {
                     Some(

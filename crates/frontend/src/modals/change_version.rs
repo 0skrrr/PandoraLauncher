@@ -1,4 +1,4 @@
-use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
+use crate::component::pixel_button::{PixelButton as _, PxButton, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::sync::Arc;
@@ -254,6 +254,8 @@ struct ChangeVersionDialog {
     content_source: ContentSource,
     version_label: SharedString,
     installed_sha1: Arc<str>,
+    /// Set if the user linked the file to this project.
+    linked_hash: Option<[u8; 20]>,
     installed_path: InstancePath,
     enabled: bool,
     updating: Arc<Mutex<FxHashSet<u64>>>,
@@ -324,6 +326,7 @@ pub fn open(
         content_source: summary.content_source.clone(),
         version_label,
         installed_sha1,
+        linked_hash: summary.linked.then_some(sha1),
         installed_path: summary.instance_path(),
         enabled: summary.enabled,
         updating,
@@ -665,6 +668,19 @@ impl ChangeVersionDialog {
             .into_any_element()
     }
 
+    fn unlink_button(&self) -> Option<PxButton> {
+        let (hash, data) = (self.linked_hash?, self.data.clone());
+        Some(
+            PxButton::new("unlink")
+                .ghost()
+                .label(t::link_mod::unlink())
+                .on_click(move |_, window, cx| {
+                    crate::modals::link_mod::unlink(hash, &data);
+                    window.close_dialog(cx);
+                }),
+        )
+    }
+
     fn render(&mut self, modal: Dialog, window: &mut Window, cx: &mut Context<Self>) -> Dialog {
         let modal = modal.pixel_title(self.title.clone(), cx).width(px(560.0));
 
@@ -673,10 +689,15 @@ impl ChangeVersionDialog {
         }
 
         if let Some(error) = self.versions_error.clone() {
-            return modal.child(v_flex().gap_3().child(ErrorAlert::new(
-                t::instance::content::change_version::error_loading_versions().into(),
-                error,
-            )));
+            return modal.child(
+                v_flex()
+                    .gap_3()
+                    .child(ErrorAlert::new(
+                        t::instance::content::change_version::error_loading_versions().into(),
+                        error,
+                    ))
+                    .children(self.unlink_button().map(|button| h_flex().child(button))),
+            );
         }
 
         let version_select = self.render_version_select(window, cx);
@@ -866,15 +887,20 @@ impl ChangeVersionDialog {
                     .child(version_select),
             )
             .child(
-                Checkbox::new("show_incompatible")
-                    .label(t::instance::content::change_version::show_incompatible())
-                    .checked(self.show_incompatible)
-                    .disabled(self.version_select_state.is_none())
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.show_incompatible = *checked;
-                        this.request_versions(cx);
-                        cx.notify();
-                    })),
+                h_flex()
+                    .justify_between()
+                    .child(
+                        Checkbox::new("show_incompatible")
+                            .label(t::instance::content::change_version::show_incompatible())
+                            .checked(self.show_incompatible)
+                            .disabled(self.version_select_state.is_none())
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.show_incompatible = *checked;
+                                this.request_versions(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .children(self.unlink_button()),
             )
             .child(changelog_area)
             .child(buttons);

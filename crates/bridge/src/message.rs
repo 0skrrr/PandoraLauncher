@@ -7,7 +7,6 @@ use std::{
 
 use schema::{
     backend_config::{BackendConfig, LaunchOptions, ProxyConfig},
-    content::ContentSourceOrigin,
     instance::{
         InstanceConfiguration, InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration,
         InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration, InstanceSystemLibrariesConfiguration,
@@ -301,11 +300,6 @@ pub enum MessageToBackend {
         id: InstanceID,
         content_id: InstanceContentID,
         modal_action: ModalAction,
-    },
-    AssociateSource {
-        instance_id: InstanceID,
-        ids: Vec<InstanceContentID>,
-        origin: ContentSourceOrigin,
     },
     Sleep5s,
     ReadLog {
@@ -604,6 +598,17 @@ pub enum MessageToBackend {
     /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
     FindOldVersions {
         content: ContentInstall,
+    },
+    /// Looks for what files are on Modrinth and CurseForge, by `query` instead of their own names if set.
+    FindOnlineMatches {
+        id: InstanceID,
+        content_ids: Vec<InstanceContentID>,
+        query: Option<Arc<str>>,
+        channel: tokio::sync::oneshot::Sender<crate::online_match::FoundMatches>,
+    },
+    /// Links files to what they are online, or undoes that.
+    LinkContent {
+        links: Vec<crate::online_match::ContentLink>,
     },
     /// Moves an entry of the Recently deleted folder back into the instances folder.
     RestoreDeletedInstance {
