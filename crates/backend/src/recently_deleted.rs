@@ -2,12 +2,22 @@
 //! after [`KEEP_DAYS`] days. Restoring moves an instance back into the instances folder,
 //! where the folder watcher picks it up like any new instance.
 
-use std::{io, path::{Path, PathBuf}, sync::Arc};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
-use bridge::{instance::InstanceID, recently_deleted::{DATE_FORMAT, FOLDER, KEEP_DAYS, split_entry_name}};
+use bridge::{
+    instance::InstanceID,
+    recently_deleted::{DATE_FORMAT, FOLDER, KEEP_DAYS, split_entry_name},
+};
 use chrono::{Local, NaiveDateTime, TimeDelta};
 
-use crate::{BackendState, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, instance_sync::InstanceSyncContext, mod_search::is_in_use};
+use crate::{
+    BackendState, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, instance_sync::InstanceSyncContext,
+    mod_search::is_in_use,
+};
 
 pub fn folder(directories: &LauncherDirectories) -> PathBuf {
     directories.root_launcher_dir.join(FOLDER)
@@ -78,7 +88,12 @@ pub struct FileBatch<'a> {
 impl<'a> FileBatch<'a> {
     /// `root` is the folder the files are in, `name` is what the entry is called.
     pub fn new(directories: &'a LauncherDirectories, root: &'a Path, name: String) -> Self {
-        Self { directories, root, name, entry: Default::default() }
+        Self {
+            directories,
+            root,
+            name,
+            entry: Default::default(),
+        }
     }
 
     pub fn move_in(&self, path: &Path) -> io::Result<()> {
@@ -95,7 +110,11 @@ impl<'a> FileBatch<'a> {
             return Ok(());
         };
         let from = entry.join(path.strip_prefix(self.root).map_err(io::Error::other)?);
-        if from.exists() { crate::fs::rename_with_fallback_across_devices(&from, path) } else { Ok(()) }
+        if from.exists() {
+            crate::fs::rename_with_fallback_across_devices(&from, path)
+        } else {
+            Ok(())
+        }
     }
 
     /// Keeps a copy of `file`, which isn't in the folder but belongs at `relative` in it.
@@ -133,7 +152,11 @@ pub fn restore(directories: &LauncherDirectories, entry_name: &str) -> io::Resul
     let mut to = directories.instances_dir.join(name);
     let mut n = 1;
     while to.exists() {
-        let suffix = if n == 1 { " (restored)".to_string() } else { format!(" (restored {n})") };
+        let suffix = if n == 1 {
+            " (restored)".to_string()
+        } else {
+            format!(" (restored {n})")
+        };
         to = directories.instances_dir.join(format!("{name}{suffix}"));
         n += 1;
     }
@@ -174,7 +197,11 @@ pub fn remove_expired(directories: &LauncherDirectories) {
         if date < cutoff {
             let path = entry.path();
             let is_dir = path.symlink_metadata().is_ok_and(|m| m.is_dir());
-            let result = if is_dir { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            let result = if is_dir {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
             if let Err(err) = result {
                 log::warn!("Unable to remove expired entry {path:?} from Recently deleted: {err}");
             }

@@ -16,13 +16,19 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str],
 
     let icon = icon.and_then(Path::to_str).map(|icon| format!("Icon={icon}\n")).unwrap_or_default();
 
-    _ = std::fs::write(&path, format!(r#"[Desktop Entry]
+    _ = std::fs::write(
+        &path,
+        format!(
+            r#"[Desktop Entry]
 Type=Application
 Version=1.0
 Name={name}
 Exec=sh -c "{exec}"
 Categories=Games;Minecraft;Launcher;
-{icon}"#).as_bytes());
+{icon}"#
+        )
+        .as_bytes(),
+    );
 
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
@@ -50,7 +56,6 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str],
         }
     }
     _ = sl.create_lnk(path);
-
 }
 
 #[cfg(target_os = "macos")]
@@ -72,7 +77,10 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str],
     }
 
     let info_plist = path.join("Info.plist");
-    _ = std::fs::write(&info_plist, format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+    _ = std::fs::write(
+        &info_plist,
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -97,7 +105,10 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str],
     <key>CFBundleVersion</key>
     <string>0</string>
 </dict>
-</plist>"#).as_bytes());
+</plist>"#
+        )
+        .as_bytes(),
+    );
 
     let macos = path.join("MacOS");
     _ = std::fs::create_dir_all(&macos);
@@ -108,8 +119,15 @@ pub fn create_shortcut(mut path: PathBuf, name: &str, bin: &Path, args: &[&str],
     let exec = shell_words::join(std::iter::once(bin).chain(args.iter().map(|s| *s)));
 
     let script_path = path.join("run.sh");
-    _ = std::fs::write(&script_path, format!(r#"#!/bin/sh
-{}"#, exec).as_bytes());
+    _ = std::fs::write(
+        &script_path,
+        format!(
+            r#"#!/bin/sh
+{}"#,
+            exec
+        )
+        .as_bytes(),
+    );
 
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755));

@@ -1,13 +1,13 @@
-pub mod instance;
 pub mod bedrock_browse_page;
 pub mod bedrock_page;
-pub mod import;
+pub mod browse_source;
+pub mod curseforge_page;
 pub mod home_page;
+pub mod import;
+pub mod instance;
 pub mod instance_card;
 pub mod instances_page;
 pub mod library_page;
-pub mod browse_source;
-pub mod curseforge_page;
 pub mod modrinth_page;
 pub mod modrinth_project_page;
 pub mod page;

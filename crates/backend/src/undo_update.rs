@@ -4,7 +4,10 @@
 //! `update.json` next to them. Undoing puts them back and moves the new files to Recently deleted.
 //! Files that were removed or replaced since the update are left alone.
 
-use std::{io, path::{Path, PathBuf}};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use bridge::{
     install::{ContentDownload, ContentInstall, ContentInstallPath, InstallTarget},
@@ -19,7 +22,11 @@ use chrono::{Local, NaiveDateTime, TimeDelta};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-use crate::{BackendState, instance::{Instance, InstanceContentDirectories}, recently_deleted::FileBatch};
+use crate::{
+    BackendState,
+    instance::{Instance, InstanceContentDirectories},
+    recently_deleted::FileBatch,
+};
 
 const FOLDER: &str = "update_undo";
 const FILE: &str = "update.json";
@@ -63,7 +70,11 @@ fn save(entry: &Path, changes: &[Change]) -> io::Result<()> {
 }
 
 /// Keeps the files that `installs` replaces. Returns the folder they are in.
-fn keep_files(instance_folder: &Path, directories: &InstanceContentDirectories, installs: &[ContentInstall]) -> io::Result<PathBuf> {
+fn keep_files(
+    instance_folder: &Path,
+    directories: &InstanceContentDirectories,
+    installs: &[ContentInstall],
+) -> io::Result<PathBuf> {
     let date = Local::now().format(DATE_FORMAT).to_string();
     let folder = instance_folder.join(FOLDER);
     let entry = folder.join(&*crate::fs::unique_name(&folder, &date, true));
@@ -102,7 +113,11 @@ fn keep_files(instance_folder: &Path, directories: &InstanceContentDirectories, 
 fn forget_failed(entry: &Path, directories: &InstanceContentDirectories) -> io::Result<()> {
     let mut changes: Vec<Change> = crate::fs::read_json(&entry.join(FILE)).map_err(io::Error::other)?;
     changes.retain(|change| change.find(directories).is_some());
-    if changes.is_empty() { std::fs::remove_dir_all(entry) } else { save(entry, &changes) }
+    if changes.is_empty() {
+        std::fs::remove_dir_all(entry)
+    } else {
+        save(entry, &changes)
+    }
 }
 
 /// The last update that can be undone. Removes the ones that are too old.
@@ -111,7 +126,11 @@ fn last_update(instance_folder: &Path) -> Option<(PathBuf, NaiveDateTime, Vec<Ch
     let mut last: Option<(PathBuf, NaiveDateTime, Vec<Change>)> = None;
     for entry in std::fs::read_dir(instance_folder.join(FOLDER)).ok()?.flatten() {
         let (name, path) = (entry.file_name(), entry.path());
-        let Some(date) = name.to_str().and_then(|name| NaiveDateTime::parse_and_remainder(name, DATE_FORMAT).ok()).map(|(date, _)| date) else {
+        let Some(date) = name
+            .to_str()
+            .and_then(|name| NaiveDateTime::parse_and_remainder(name, DATE_FORMAT).ok())
+            .map(|(date, _)| date)
+        else {
             continue;
         };
         if date < cutoff {
@@ -152,7 +171,10 @@ fn put_back(
         let copy = old.with_added_extension("undo");
         crate::fs::fastcopy(&kept, &copy, true, true).inspect_err(|_| _ = std::fs::remove_file(&copy))?;
         replaced(&kept, &new, &old);
-        trash.move_in(&new).and_then(|()| std::fs::rename(&copy, &old)).inspect_err(|_| _ = std::fs::remove_file(&copy))?;
+        trash
+            .move_in(&new)
+            .and_then(|()| std::fs::rename(&copy, &old))
+            .inspect_err(|_| _ = std::fs::remove_file(&copy))?;
         count += 1;
     }
     std::fs::remove_dir_all(entry)?;
@@ -161,10 +183,25 @@ fn put_back(
 
 /// Backs up the instance's worlds before its mods are updated, if that's turned on in the settings.
 /// The update must not go on after an error.
-pub async fn back_up_worlds(backend: &BackendState, installs: &[ContentInstall], modal_action: &ModalAction) -> Result<(), String> {
-    let mod_updates = |install: &ContentInstall| install.files.iter()
-        .any(|file| matches!(file.replace_old, Some(InstancePath::InContentFolder { folder: ContentFolder::Mods, .. })));
-    let Some(InstallTarget::Instance(id)) = installs.iter().find(|install| mod_updates(install)).map(|install| install.target.clone()) else {
+pub async fn back_up_worlds(
+    backend: &BackendState,
+    installs: &[ContentInstall],
+    modal_action: &ModalAction,
+) -> Result<(), String> {
+    let mod_updates = |install: &ContentInstall| {
+        install.files.iter().any(|file| {
+            matches!(
+                file.replace_old,
+                Some(InstancePath::InContentFolder {
+                    folder: ContentFolder::Mods,
+                    ..
+                })
+            )
+        })
+    };
+    let Some(InstallTarget::Instance(id)) =
+        installs.iter().find(|install| mod_updates(install)).map(|install| install.target.clone())
+    else {
         return Ok(());
     };
     if !backend.config.lock().get().back_up_worlds {
@@ -181,23 +218,34 @@ pub async fn back_up_worlds(backend: &BackendState, installs: &[ContentInstall],
         }
         worlds
     };
-    if worlds.is_empty() { Ok(()) } else { crate::worlds::back_up_changed(worlds, modal_action).await }
+    if worlds.is_empty() {
+        Ok(())
+    } else {
+        crate::worlds::back_up_changed(worlds, modal_action).await
+    }
 }
 
 /// Call this before an update. Returns what to give to [`after_update`].
 pub fn before_update(backend: &BackendState, id: InstanceID, installs: &[ContentInstall]) -> Option<PathBuf> {
-    if installs.iter().flat_map(|install| install.files.iter()).all(|file| file.replace_old.is_none()) {
+    if installs
+        .iter()
+        .flat_map(|install| install.files.iter())
+        .all(|file| file.replace_old.is_none())
+    {
         return None;
     }
     let mut instance_state = backend.instance_state.write();
     let instance = instance_state.instances.get_mut(id)?;
     keep_files(&instance.root_path, &instance.get_active_content_directories(), installs)
-        .inspect_err(|err| backend.send.send_warning(format!("This update can't be undone: {err}"))).ok()
+        .inspect_err(|err| backend.send.send_warning(format!("This update can't be undone: {err}")))
+        .ok()
 }
 
 pub fn after_update(backend: &BackendState, id: InstanceID, entry: Option<PathBuf>) {
     let mut instance_state = backend.instance_state.write();
-    if let Some(entry) = entry && let Some(instance) = instance_state.instances.get_mut(id) {
+    if let Some(entry) = entry
+        && let Some(instance) = instance_state.instances.get_mut(id)
+    {
         if let Err(err) = forget_failed(&entry, &instance.get_active_content_directories()) {
             log::error!("Unable to finish {entry:?}: {err}");
         }
@@ -225,7 +273,10 @@ pub fn send_last_update(backend: &BackendState, instance: &Instance) {
         count: changes.len(),
         date: date.format(DATE_FORMAT).to_string().into(),
     });
-    backend.send.send(MessageToFrontend::LastUpdateChanged { id: instance.id, last_update });
+    backend.send.send(MessageToFrontend::LastUpdateChanged {
+        id: instance.id,
+        last_update,
+    });
 }
 
 pub fn undo(backend: &std::sync::Arc<BackendState>, id: InstanceID) {
@@ -239,7 +290,11 @@ pub fn undo(backend: &std::sync::Arc<BackendState>, id: InstanceID) {
     }
     if let Some((entry, _, changes)) = last_update(&instance.root_path) {
         let directories = instance.get_active_content_directories();
-        let trash = FileBatch::new(&backend.directories, &instance.dot_minecraft_path, format!("{} (undone update)", instance.name));
+        let trash = FileBatch::new(
+            &backend.directories,
+            &instance.dot_minecraft_path,
+            format!("{} (undone update)", instance.name),
+        );
         let result = put_back(&entry, &changes, &directories, &trash, |kept, new, old| {
             backend.replace_aux_path(new, &backend.mod_metadata_manager.get_path(kept), old);
             if new.starts_with(&directories.content_folders[ContentFolder::Shaders]) {
@@ -248,7 +303,10 @@ pub fn undo(backend: &std::sync::Arc<BackendState>, id: InstanceID) {
         });
         match result {
             Ok(count) if count == changes.len() => backend.send.send_success("The update is undone"),
-            Ok(count) => backend.send.send_info(format!("{count} of {} updates are undone. The other files were changed since then.", changes.len())),
+            Ok(count) => backend.send.send_info(format!(
+                "{count} of {} updates are undone. The other files were changed since then.",
+                changes.len()
+            )),
             Err(err) => backend.send.send_error(format!("Unable to undo the update: {err}")),
         }
     }
@@ -276,11 +334,17 @@ mod tests {
             let folder = root.join("instances").join("Survival");
             let dot_minecraft: Arc<Path> = folder.join(".minecraft").into();
             let directories = InstanceContentDirectories {
-                content_folders: enum_map::EnumMap::from_fn(|folder: ContentFolder| dot_minecraft.join(folder.folder_name()).into()),
+                content_folders: enum_map::EnumMap::from_fn(|folder: ContentFolder| {
+                    dot_minecraft.join(folder.folder_name()).into()
+                }),
                 dot_minecraft,
             };
             std::fs::create_dir_all(&directories.content_folders[ContentFolder::Mods]).unwrap();
-            Self { root, folder, directories }
+            Self {
+                root,
+                folder,
+                directories,
+            }
         }
 
         fn mod_path(&self, name: &str) -> PathBuf {
@@ -295,26 +359,43 @@ mod tests {
 
         /// The mod files with their content, sorted.
         fn mods(&self) -> Vec<(String, String)> {
-            let mut mods: Vec<_> = std::fs::read_dir(self.mod_path("")).unwrap().flatten()
-                .map(|entry| (entry.file_name().into_string().unwrap(), std::fs::read_to_string(entry.path()).unwrap())).collect();
+            let mut mods: Vec<_> = std::fs::read_dir(self.mod_path(""))
+                .unwrap()
+                .flatten()
+                .map(|entry| (entry.file_name().into_string().unwrap(), std::fs::read_to_string(entry.path()).unwrap()))
+                .collect();
             mods.sort();
             mods
         }
 
         /// Updates mods from `(old name, new name, new content)`. `fails` is the new name of one that isn't downloaded.
         fn update(&self, mods: &[(&str, &str, &str)], fails: &str) {
-            let installs: Vec<ContentInstall> = mods.iter().map(|(old, new, content)| ContentInstall {
-                target: bridge::install::InstallTarget::Instance(InstanceID::dangling()),
-                loader: schema::loader::Loader::Fabric,
-                minecraft_version: "1.21".into(),
-                files: [bridge::install::ContentInstallFile {
-                    replace_old: Some(InstancePath::InContentFolder { folder: ContentFolder::Mods, path: SafePath::new(old).unwrap() }),
-                    path: ContentInstallPath::InContentFolder { folder: Some(ContentFolder::Mods), path: SafePath::new(new) },
-                    download: ContentDownload::Url { url: "".into(), sha1: Sha1::digest(content).into(), size: content.len() },
-                    content_source: schema::content::ContentSource::Manual,
-                    reason: schema::content::ContentInstallReason::Update,
-                }].into(),
-            }).collect();
+            let installs: Vec<ContentInstall> = mods
+                .iter()
+                .map(|(old, new, content)| ContentInstall {
+                    target: bridge::install::InstallTarget::Instance(InstanceID::dangling()),
+                    loader: schema::loader::Loader::Fabric,
+                    minecraft_version: "1.21".into(),
+                    files: [bridge::install::ContentInstallFile {
+                        replace_old: Some(InstancePath::InContentFolder {
+                            folder: ContentFolder::Mods,
+                            path: SafePath::new(old).unwrap(),
+                        }),
+                        path: ContentInstallPath::InContentFolder {
+                            folder: Some(ContentFolder::Mods),
+                            path: SafePath::new(new),
+                        },
+                        download: ContentDownload::Url {
+                            url: "".into(),
+                            sha1: Sha1::digest(content).into(),
+                            size: content.len(),
+                        },
+                        content_source: schema::content::ContentSource::Manual,
+                        reason: schema::content::ContentInstallReason::Update,
+                    }]
+                    .into(),
+                })
+                .collect();
             let entry = keep_files(&self.folder, &self.directories, &installs).unwrap();
             for (old, new, content) in mods {
                 if *new != fails {
@@ -346,22 +427,41 @@ mod tests {
     #[test]
     fn puts_old_versions_back() {
         let test = TestInstance::new("back");
-        let before = files(&[("iris-1.jar", "iris 1"), ("lithium.jar", "lithium 1"), ("sodium-1.jar.disabled", "sodium 1")]);
+        let before = files(&[
+            ("iris-1.jar", "iris 1"),
+            ("lithium.jar", "lithium 1"),
+            ("sodium-1.jar.disabled", "sodium 1"),
+        ]);
         before.iter().for_each(|(name, content)| test.write(name, content));
 
-        test.update(&[
-            ("iris-1.jar", "iris-2.jar", "iris 2"),
-            ("lithium.jar", "lithium.jar", "lithium 2"),
-            ("sodium-1.jar.disabled", "sodium-2.jar.disabled", "sodium 2"),
-        ], "");
-        assert_eq!(test.mods(), files(&[("iris-2.jar", "iris 2"), ("lithium.jar", "lithium 2"), ("sodium-2.jar.disabled", "sodium 2")]));
+        test.update(
+            &[
+                ("iris-1.jar", "iris-2.jar", "iris 2"),
+                ("lithium.jar", "lithium.jar", "lithium 2"),
+                ("sodium-1.jar.disabled", "sodium-2.jar.disabled", "sodium 2"),
+            ],
+            "",
+        );
+        assert_eq!(
+            test.mods(),
+            files(&[
+                ("iris-2.jar", "iris 2"),
+                ("lithium.jar", "lithium 2"),
+                ("sodium-2.jar.disabled", "sodium 2")
+            ])
+        );
 
         assert_eq!(test.undo(), 3);
         assert_eq!(test.mods(), before);
         assert!(last_update(&test.folder).is_none());
 
         // The new versions are in Recently deleted.
-        let trash = std::fs::read_dir(test.root.join("recently_deleted")).unwrap().next().unwrap().unwrap().path();
+        let trash = std::fs::read_dir(test.root.join("recently_deleted"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
         assert_eq!(std::fs::read_to_string(trash.join("mods/lithium.jar")).unwrap(), "lithium 2");
         assert!(trash.join("mods/iris-2.jar").is_file());
     }
@@ -372,12 +472,15 @@ mod tests {
         for name in ["a-1.jar", "b-1.jar", "c-1.jar", "d-1.jar"] {
             test.write(name, name);
         }
-        test.update(&[
-            ("a-1.jar", "a-2.jar", "a 2"),
-            ("b-1.jar", "b-2.jar", "b 2"),
-            ("c-1.jar", "c-2.jar", "c 2"),
-            ("d-1.jar", "d-2.jar", "d 2"),
-        ], "d-2.jar");
+        test.update(
+            &[
+                ("a-1.jar", "a-2.jar", "a 2"),
+                ("b-1.jar", "b-2.jar", "b 2"),
+                ("c-1.jar", "c-2.jar", "c 2"),
+                ("d-1.jar", "d-2.jar", "d 2"),
+            ],
+            "d-2.jar",
+        );
         assert_eq!(last_update(&test.folder).unwrap().2.len(), 3, "the failed one isn't counted");
 
         // Turned off, removed and replaced since the update.
@@ -386,7 +489,14 @@ mod tests {
         test.write("c-2.jar", "my own c");
 
         assert_eq!(test.undo(), 1);
-        assert_eq!(test.mods(), files(&[("a-1.jar.disabled", "a-1.jar"), ("c-2.jar", "my own c"), ("d-1.jar", "d-1.jar")]));
+        assert_eq!(
+            test.mods(),
+            files(&[
+                ("a-1.jar.disabled", "a-1.jar"),
+                ("c-2.jar", "my own c"),
+                ("d-1.jar", "d-1.jar")
+            ])
+        );
     }
 
     #[test]

@@ -4,7 +4,10 @@
 
 use std::{
     io::{self, Read, Write},
-    sync::{LazyLock, Mutex, mpsc::{RecvTimeoutError, Sender, channel}},
+    sync::{
+        LazyLock, Mutex,
+        mpsc::{RecvTimeoutError, Sender, channel},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -37,15 +40,21 @@ pub fn tick(backend: &BackendState) {
         return;
     };
     let playing = if backend.config.lock().get().discord_activity {
-        backend.instance_state.write().instances.iter_mut().find(|instance| !instance.processes.is_empty()).map(|instance| {
-            let configuration = instance.configuration.get();
-            Playing {
-                id: instance.id,
-                name: instance.name.to_string(),
-                version: configuration.minecraft_version.to_string(),
-                loader: configuration.loader.pretty_name(),
-            }
-        })
+        backend
+            .instance_state
+            .write()
+            .instances
+            .iter_mut()
+            .find(|instance| !instance.processes.is_empty())
+            .map(|instance| {
+                let configuration = instance.configuration.get();
+                Playing {
+                    id: instance.id,
+                    name: instance.name.to_string(),
+                    version: configuration.minecraft_version.to_string(),
+                    loader: configuration.loader.pretty_name(),
+                }
+            })
     } else {
         None
     };
@@ -62,7 +71,11 @@ pub fn tick(backend: &BackendState) {
             let mut discord = None;
             loop {
                 // Without a game there's nothing to do until the next change.
-                let change = if playing.is_some() { changes.recv_timeout(RETRY) } else { changes.recv().map_err(|_| RecvTimeoutError::Disconnected) };
+                let change = if playing.is_some() {
+                    changes.recv_timeout(RETRY)
+                } else {
+                    changes.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                };
                 match change {
                     Ok(change) => playing = change.map(|change| (change, now())),
                     Err(RecvTimeoutError::Timeout) => {},
@@ -95,10 +108,17 @@ fn now() -> u64 {
 
 #[cfg(unix)]
 fn connect() -> io::Result<std::os::unix::net::UnixStream> {
-    let folder = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].iter().find_map(std::env::var_os).unwrap_or_else(|| "/tmp".into());
+    let folder = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
+        .iter()
+        .find_map(std::env::var_os)
+        .unwrap_or_else(|| "/tmp".into());
     let folder = std::path::Path::new(&folder);
     // The last two are Discord from Flathub and from the Snap Store.
-    for folder in [folder.to_path_buf(), folder.join("app/com.discordapp.Discord"), folder.join("snap.discord")] {
+    for folder in [
+        folder.to_path_buf(),
+        folder.join("app/com.discordapp.Discord"),
+        folder.join("snap.discord"),
+    ] {
         for number in 0..10 {
             if let Ok(stream) = std::os::unix::net::UnixStream::connect(folder.join(format!("discord-ipc-{number}"))) {
                 stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -113,7 +133,13 @@ fn connect() -> io::Result<std::os::unix::net::UnixStream> {
 #[cfg(windows)]
 fn connect() -> io::Result<std::fs::File> {
     (0..10)
-        .find_map(|number| std::fs::File::options().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{number}")).ok())
+        .find_map(|number| {
+            std::fs::File::options()
+                .read(true)
+                .write(true)
+                .open(format!(r"\\.\pipe\discord-ipc-{number}"))
+                .ok()
+        })
         .ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
@@ -133,18 +159,22 @@ fn lines(playing: &Playing) -> (String, String) {
 
 fn show(discord: &mut (impl Read + Write), playing: &Playing, since: u64) -> io::Result<()> {
     let (details, state) = lines(playing);
-    send(discord, FRAME, &json!({
-        "cmd": "SET_ACTIVITY",
-        "nonce": uuid::Uuid::new_v4().to_string(),
-        "args": {
-            "pid": std::process::id(),
-            "activity": {
-                "details": details,
-                "state": state,
-                "timestamps": { "start": since },
+    send(
+        discord,
+        FRAME,
+        &json!({
+            "cmd": "SET_ACTIVITY",
+            "nonce": uuid::Uuid::new_v4().to_string(),
+            "args": {
+                "pid": std::process::id(),
+                "activity": {
+                    "details": details,
+                    "state": state,
+                    "timestamps": { "start": since },
+                },
             },
-        },
-    }))
+        }),
+    )
 }
 
 /// Sends one message and waits for the answer. Every message has its kind and length in front.
@@ -176,7 +206,10 @@ fn send(discord: &mut (impl Read + Write), kind: u32, message: &serde_json::Valu
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::{io::{Read, Write}, os::unix::net::UnixStream};
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+    };
 
     use bridge::instance::InstanceID;
 
@@ -191,7 +224,10 @@ mod tests {
         discord.write_all(&kind.to_le_bytes()).unwrap();
         discord.write_all(&(answer.len() as u32).to_le_bytes()).unwrap();
         discord.write_all(answer.as_bytes()).unwrap();
-        (u32::from_le_bytes(header[..4].try_into().unwrap()), serde_json::from_slice(&message).unwrap())
+        (
+            u32::from_le_bytes(header[..4].try_into().unwrap()),
+            serde_json::from_slice(&message).unwrap(),
+        )
     }
 
     #[test]
@@ -203,7 +239,12 @@ mod tests {
             answer(&mut discord, CLOSE, r#"{"code":4000,"message":"Invalid Client ID"}"#);
             (hello, activity)
         });
-        let playing = Playing { id: InstanceID::dangling(), name: "Survival".into(), version: "1.21.11".into(), loader: "Fabric" };
+        let playing = Playing {
+            id: InstanceID::dangling(),
+            name: "Survival".into(),
+            version: "1.21.11".into(),
+            loader: "Fabric",
+        };
         handshake(&mut pandora, "123").unwrap();
         show(&mut pandora, &playing, 1000).unwrap();
         assert!(show(&mut pandora, &playing, 1000).is_err());
@@ -219,7 +260,14 @@ mod tests {
 
     #[test]
     fn lines_have_a_length_discord_accepts() {
-        let lines = |name: &str| super::lines(&Playing { id: InstanceID::dangling(), name: name.into(), version: "1.21.11".into(), loader: "Fabric" });
+        let lines = |name: &str| {
+            super::lines(&Playing {
+                id: InstanceID::dangling(),
+                name: name.into(),
+                version: "1.21.11".into(),
+                loader: "Fabric",
+            })
+        };
         assert_eq!(lines("A"), ("Minecraft 1.21.11".into(), "Fabric".into()));
         assert_eq!(lines(&"ä".repeat(200)).0.chars().count(), 128);
     }

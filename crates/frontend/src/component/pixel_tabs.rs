@@ -24,7 +24,12 @@ pub struct PxTabs {
 
 impl PxTabs {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), labels: Vec::new(), selected: 0, on_select: None }
+        Self {
+            id: id.into(),
+            labels: Vec::new(),
+            selected: 0,
+            on_select: None,
+        }
     }
 
     pub fn tab(mut self, label: impl Into<SharedString>) -> Self {
@@ -78,7 +83,9 @@ impl RenderOnce for PxTabs {
                     .when(!selected, |this| this.hover(move |this| this.text_color(text)))
                     .cursor_pointer()
                     .child(label)
-                    .when_some(on_select, |this, handler| this.on_click(move |_, window, cx| handler(index, window, cx))),
+                    .when_some(on_select, |this, handler| {
+                        this.on_click(move |_, window, cx| handler(index, window, cx))
+                    }),
             );
         }
         row
@@ -96,7 +103,12 @@ pub struct PxSegmented {
 
 impl PxSegmented {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), items: Vec::new(), selected: 0, on_select: None }
+        Self {
+            id: id.into(),
+            items: Vec::new(),
+            selected: 0,
+            on_select: None,
+        }
     }
 
     pub fn item(mut self, label: impl Into<SharedString>, count: Option<usize>) -> Self {
@@ -140,25 +152,42 @@ impl RenderOnce for PxSegmented {
                 .gap(px(6.0))
                 .text_color(if selected { text } else { muted })
                 .child(label)
-                .when_some(count, |this, count| this.child(div().text_color(faint).font_weight(FontWeight::NORMAL).child(count.to_string())));
+                .when_some(count, |this, count| {
+                    this.child(div().text_color(faint).font_weight(FontWeight::NORMAL).child(count.to_string()))
+                });
             let frame = if selected {
-                Frame::new(FrameColors { fill: Some(active), ..Default::default() })
+                Frame::new(FrameColors {
+                    fill: Some(active),
+                    ..Default::default()
+                })
             } else {
-                Frame::new(FrameColors { fill: Some(transparent_black()), ..Default::default() })
-                    .hover(FrameColors { fill: Some(hover), ..Default::default() })
+                Frame::new(FrameColors {
+                    fill: Some(transparent_black()),
+                    ..Default::default()
+                })
+                .hover(FrameColors {
+                    fill: Some(hover),
+                    ..Default::default()
+                })
             };
             let on_select = self.on_select.clone();
             buttons = buttons.child(
-                keyboard_focus(frame.render(group.clone(), content, cx).id(group.clone()), group.clone().into(), window, cx)
-                    .role(Role::RadioButton)
-                    .aria_selected(selected)
-                    .group(group)
-                    .cursor_pointer()
-                    .when_some(on_select, |this, handler| this.on_click(move |_, window, cx| handler(index, window, cx))),
+                keyboard_focus(
+                    frame.render(group.clone(), content, cx).id(group.clone()),
+                    group.clone().into(),
+                    window,
+                    cx,
+                )
+                .role(Role::RadioButton)
+                .aria_selected(selected)
+                .group(group)
+                .cursor_pointer()
+                .when_some(on_select, |this, handler| this.on_click(move |_, window, cx| handler(index, window, cx))),
             );
         }
 
-        outer.render(self.id.to_string(), buttons, cx)
+        outer
+            .render(self.id.to_string(), buttons, cx)
             .flex_none()
             .font_family(display_font(cx))
             .text_size(px(15.0))

@@ -2,14 +2,24 @@
 //! joined or said something. Mojang tells which skin each of them wears now, and the game names
 //! the file after that skin. Players who changed their skin since can't be found.
 
-use std::{collections::{BTreeMap, BTreeSet, HashSet}, io::{BufRead, BufReader}, path::{Path, PathBuf}, sync::{Arc, LazyLock}, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use bridge::modal_action::ModalAction;
 use regex::Regex;
 use reqwest::StatusCode;
 use sha1::{Digest, Sha1};
 
-use crate::{BackendState, directories::LauncherDirectories, skins_met::{files, load, save}};
+use crate::{
+    BackendState,
+    directories::LauncherDirectories,
+    skins_met::{files, load, save},
+};
 
 /// File name of a skin to the players who wear it.
 pub type Names = BTreeMap<String, BTreeSet<Arc<str>>>;
@@ -34,15 +44,25 @@ pub fn path(directories: &LauncherDirectories) -> PathBuf {
 
 /// The logs in this folder and when they were written.
 pub fn logs(folder: &Path) -> Vec<(std::time::SystemTime, PathBuf)> {
-    std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|file| {
-        let name = file.file_name();
-        let is_log = name.to_str().is_some_and(|name| name.ends_with(".log") || name.ends_with(".log.gz"));
-        is_log.then(|| Some((file.metadata().ok()?.modified().ok()?, file.path()))).flatten()
-    }).collect()
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|file| {
+            let name = file.file_name();
+            let is_log = name.to_str().is_some_and(|name| name.ends_with(".log") || name.ends_with(".log.gz"));
+            is_log.then(|| Some((file.metadata().ok()?.modified().ok()?, file.path()))).flatten()
+        })
+        .collect()
 }
 
 /// Looks up the players in these logs, and returns how many skins got a name.
-pub async fn find(client: reqwest::Client, directories: Arc<LauncherDirectories>, logs: Vec<PathBuf>, modal_action: &ModalAction) -> Result<usize, Arc<str>> {
+pub async fn find(
+    client: reqwest::Client,
+    directories: Arc<LauncherDirectories>,
+    logs: Vec<PathBuf>,
+    modal_action: &ModalAction,
+) -> Result<usize, Arc<str>> {
     let tracker = modal_action.push_tracker("Reading the logs".into());
     let skins: HashSet<String> = files(&directories).map(|(name, ..)| name).collect();
     if skins.is_empty() {
@@ -59,8 +79,14 @@ pub async fn find(client: reqwest::Client, directories: Arc<LauncherDirectories>
         // Also if none of them are players, or it would ask for the next names right away.
         tokio::time::sleep(PAUSE).await;
         for player in players {
-            wearing.extend(skin_files(&client, &player.id).await?.into_iter().flatten()
-                .filter(|file| skins.contains(file)).map(|file| (file, player.name.clone())));
+            wearing.extend(
+                skin_files(&client, &player.id)
+                    .await?
+                    .into_iter()
+                    .flatten()
+                    .filter(|file| skins.contains(file))
+                    .map(|file| (file, player.name.clone())),
+            );
             tokio::time::sleep(PAUSE).await;
         }
         tracker.add_count(names.len());
@@ -137,7 +163,9 @@ fn names_in_logs(logs: &[PathBuf]) -> Vec<String> {
         };
         let mut line = Vec::new();
         while reader.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
-            if let Some(name) = name_in_line(&String::from_utf8_lossy(&line)) && seen.insert(name.to_ascii_lowercase()) {
+            if let Some(name) = name_in_line(&String::from_utf8_lossy(&line))
+                && seen.insert(name.to_ascii_lowercase())
+            {
                 names.push(name);
                 if names.len() == MOST_NAMES {
                     return names;
@@ -154,8 +182,12 @@ fn names_in_logs(logs: &[PathBuf]) -> Vec<String> {
 fn name_in_line(line: &str) -> Option<String> {
     /// Colours, and what servers put around names: ranks, times and worlds.
     static AROUND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"§.|\[[^\]]*\]|\([^)]*\)|\{[^}]*\}").unwrap());
-    static DID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\W*([A-Za-z0-9_]{3,16})\s+(?:joined|left|was|fell|drowned|died|burned|blew|has|whispers)\b").unwrap());
-    static SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^:>»➜→]{0,60}?\b([A-Za-z0-9_]{3,16})[^\w:>»➜→]*[:>»➜→]").unwrap());
+    static DID: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\W*([A-Za-z0-9_]{3,16})\s+(?:joined|left|was|fell|drowned|died|burned|blew|has|whispers)\b")
+            .unwrap()
+    });
+    static SAID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[^:>»➜→]{0,60}?\b([A-Za-z0-9_]{3,16})[^\w:>»➜→]*[:>»➜→]").unwrap());
     if let Some((_, user)) = line.split_once("Setting user: ") {
         return Some(user.trim().to_owned()).filter(|user| {
             // One name that Mojang doesn't allow makes it refuse the others too.
@@ -214,7 +246,10 @@ mod tests {
     fn a_skin_has_the_name_the_game_gives_it() {
         // The first one is from the game's own library (Guava's `hashUnencodedChars`).
         let hash = "83cee5ca6afcdb171285aa00e8049c297b2dbeba0efb8ff970a5677a1b644032";
-        assert_eq!(file_names(&format!("http://textures.minecraft.net/texture/{hash}")), ["bf7af750fc37e1e1cbb8f0fbcc886cfa6891f729", hash]);
+        assert_eq!(
+            file_names(&format!("http://textures.minecraft.net/texture/{hash}")),
+            ["bf7af750fc37e1e1cbb8f0fbcc886cfa6891f729", hash]
+        );
     }
 
     #[test]
@@ -223,6 +258,9 @@ mod tests {
         let path = dir.path().join("skin_names.json");
         assert_eq!(remember(&path, vec![("aa".into(), "Steve".into()), ("bb".into(), "Bob".into())]), 2);
         assert_eq!(remember(&path, vec![("aa".into(), "Alex".into())]), 0);
-        assert_eq!(load::<Names>(&path)["aa"].iter().map(|name| &**name).collect::<Vec<_>>(), ["Alex", "Steve"]);
+        assert_eq!(
+            load::<Names>(&path)["aa"].iter().map(|name| &**name).collect::<Vec<_>>(),
+            ["Alex", "Steve"]
+        );
     }
 }

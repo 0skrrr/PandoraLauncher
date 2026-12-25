@@ -1,64 +1,98 @@
 use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
-use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use bridge::message::MessageToBackend;
 use gpui::*;
 use gpui_component::{button::Button, h_flex};
 
-use crate::{FrontendDirectories, component::path_label::PathLabel, interface_config::InterfaceConfig, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
+use crate::{
+    FrontendDirectories,
+    component::path_label::PathLabel,
+    interface_config::InterfaceConfig,
+    settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage},
+};
 
 pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
     SettingPage {
         title: t::settings::files,
-        groups: vec![
-            SettingGroup {
-                title: None,
-                items: vec![
-                    SettingItem {
-                        title: t::settings::files::root_folder,
-                        description: t::settings::files::root_folder_desc,
-                        widget: create_folder_widget("root-folder", root_folder, MessageToBackend::SetLauncherRootFolder, window, cx),
-                        ..Default::default()
-                    },
-                    SettingItem {
-                        title: t::settings::files::synced_folder,
-                        description: t::settings::files::synced_folder_desc,
-                        widget: create_folder_widget("synced-folder", synced_folder, MessageToBackend::SetSyncedFolder, window, cx),
-                        ..Default::default()
-                    },
-                    SettingItem {
-                        title: t::settings::files::instance_sync_folder,
-                        description: t::settings::files::instance_sync_folder_desc,
-                        widget: create_instance_sync_widget(cx),
-                        ..Default::default()
-                    },
-                    SettingItem {
-                        title: t::settings::files::export,
-                        description: t::settings::files::export_desc,
-                        widget: SettingItemWidget::Any(Rc::new(|_, cx| Button::new("export-data").label(t::settings::files::export_button())
-                            .on_click(cx.listener(|root, _, window, cx| crate::modals::export_data::open(root.backend_handle.clone(), window, cx)))
-                            .pixel(PxButtonKind::Secondary).into_any_element())),
-                        ..Default::default()
-                    },
-                    SettingItem {
-                        title: t::settings::files::unused,
-                        description: t::settings::files::unused_desc,
-                        widget: SettingItemWidget::Any(Rc::new(|_, cx| Button::new("unused-files").label(t::settings::files::unused_look())
-                            .on_click(cx.listener(|root, _, window, cx| crate::modals::unused_files::open(root.backend_handle.clone(), window, cx)))
-                            .pixel(PxButtonKind::Secondary).into_any_element())),
-                        ..Default::default()
-                    },
-                    SettingItem {
-                        title: t::settings::files::recently_deleted,
-                        description: t::settings::files::recently_deleted_desc,
-                        widget: SettingItemWidget::Any(Rc::new(|_, cx| crate::settings::recently_deleted::render(cx))),
-                        ..Default::default()
-                    },
-                ].into(),
-                searched_items: None
-            },
-        ].into(),
-        searched_groups: None
+        groups: vec![SettingGroup {
+            title: None,
+            items: vec![
+                SettingItem {
+                    title: t::settings::files::root_folder,
+                    description: t::settings::files::root_folder_desc,
+                    widget: create_folder_widget(
+                        "root-folder",
+                        root_folder,
+                        MessageToBackend::SetLauncherRootFolder,
+                        window,
+                        cx,
+                    ),
+                    ..Default::default()
+                },
+                SettingItem {
+                    title: t::settings::files::synced_folder,
+                    description: t::settings::files::synced_folder_desc,
+                    widget: create_folder_widget(
+                        "synced-folder",
+                        synced_folder,
+                        MessageToBackend::SetSyncedFolder,
+                        window,
+                        cx,
+                    ),
+                    ..Default::default()
+                },
+                SettingItem {
+                    title: t::settings::files::instance_sync_folder,
+                    description: t::settings::files::instance_sync_folder_desc,
+                    widget: create_instance_sync_widget(cx),
+                    ..Default::default()
+                },
+                SettingItem {
+                    title: t::settings::files::export,
+                    description: t::settings::files::export_desc,
+                    widget: SettingItemWidget::Any(Rc::new(|_, cx| {
+                        Button::new("export-data")
+                            .label(t::settings::files::export_button())
+                            .on_click(cx.listener(|root, _, window, cx| {
+                                crate::modals::export_data::open(root.backend_handle.clone(), window, cx)
+                            }))
+                            .pixel(PxButtonKind::Secondary)
+                            .into_any_element()
+                    })),
+                    ..Default::default()
+                },
+                SettingItem {
+                    title: t::settings::files::unused,
+                    description: t::settings::files::unused_desc,
+                    widget: SettingItemWidget::Any(Rc::new(|_, cx| {
+                        Button::new("unused-files")
+                            .label(t::settings::files::unused_look())
+                            .on_click(cx.listener(|root, _, window, cx| {
+                                crate::modals::unused_files::open(root.backend_handle.clone(), window, cx)
+                            }))
+                            .pixel(PxButtonKind::Secondary)
+                            .into_any_element()
+                    })),
+                    ..Default::default()
+                },
+                SettingItem {
+                    title: t::settings::files::recently_deleted,
+                    description: t::settings::files::recently_deleted_desc,
+                    widget: SettingItemWidget::Any(Rc::new(|_, cx| crate::settings::recently_deleted::render(cx))),
+                    ..Default::default()
+                },
+            ]
+            .into(),
+            searched_items: None,
+        }]
+        .into(),
+        searched_groups: None,
     }
 }
 
@@ -88,30 +122,41 @@ fn create_folder_widget(
             *path_label = PathLabel::new(current_path.clone(), true);
         }
 
-        path_label.button(id).on_click(cx.listener(move |root, _, window, cx| {
-            let receiver = cx.prompt_for_paths(PathPromptOptions {
-                files: false,
-                directories: true,
-                multiple: false,
-                prompt: None,
-            });
+        path_label
+            .button(id)
+            .on_click(cx.listener(move |root, _, window, cx| {
+                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: None,
+                });
 
-            let handle = root.backend_handle.clone();
-            window.spawn(cx, async move |_| {
-                let Ok(Ok(Some(paths))) = receiver.await else {
-                    return;
-                };
-                let Some(path) = paths.into_iter().next() else {
-                    return;
-                };
-                handle.send(message(path));
-            }).detach();
-        })).pixel(PxButtonKind::Secondary).into_any_element()
+                let handle = root.backend_handle.clone();
+                window
+                    .spawn(cx, async move |_| {
+                        let Ok(Ok(Some(paths))) = receiver.await else {
+                            return;
+                        };
+                        let Some(path) = paths.into_iter().next() else {
+                            return;
+                        };
+                        handle.send(message(path));
+                    })
+                    .detach();
+            }))
+            .pixel(PxButtonKind::Secondary)
+            .into_any_element()
     }))
 }
 
 fn create_instance_sync_widget(cx: &mut App) -> SettingItemWidget {
-    let path_label = RefCell::new(InterfaceConfig::get(cx).instance_backup_folder.clone().map(|path| PathLabel::new(path, true)));
+    let path_label = RefCell::new(
+        InterfaceConfig::get(cx)
+            .instance_backup_folder
+            .clone()
+            .map(|path| PathLabel::new(path, true)),
+    );
 
     SettingItemWidget::Any(Rc::new(move |_, cx| {
         let mut path_label = path_label.borrow_mut();
@@ -122,32 +167,39 @@ fn create_instance_sync_widget(cx: &mut App) -> SettingItemWidget {
         }
 
         let sync_now = path_label.is_some().then(|| {
-            Button::new("sync-instances").label(t::settings::files::sync_now()).on_click(cx.listener(|root, _, _, _| {
-                root.backend_handle.send(MessageToBackend::SyncInstances);
-            })).pixel(PxButtonKind::Secondary)
+            Button::new("sync-instances")
+                .label(t::settings::files::sync_now())
+                .on_click(cx.listener(|root, _, _, _| {
+                    root.backend_handle.send(MessageToBackend::SyncInstances);
+                }))
+                .pixel(PxButtonKind::Secondary)
         });
-        let choose = PathLabel::button_opt(&path_label, "instance-sync-folder").on_click(cx.listener(|root, _, window, cx| {
-            let receiver = cx.prompt_for_paths(PathPromptOptions {
-                files: false,
-                directories: true,
-                multiple: false,
-                prompt: None,
-            });
-            let handle = root.backend_handle.clone();
-            window.spawn(cx, async move |cx| {
-                let Ok(Ok(Some(paths))) = receiver.await else {
-                    return;
-                };
-                let Some(path) = paths.into_iter().next() else {
-                    return;
-                };
-                handle.send(MessageToBackend::SetInstanceSyncFolder(path.clone()));
-                _ = cx.update(|window, cx| {
-                    InterfaceConfig::get_mut(cx).instance_backup_folder = Some(path.into());
-                    window.refresh();
+        let choose = PathLabel::button_opt(&path_label, "instance-sync-folder")
+            .on_click(cx.listener(|root, _, window, cx| {
+                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: None,
                 });
-            }).detach();
-        })).pixel(PxButtonKind::Secondary);
+                let handle = root.backend_handle.clone();
+                window
+                    .spawn(cx, async move |cx| {
+                        let Ok(Ok(Some(paths))) = receiver.await else {
+                            return;
+                        };
+                        let Some(path) = paths.into_iter().next() else {
+                            return;
+                        };
+                        handle.send(MessageToBackend::SetInstanceSyncFolder(path.clone()));
+                        _ = cx.update(|window, cx| {
+                            InterfaceConfig::get_mut(cx).instance_backup_folder = Some(path.into());
+                            window.refresh();
+                        });
+                    })
+                    .detach();
+            }))
+            .pixel(PxButtonKind::Secondary);
         h_flex().gap_2().child(choose).children(sync_now).into_any_element()
     }))
 }

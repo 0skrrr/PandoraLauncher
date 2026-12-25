@@ -7,17 +7,29 @@
 //! Sign-ins are never in it. Pandora's own are in the system's password storage.
 
 use std::{
-    collections::{BTreeSet, VecDeque}, fs::File, io::{self, BufWriter, Read, Write}, path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering}, time::{Duration, Instant, SystemTime},
+    collections::{BTreeSet, VecDeque},
+    fs::File,
+    io::{self, BufWriter, Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant, SystemTime},
 };
 
-use bridge::{bedrock::{BedrockGame, BedrockMacStep, BedrockSetup}, data_export::{DataFound, DataKind}, modal_action::{ModalAction, ProgressTracker}};
+use bridge::{
+    bedrock::{BedrockGame, BedrockMacStep, BedrockSetup},
+    data_export::{DataFound, DataKind},
+    modal_action::{ModalAction, ProgressTracker},
+};
 use chrono::{Datelike, Timelike};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 use crate::{
-    BackendState, bedrock, bedrock_mac, bedrock_worlds, cloud_sync::{PendingSync, SYNC_LOCK}, directories::LauncherDirectories,
-    fs::unique_name, mod_search::is_in_use, own_synced, unused_files, worlds,
+    BackendState, bedrock, bedrock_mac, bedrock_worlds,
+    cloud_sync::{PendingSync, SYNC_LOCK},
+    directories::LauncherDirectories,
+    fs::unique_name,
+    mod_search::is_in_use,
+    own_synced, unused_files, worlds,
 };
 
 /// The folders in the zip file.
@@ -26,18 +38,45 @@ const BEDROCK: &str = "Minecraft Bedrock";
 const ABOUT: &str = "About this file.txt";
 
 const KINDS: [DataKind; 7] = [
-    DataKind::Instances, DataKind::Synced, DataKind::Skins, DataKind::Bedrock, DataKind::RecentlyDeleted, DataKind::Game, DataKind::Settings,
+    DataKind::Instances,
+    DataKind::Synced,
+    DataKind::Skins,
+    DataKind::Bedrock,
+    DataKind::RecentlyDeleted,
+    DataKind::Game,
+    DataKind::Settings,
 ];
 
 /// The official launcher keeps its sign-ins in these, and an imported folder can have them.
 const SIGN_INS: [&str; 4] = [
-    "launcher_accounts.json", "launcher_accounts_microsoft_store.json", "launcher_msa_credentials.bin", "launcher_msa_credentials_microsoft_store.bin",
+    "launcher_accounts.json",
+    "launcher_accounts_microsoft_store.json",
+    "launcher_msa_credentials.bin",
+    "launcher_msa_credentials_microsoft_store.bin",
 ];
 
 /// Files that are compressed already. Trying again only takes time.
 const COMPRESSED: [&str; 20] = [
-    "7z", "gz", "jar", "jpeg", "jpg", "litematic", "lz4", "mcaddon", "mcpack", "mcworld", "mp3", "mp4", "mrpack", "ogg", "png", "sst", "webp", "xz",
-    "zip", "zst",
+    "7z",
+    "gz",
+    "jar",
+    "jpeg",
+    "jpg",
+    "litematic",
+    "lz4",
+    "mcaddon",
+    "mcpack",
+    "mcworld",
+    "mp3",
+    "mp4",
+    "mrpack",
+    "ogg",
+    "png",
+    "sst",
+    "webp",
+    "xz",
+    "zip",
+    "zst",
 ];
 
 /// Bigger files need another format in the zip file. It has to be known before they are written, and they can still grow.
@@ -108,16 +147,24 @@ pub async fn find(backend: &BackendState) -> DataFound {
     let directories = backend.directories.clone();
     tokio::task::spawn_blocking(move || {
         let data = collect(&directories, find_bedrock(&directories));
-        let sizes = KINDS.into_iter()
+        let sizes = KINDS
+            .into_iter()
             .map(|kind| (kind, data.files.iter().filter(|file| file.kind == kind).map(|file| file.size).sum()))
             .filter(|(_, size)| *size > 0)
             .collect();
         DataFound { sizes }
-    }).await.unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// Saves everything of these kinds in a new zip file in `folder`, and returns its path.
-pub async fn export(backend: &BackendState, kinds: Vec<DataKind>, folder: PathBuf, modal_action: &ModalAction) -> Option<PathBuf> {
+pub async fn export(
+    backend: &BackendState,
+    kinds: Vec<DataKind>,
+    folder: PathBuf,
+    modal_action: &ModalAction,
+) -> Option<PathBuf> {
     let Some(_running) = Running::start() else {
         modal_action.set_finished_with_error(RUNNING.into());
         return None;
@@ -145,13 +192,17 @@ pub async fn export(backend: &BackendState, kinds: Vec<DataKind>, folder: PathBu
         move || {
             let bedrock = find_bedrock(&directories);
             if bedrock.running && kinds.contains(&DataKind::Bedrock) {
-                return Err(Stopped::Failed("Close Minecraft Bedrock Edition first. Its worlds could be broken in the zip file".into()));
+                return Err(Stopped::Failed(
+                    "Close Minecraft Bedrock Edition first. Its worlds could be broken in the zip file".into(),
+                ));
             }
             let mut data = collect(&directories, bedrock);
             data.keep(&kinds);
             save(data, &kinds, &folder, &tracker, &|| modal_action.has_requested_cancel())
         }
-    }).await.unwrap_or_else(|err| Err(Stopped::Failed(err.to_string())));
+    })
+    .await
+    .unwrap_or_else(|err| Err(Stopped::Failed(err.to_string())));
 
     match result {
         Ok((path, failed)) => {
@@ -179,17 +230,36 @@ pub async fn export(backend: &BackendState, kinds: Vec<DataKind>, folder: PathBu
 
 fn find_bedrock(directories: &LauncherDirectories) -> BedrockData {
     let game = bedrock::find_game(directories);
-    let mut data = BedrockData { running: game.is_running(), ..Default::default() };
+    let mut data = BedrockData {
+        running: game.is_running(),
+        ..Default::default()
+    };
     let mut names = BTreeSet::new();
     let mut add = |setup: &str, packs: &Path| {
         let setup = setup.replace(['/', '\\', ':'], "_");
-        let name = (1..).map(|number| if number == 1 { setup.clone() } else { format!("{setup} ({number})") })
-            .find(|name| names.insert(name.to_lowercase())).unwrap_or_default();
-        data.folders.extend(bedrock_worlds::player_folders(packs).into_iter().map(|(player, folder)| (format!("{BEDROCK}/{name}/{player}"), folder)));
+        let name = (1..)
+            .map(|number| {
+                if number == 1 {
+                    setup.clone()
+                } else {
+                    format!("{setup} ({number})")
+                }
+            })
+            .find(|name| names.insert(name.to_lowercase()))
+            .unwrap_or_default();
+        data.folders.extend(
+            bedrock_worlds::player_folders(packs)
+                .into_iter()
+                .map(|(player, folder)| (format!("{BEDROCK}/{name}/{player}"), folder)),
+        );
     };
     if let BedrockGame::Mac(mac) = &game {
         if let Some(packs) = &mac.packs {
-            let name = mac.setups.iter().find(|setup| setup.id == mac.setup).map_or(BedrockSetup::DEFAULT, |setup| &*setup.name);
+            let name = mac
+                .setups
+                .iter()
+                .find(|setup| setup.id == mac.setup)
+                .map_or(BedrockSetup::DEFAULT, |setup| &*setup.name);
             add(name, packs);
         }
         if let (Some(_), BedrockMacStep::Failed(err)) = (&mac.app, &mac.step) {
@@ -231,19 +301,28 @@ fn kind_of(name: &str) -> Option<DataKind> {
         ("bedrock", file) if file.ends_with(".app") => DataKind::Game,
         ("bedrock", _) => DataKind::Bedrock,
         ("instances", _) => DataKind::Instances,
-        ("synced", own_synced::FOLDER) | ("assets", "skins") | ("skins" | "skins_met.json" | "skin_names.json", _) => DataKind::Skins,
+        ("synced", own_synced::FOLDER) | ("assets", "skins") | ("skins" | "skins_met.json" | "skin_names.json", _) => {
+            DataKind::Skins
+        },
         ("synced", _) => DataKind::Synced,
         (bridge::recently_deleted::FOLDER, _) => DataKind::RecentlyDeleted,
-        ("assets" | "contentlibrary" | "libraries" | "logconfigs" | "metadata" | "runtime" | "sandbox", _) => DataKind::Game,
+        ("assets" | "contentlibrary" | "libraries" | "logconfigs" | "metadata" | "runtime" | "sandbox", _) => {
+            DataKind::Game
+        },
         _ => DataKind::Settings,
     })
 }
 
 fn collect(directories: &LauncherDirectories, bedrock: BedrockData) -> Data {
-    let mut data = Data { failed: bedrock.failed, ..Default::default() };
+    let mut data = Data {
+        failed: bedrock.failed,
+        ..Default::default()
+    };
     // Real folders that are saved with everything in them, and their paths in the zip file.
     let mut roots: Vec<(PathBuf, String)> = Vec::new();
-    for (name, folder) in std::iter::once((LAUNCHER.to_string(), directories.root_launcher_dir.to_path_buf())).chain(bedrock.folders) {
+    for (name, folder) in
+        std::iter::once((LAUNCHER.to_string(), directories.root_launcher_dir.to_path_buf())).chain(bedrock.folders)
+    {
         match folder.canonicalize() {
             Ok(folder) => roots.push((folder, name)),
             Err(err) => data.failed.push((name, err.to_string())),
@@ -275,27 +354,31 @@ fn collect(directories: &LauncherDirectories, bedrock: BedrockData) -> Data {
             let path = entry.path();
             // Junctions on Windows count as links too.
             let (path, metadata) = match entry.metadata() {
-                Ok(metadata) if metadata.is_symlink() => match path.canonicalize().and_then(|path| path.metadata().map(|metadata| (path, metadata))) {
-                    Ok((target, metadata)) => {
-                        if let Some(target) = place_of(&target, &roots) {
-                            data.links.push((name, target));
+                Ok(metadata) if metadata.is_symlink() => {
+                    match path.canonicalize().and_then(|path| path.metadata().map(|metadata| (path, metadata))) {
+                        Ok((target, metadata)) => {
+                            if let Some(target) = place_of(&target, &roots) {
+                                data.links.push((name, target));
+                                continue;
+                            }
+                            if roots.iter().any(|(root, _)| root.starts_with(&target)) {
+                                data.failed.push((name, "it leads to a folder around Pandora's own".into()));
+                                continue;
+                            }
+                            roots.push((target.clone(), name.clone()));
+                            (target, metadata)
+                        },
+                        Err(err) => {
+                            data.failed.push((name, format!("what it leads to is missing: {err}")));
                             continue;
-                        }
-                        if roots.iter().any(|(root, _)| root.starts_with(&target)) {
-                            data.failed.push((name, "it leads to a folder around Pandora's own".into()));
-                            continue;
-                        }
-                        roots.push((target.clone(), name.clone()));
-                        (target, metadata)
-                    },
-                    Err(err) => {
-                        data.failed.push((name, format!("what it leads to is missing: {err}")));
-                        continue;
-                    },
+                        },
+                    }
                 },
                 Ok(metadata) => {
                     // A link that was found earlier can lead into this folder.
-                    if metadata.is_dir() && let Some((_, place)) = roots.iter().find(|(root, _)| *root == path) {
+                    if metadata.is_dir()
+                        && let Some((_, place)) = roots.iter().find(|(root, _)| *root == path)
+                    {
                         data.links.push((name, place.clone()));
                         continue;
                     }
@@ -309,7 +392,12 @@ fn collect(directories: &LauncherDirectories, bedrock: BedrockData) -> Data {
             if metadata.is_dir() {
                 folders.push_back((path, name));
             } else if metadata.is_file() {
-                data.files.push(DataFile { path, name, kind, size: metadata.len() });
+                data.files.push(DataFile {
+                    path,
+                    name,
+                    kind,
+                    size: metadata.len(),
+                });
             }
         }
         if is_empty && let Some(kind) = kind_of(&name) {
@@ -324,14 +412,21 @@ fn collect(directories: &LauncherDirectories, bedrock: BedrockData) -> Data {
 fn place_of(path: &Path, roots: &[(PathBuf, String)]) -> Option<String> {
     roots.iter().find_map(|(root, name)| {
         let relative = path.strip_prefix(root).ok()?;
-        Some(std::iter::once(name.as_str().into()).chain(relative.iter().map(|part| part.to_string_lossy())).collect::<Vec<_>>().join("/"))
+        Some(
+            std::iter::once(name.as_str().into())
+                .chain(relative.iter().map(|part| part.to_string_lossy()))
+                .collect::<Vec<_>>()
+                .join("/"),
+        )
     })
 }
 
 /// The library of downloads has another copy of most mods, resource packs and shaders.
 fn leave_out_copies(directories: &LauncherDirectories, data: &mut Data) {
     let library = unused_files::library_files(&directories.content_library_dir);
-    let instances: Vec<_> = unused_files::entries(&directories.instances_dir).map(|instance| instance.path().join(".minecraft")).collect();
+    let instances: Vec<_> = unused_files::entries(&directories.instances_dir)
+        .map(|instance| instance.path().join(".minecraft"))
+        .collect();
     let copies = unused_files::used_downloads(&instances, &library, |_| Vec::new());
     let library = format!("{LAUNCHER}/contentlibrary/");
     data.files.retain(|file| {
@@ -360,12 +455,24 @@ impl From<zip::result::ZipError> for Stopped {
 }
 
 /// Returns the path of the zip file, and what couldn't be read.
-fn save(data: Data, kinds: &[DataKind], folder: &Path, tracker: &ProgressTracker, is_cancelled: &dyn Fn() -> bool) -> Result<(PathBuf, Vec<String>), Stopped> {
+fn save(
+    data: Data,
+    kinds: &[DataKind],
+    folder: &Path,
+    tracker: &ProgressTracker,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(PathBuf, Vec<String>), Stopped> {
     // The game or another launcher can have a world open that Pandora didn't start.
-    let open = data.files.iter().filter(|file| file.name.ends_with("/session.lock") || file.name.ends_with("/LOCK"))
+    let open = data
+        .files
+        .iter()
+        .filter(|file| file.name.ends_with("/session.lock") || file.name.ends_with("/LOCK"))
         .find(|file| file.path.parent().is_some_and(worlds::is_open));
     if let Some(open) = open {
-        return Err(Stopped::Failed(format!("Close the game first. It's using {}", open.name.rsplit_once('/').map_or("", |(folder, _)| folder))));
+        return Err(Stopped::Failed(format!(
+            "Close the game first. It's using {}",
+            open.name.rsplit_once('/').map_or("", |(folder, _)| folder)
+        )));
     }
 
     std::fs::create_dir_all(folder)?;
@@ -374,7 +481,9 @@ fn save(data: Data, kinds: &[DataKind], folder: &Path, tracker: &ProgressTracker
     if free < total {
         return Err(Stopped::Failed(format!(
             "There isn't enough space in {}. The zip file can need up to {}, and {} is free. Turn something off, or choose another folder",
-            folder.display(), gigabytes(total), gigabytes(free),
+            folder.display(),
+            gigabytes(total),
+            gigabytes(free),
         )));
     }
 
@@ -391,7 +500,14 @@ fn save(data: Data, kinds: &[DataKind], folder: &Path, tracker: &ProgressTracker
     result
 }
 
-fn write_zip(data: Data, kinds: &[DataKind], path: &Path, total: u64, tracker: &ProgressTracker, is_cancelled: &dyn Fn() -> bool) -> Result<Vec<String>, Stopped> {
+fn write_zip(
+    data: Data,
+    kinds: &[DataKind],
+    path: &Path,
+    total: u64,
+    tracker: &ProgressTracker,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<String>, Stopped> {
     let mut zip = ZipWriter::new(BufWriter::with_capacity(1 << 20, File::create(path)?));
     let mut buffer = vec![0; 1 << 20];
     let mut failed: Vec<_> = data.failed.iter().map(|(name, err)| format!("{name} ({err})")).collect();
@@ -433,14 +549,24 @@ fn write_zip(data: Data, kinds: &[DataKind], path: &Path, total: u64, tracker: &
 
 /// The inner error is one of reading the file, which only leaves out that file.
 fn add_file(
-    zip: &mut ZipWriter<BufWriter<File>>, file: &DataFile, buffer: &mut [u8], read: &mut dyn FnMut(u64) -> Result<(), Stopped>,
+    zip: &mut ZipWriter<BufWriter<File>>,
+    file: &DataFile,
+    buffer: &mut [u8],
+    read: &mut dyn FnMut(u64) -> Result<(), Stopped>,
 ) -> Result<io::Result<()>, Stopped> {
-    let (mut input, metadata) = match File::open(&file.path).and_then(|input| input.metadata().map(|metadata| (input, metadata))) {
-        Ok(input) => input,
-        Err(err) => return Ok(Err(err)),
-    };
-    let extension = file.path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase();
-    let mut options = options(metadata.modified().unwrap_or_else(|_| SystemTime::now())).large_file(metadata.len() >= LARGE);
+    let (mut input, metadata) =
+        match File::open(&file.path).and_then(|input| input.metadata().map(|metadata| (input, metadata))) {
+            Ok(input) => input,
+            Err(err) => return Ok(Err(err)),
+        };
+    let extension = file
+        .path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mut options =
+        options(metadata.modified().unwrap_or_else(|_| SystemTime::now())).large_file(metadata.len() >= LARGE);
     options = if COMPRESSED.contains(&extension.as_str()) {
         options.compression_method(CompressionMethod::Stored)
     } else {
@@ -470,7 +596,12 @@ fn add_file(
 fn options(modified: SystemTime) -> SimpleFileOptions {
     let time = chrono::DateTime::<chrono::Local>::from(modified);
     let time = zip::DateTime::from_date_and_time(
-        time.year() as u16, time.month() as u8, time.day() as u8, time.hour() as u8, time.minute() as u8, time.second().min(59) as u8,
+        time.year() as u16,
+        time.month() as u8,
+        time.day() as u8,
+        time.hour() as u8,
+        time.minute() as u8,
+        time.second().min(59) as u8,
     );
     SimpleFileOptions::default().last_modified_time(time.unwrap_or_default())
 }
@@ -488,14 +619,18 @@ To put it back, close Pandora and copy what's in the {LAUNCHER} folder into Pand
 You have to sign in again, because your sign-in isn't in this file. Mods can keep private things in their settings, so be careful who you give it to.
 ", chrono::Local::now().format("%Y-%m-%d %H:%M"), own_synced::FOLDER);
 
-    let left_out: Vec<_> = KINDS.into_iter().filter(|kind| *kind != DataKind::Settings && !kinds.contains(kind)).map(|kind| match kind {
-        DataKind::Instances => "instances",
-        DataKind::Synced => "synced files",
-        DataKind::Skins => "skins",
-        DataKind::Bedrock => "Bedrock Edition",
-        DataKind::RecentlyDeleted => "recently deleted files",
-        DataKind::Game | DataKind::Settings => "game files and Java, which Pandora downloads again",
-    }).collect();
+    let left_out: Vec<_> = KINDS
+        .into_iter()
+        .filter(|kind| *kind != DataKind::Settings && !kinds.contains(kind))
+        .map(|kind| match kind {
+            DataKind::Instances => "instances",
+            DataKind::Synced => "synced files",
+            DataKind::Skins => "skins",
+            DataKind::Bedrock => "Bedrock Edition",
+            DataKind::RecentlyDeleted => "recently deleted files",
+            DataKind::Game | DataKind::Settings => "game files and Java, which Pandora downloads again",
+        })
+        .collect();
     if !left_out.is_empty() {
         text += &format!("\nYou left these out: {}.\n", left_out.join(", "));
     }
@@ -533,7 +668,14 @@ fn free_space(folder: &Path) -> io::Result<u64> {
 #[cfg(windows)]
 fn free_space(folder: &Path) -> io::Result<u64> {
     let mut free = 0;
-    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&windows::core::HSTRING::from(folder.as_os_str()), Some(&mut free), None, None) }?;
+    unsafe {
+        windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            &windows::core::HSTRING::from(folder.as_os_str()),
+            Some(&mut free),
+            None,
+            None,
+        )
+    }?;
     Ok(free)
 }
 
@@ -561,19 +703,26 @@ mod tests {
         data.files.iter().map(|file| file.name.as_str()).collect()
     }
 
-    fn save_to(data: Data, kinds: &[DataKind], folder: &Path, is_cancelled: &dyn Fn() -> bool) -> Result<(PathBuf, Vec<String>), Stopped> {
+    fn save_to(
+        data: Data,
+        kinds: &[DataKind],
+        folder: &Path,
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<(PathBuf, Vec<String>), Stopped> {
         let tracker = ModalAction::default().push_tracker("".into());
         save(data, kinds, folder, &tracker, is_cancelled)
     }
 
     fn unzip(path: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
         let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
-        (0..zip.len()).map(|index| {
-            let mut file = zip.by_index(index).unwrap();
-            let mut content = Vec::new();
-            file.read_to_end(&mut content).unwrap();
-            (file.name().to_string(), content)
-        }).collect()
+        (0..zip.len())
+            .map(|index| {
+                let mut file = zip.by_index(index).unwrap();
+                let mut content = Vec::new();
+                file.read_to_end(&mut content).unwrap();
+                (file.name().to_string(), content)
+            })
+            .collect()
     }
 
     #[test]
@@ -591,7 +740,14 @@ mod tests {
         std::fs::create_dir_all(root.join("instances/One/.minecraft/empty")).unwrap();
         link(&root.join("synced/saves"), &root.join("instances/One/.minecraft/saves"));
         write(root.join("config.json"), b"settings");
-        for left_out in ["temp/x", "launcher.lock", "cloud_sync_state.json", "instance_sync/x.json", "bedrock/sync_worlds_1.json", "instances/One/.minecraft/launcher_accounts.json"] {
+        for left_out in [
+            "temp/x",
+            "launcher.lock",
+            "cloud_sync_state.json",
+            "instance_sync/x.json",
+            "bedrock/sync_worlds_1.json",
+            "instances/One/.minecraft/launcher_accounts.json",
+        ] {
             write(root.join(left_out), b"no");
         }
         // The library has the mod too, and a file that is nowhere else.
@@ -602,7 +758,10 @@ mod tests {
         // An instance on another drive, which another one links into.
         write(temp.path().join("drive/Two/.minecraft/mods/b.jar"), b"moved");
         link(&temp.path().join("drive/Two"), &root.join("instances/Two"));
-        link(&temp.path().join("drive/Two/.minecraft/mods"), &root.join("instances/One/.minecraft/more/mods"));
+        link(
+            &temp.path().join("drive/Two/.minecraft/mods"),
+            &root.join("instances/One/.minecraft/more/mods"),
+        );
         // One that would never end, and one that leads nowhere.
         link(temp.path(), &root.join("instances/One/around"));
         std::fs::create_dir_all(temp.path().join("gone")).unwrap();
@@ -610,29 +769,50 @@ mod tests {
         std::fs::remove_dir(temp.path().join("gone")).unwrap();
         write(temp.path().join("game/1/minecraftWorlds/a=/level.dat"), b"bedrock");
 
-        let bedrock = || BedrockData { folders: vec![(format!("{BEDROCK}/default/1"), temp.path().join("game/1"))], ..Default::default() };
+        let bedrock = || BedrockData {
+            folders: vec![(format!("{BEDROCK}/default/1"), temp.path().join("game/1"))],
+            ..Default::default()
+        };
         let data = collect(&directories, bedrock());
         let other = hex::encode(<sha1::Sha1 as sha1::Digest>::digest(b"other"));
         let library = format!("PandoraLauncher/contentlibrary/{}/{other}.jar", &other[..2]);
-        assert_eq!(names(&data), BTreeSet::from([
-            "Minecraft Bedrock/default/1/minecraftWorlds/a=/level.dat",
-            "PandoraLauncher/assets/objects/aa/aa11",
-            "PandoraLauncher/assets/skins/ab/abc",
-            "PandoraLauncher/config.json",
-            &library,
-            "PandoraLauncher/instances/One/.minecraft/mods/a.jar",
-            "PandoraLauncher/instances/One/info_v1.json",
-            "PandoraLauncher/instances/Two/.minecraft/mods/b.jar",
-            "PandoraLauncher/synced/.pandora/skins/me.png",
-            "PandoraLauncher/synced/saves/World/level.dat",
-        ]));
-        assert_eq!(data.links.iter().cloned().collect::<BTreeSet<_>>(), BTreeSet::from([
-            ("PandoraLauncher/instances/One/.minecraft/more/mods".into(), "PandoraLauncher/instances/Two/.minecraft/mods".into()),
-            ("PandoraLauncher/instances/One/.minecraft/saves".into(), "PandoraLauncher/synced/saves".into()),
-        ]));
+        assert_eq!(
+            names(&data),
+            BTreeSet::from([
+                "Minecraft Bedrock/default/1/minecraftWorlds/a=/level.dat",
+                "PandoraLauncher/assets/objects/aa/aa11",
+                "PandoraLauncher/assets/skins/ab/abc",
+                "PandoraLauncher/config.json",
+                &library,
+                "PandoraLauncher/instances/One/.minecraft/mods/a.jar",
+                "PandoraLauncher/instances/One/info_v1.json",
+                "PandoraLauncher/instances/Two/.minecraft/mods/b.jar",
+                "PandoraLauncher/synced/.pandora/skins/me.png",
+                "PandoraLauncher/synced/saves/World/level.dat",
+            ])
+        );
+        assert_eq!(
+            data.links.iter().cloned().collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                (
+                    "PandoraLauncher/instances/One/.minecraft/more/mods".into(),
+                    "PandoraLauncher/instances/Two/.minecraft/mods".into()
+                ),
+                (
+                    "PandoraLauncher/instances/One/.minecraft/saves".into(),
+                    "PandoraLauncher/synced/saves".into()
+                ),
+            ])
+        );
         let mut failed: Vec<_> = data.failed.iter().map(|(name, _)| name.as_str()).collect();
         failed.sort();
-        assert_eq!(failed, ["PandoraLauncher/instances/One/around", "PandoraLauncher/instances/One/gone"]);
+        assert_eq!(
+            failed,
+            [
+                "PandoraLauncher/instances/One/around",
+                "PandoraLauncher/instances/One/gone"
+            ]
+        );
 
         let downloads = temp.path().join("Downloads");
         let count = data.files.len();
@@ -644,12 +824,22 @@ mod tests {
         assert_eq!(saved["PandoraLauncher/synced/saves/World/level.dat"], world);
         assert!(saved.contains_key("PandoraLauncher/instances/One/.minecraft/empty/"));
         let about = String::from_utf8(saved[ABOUT].clone()).unwrap();
-        assert!(about.contains(".minecraft/saves -> PandoraLauncher/synced/saves\r\n") && about.contains("One/gone (") && !about.contains("left these out"));
+        assert!(
+            about.contains(".minecraft/saves -> PandoraLauncher/synced/saves\r\n")
+                && about.contains("One/gone (")
+                && !about.contains("left these out")
+        );
 
         // A second one on the same day, with less in it.
         let mut data = collect(&directories, bedrock());
         data.keep(&[DataKind::Synced]);
-        assert_eq!(names(&data), BTreeSet::from(["PandoraLauncher/config.json", "PandoraLauncher/synced/saves/World/level.dat"]));
+        assert_eq!(
+            names(&data),
+            BTreeSet::from([
+                "PandoraLauncher/config.json",
+                "PandoraLauncher/synced/saves/World/level.dat"
+            ])
+        );
         let (second, failed) = save_to(data, &[DataKind::Synced], &downloads, &|| false).unwrap();
         assert!(second != path && path.exists() && failed.is_empty());
         let about = String::from_utf8(unzip(&second)[ABOUT].clone()).unwrap();
@@ -687,6 +877,10 @@ mod tests {
         let (path, failed) = save_to(data, &KINDS, &temp.path().join("Downloads"), &|| false).unwrap();
         assert!(failed.len() == 1 && failed[0].starts_with("PandoraLauncher/instances/b ("));
         let saved = unzip(&path);
-        assert!(saved["PandoraLauncher/instances/a"] == b"a" && saved["PandoraLauncher/instances/c"] == b"c" && saved.len() == 3);
+        assert!(
+            saved["PandoraLauncher/instances/a"] == b"a"
+                && saved["PandoraLauncher/instances/c"] == b"c"
+                && saved.len() == 3
+        );
     }
 }

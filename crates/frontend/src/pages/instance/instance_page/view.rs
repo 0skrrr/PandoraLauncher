@@ -12,7 +12,11 @@ use bridge::{
 };
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{
-    ActiveTheme as _, Icon, button::{Button, ButtonVariants}, h_flex, menu::{DropdownMenu, PopupMenuItem}, v_flex,
+    ActiveTheme as _, Icon,
+    button::{Button, ButtonVariants},
+    h_flex,
+    menu::{DropdownMenu, PopupMenuItem},
+    v_flex,
 };
 
 use super::{InstancePage, InstanceSubpageType};
@@ -37,7 +41,11 @@ const SETTINGS: usize = 3;
 
 fn tab_of(page: InstanceSubpageType) -> usize {
     match page {
-        InstanceSubpageType::Mods | InstanceSubpageType::ResourcePacks | InstanceSubpageType::Shaders | InstanceSubpageType::Screenshots | InstanceSubpageType::Files => CONTENT,
+        InstanceSubpageType::Mods
+        | InstanceSubpageType::ResourcePacks
+        | InstanceSubpageType::Shaders
+        | InstanceSubpageType::Screenshots
+        | InstanceSubpageType::Files => CONTENT,
         InstanceSubpageType::Quickplay => WORLDS,
         InstanceSubpageType::Logs | InstanceSubpageType::LiveGameOutput => LOGS,
         InstanceSubpageType::Settings => SETTINGS,
@@ -94,19 +102,35 @@ impl InstancePage {
                 let count = |folder: ContentFolder| entry.content[folder].read(cx).as_ref().map(|items| items.len());
                 let mut pages = vec![
                     (t::instance::content::mods(), count(ContentFolder::Mods), InstanceSubpageType::Mods),
-                    (t::instance::content::resourcepacks(), count(ContentFolder::ResourcePacks), InstanceSubpageType::ResourcePacks),
+                    (
+                        t::instance::content::resourcepacks(),
+                        count(ContentFolder::ResourcePacks),
+                        InstanceSubpageType::ResourcePacks,
+                    ),
                 ];
                 if show_shaders {
-                    pages.push((t::instance::content::shaders(), count(ContentFolder::Shaders), InstanceSubpageType::Shaders));
+                    pages.push((
+                        t::instance::content::shaders(),
+                        count(ContentFolder::Shaders),
+                        InstanceSubpageType::Shaders,
+                    ));
                 }
-                pages.push((t::instance::screenshots(), entry.screenshots.read(cx).as_ref().map(|items| items.len()), InstanceSubpageType::Screenshots));
+                pages.push((
+                    t::instance::screenshots(),
+                    entry.screenshots.read(cx).as_ref().map(|items| items.len()),
+                    InstanceSubpageType::Screenshots,
+                ));
                 pages.push((t::files::title(), None, InstanceSubpageType::Files));
                 Some(Self::segmented("content-views", pages, page_type))
             },
-            LOGS if has_live_output => Some(Self::segmented("log-views", vec![
-                (t::shell::live(), None, InstanceSubpageType::LiveGameOutput),
-                (t::shell::past_logs(), None, InstanceSubpageType::Logs),
-            ], page_type)),
+            LOGS if has_live_output => Some(Self::segmented(
+                "log-views",
+                vec![
+                    (t::shell::live(), None, InstanceSubpageType::LiveGameOutput),
+                    (t::shell::past_logs(), None, InstanceSubpageType::Logs),
+                ],
+                page_type,
+            )),
             _ => None,
         };
 
@@ -126,12 +150,23 @@ impl InstancePage {
                         .when_some(views, |this, views| this.child(h_flex().pb_1().child(views))),
                 )
                 // The old subpages pad themselves by 16px; this lines them up with the header.
-                .child(div().flex_1().min_h_0().px(space_6 - px(16.0)).pb(px(16.0)).child(self.subpage.clone().into_any_element()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .px(space_6 - px(16.0))
+                        .pb(px(16.0))
+                        .child(self.subpage.clone().into_any_element()),
+                )
                 .into_any_element(),
         )
     }
 
-    fn segmented(id: &'static str, pages: Vec<(&'static str, Option<usize>, InstanceSubpageType)>, current: InstanceSubpageType) -> PxSegmented {
+    fn segmented(
+        id: &'static str,
+        pages: Vec<(&'static str, Option<usize>, InstanceSubpageType)>,
+        current: InstanceSubpageType,
+    ) -> PxSegmented {
         let selected = pages.iter().position(|(_, _, page)| *page == current).unwrap_or(0);
         let targets: Vec<InstanceSubpageType> = pages.iter().map(|(_, _, page)| *page).collect();
         let mut control = PxSegmented::new(id).selected(selected);
@@ -157,7 +192,9 @@ impl InstancePage {
         let art_size = px(56.0);
         let art = if let Some(icon) = entry.icon.clone() {
             let transform = png_render_cache::ImageTransformation::Resize { width: 56, height: 56 };
-            png_render_cache::render_with_transform(icon, transform, cx).size(art_size).into_any_element()
+            png_render_cache::render_with_transform(icon, transform, cx)
+                .size(art_size)
+                .into_any_element()
         } else {
             let icon_path = entry.configuration.instance_fallback_icon.map(|s| s.as_str()).unwrap_or("icons/box.svg");
             div()
@@ -172,8 +209,14 @@ impl InstancePage {
                 .into_any_element()
         };
 
-        let mut facts = vec![format!("{} {}", entry.configuration.loader.pretty_name(), entry.configuration.minecraft_version.as_str())];
-        if let Some(mods) = entry.content[ContentFolder::Mods].read(cx).as_ref() && !mods.is_empty() {
+        let mut facts = vec![format!(
+            "{} {}",
+            entry.configuration.loader.pretty_name(),
+            entry.configuration.minecraft_version.as_str()
+        )];
+        if let Some(mods) = entry.content[ContentFolder::Mods].read(cx).as_ref()
+            && !mods.is_empty()
+        {
             facts.push(t::shell::mods_count(mods.len()).to_string());
         }
         facts.push(if entry.playtime.total_secs > 0 {
@@ -183,14 +226,29 @@ impl InstancePage {
         });
 
         let play = match entry.status {
-            InstanceStatus::NotRunning => PxButton::new("play").primary().large().icon(PandoraIcon::Play).label(t::shell::play())
+            InstanceStatus::NotRunning => PxButton::new("play")
+                .primary()
+                .large()
+                .icon(PandoraIcon::Play)
+                .label(t::shell::play())
                 .on_click({
                     let (name, data) = (name.clone(), data.clone());
                     move |_, window, cx| root::start_instance(id, name.clone(), None, &data, window, cx)
                 }),
-            InstanceStatus::Launching => PxButton::new("play").large().icon(PandoraIcon::Loader).label(t::instance::start::starting()).disabled(true),
-            InstanceStatus::Running | InstanceStatus::Stopping => PxButton::new("play").danger().large().icon(PandoraIcon::Close)
-                .label(if entry.status == InstanceStatus::Stopping { t::instance::start::stopping() } else { t::shell::stop() })
+            InstanceStatus::Launching => PxButton::new("play")
+                .large()
+                .icon(PandoraIcon::Loader)
+                .label(t::instance::start::starting())
+                .disabled(true),
+            InstanceStatus::Running | InstanceStatus::Stopping => PxButton::new("play")
+                .danger()
+                .large()
+                .icon(PandoraIcon::Close)
+                .label(if entry.status == InstanceStatus::Stopping {
+                    t::instance::start::stopping()
+                } else {
+                    t::shell::stop()
+                })
                 .on_click({
                     let backend_handle = data.backend_handle.clone();
                     move |_, _, _| backend_handle.send(MessageToBackend::KillInstance { id })
@@ -204,12 +262,15 @@ impl InstancePage {
             .icon(PandoraIcon::Ellipsis)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
                 let dot_minecraft = dot_minecraft.clone();
-                let menu = menu.item(PopupMenuItem::new(t::instance::open_folder()).on_click(move |_, window, cx| {
-                    crate::open_folder(&dot_minecraft, window, cx);
-                })).item(PopupMenuItem::new(t::mod_search::title()).on_click({
-                    let data = data.clone();
-                    move |_, window, cx| crate::modals::find_broken_mod::open(id, data.clone(), window, cx)
-                })).when_some(crate::undo_update::menu_item(id, &data, cx), |menu, item| menu.item(item));
+                let menu = menu
+                    .item(PopupMenuItem::new(t::instance::open_folder()).on_click(move |_, window, cx| {
+                        crate::open_folder(&dot_minecraft, window, cx);
+                    }))
+                    .item(PopupMenuItem::new(t::mod_search::title()).on_click({
+                        let data = data.clone();
+                        move |_, window, cx| crate::modals::find_broken_mod::open(id, data.clone(), window, cx)
+                    }))
+                    .when_some(crate::undo_update::menu_item(id, &data, cx), |menu, item| menu.item(item));
                 if running {
                     let (name, data) = (name.clone(), data.clone());
                     menu.item(PopupMenuItem::new(t::shell::start_another()).on_click(move |_, window, cx| {
@@ -227,8 +288,16 @@ impl InstancePage {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().font_family(display_font(cx)).text_size(px(26.0)).line_height(px(30.0)).font_weight(FontWeight::SEMIBOLD)
-                        .text_color(text).truncate().child(entry.name.clone()))
+                    .child(
+                        div()
+                            .font_family(display_font(cx))
+                            .text_size(px(26.0))
+                            .line_height(px(30.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(text)
+                            .truncate()
+                            .child(entry.name.clone()),
+                    )
                     .child(div().text_color(faint).truncate().child(facts.join(" · "))),
             )
             .child(more)

@@ -3,20 +3,57 @@ use crate::component::pixel_field::PixelField;
 use std::{path::Path, sync::Arc};
 
 use bridge::{
-    handle::BackendHandle, instance::InstanceID, message::{EmbeddedOrRaw, MessageToBackend}, meta::MetadataRequest
+    handle::BackendHandle,
+    instance::InstanceID,
+    message::{EmbeddedOrRaw, MessageToBackend},
+    meta::MetadataRequest,
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Disableable, Icon, IndexPath, Sizable, WindowExt, button::{Button, ButtonVariants}, checkbox::Checkbox, h_flex, input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, Textarea, TextareaState}, notification::{Notification, NotificationType}, scroll::ScrollableElement, select::{SearchableVec, Select, SelectEvent, SelectState}, skeleton::Skeleton, v_flex
+    ActiveTheme as _, Disableable, Icon, IndexPath, Sizable, WindowExt,
+    button::{Button, ButtonVariants},
+    checkbox::Checkbox,
+    h_flex,
+    input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, Textarea, TextareaState},
+    notification::{Notification, NotificationType},
+    scroll::ScrollableElement,
+    select::{SearchableVec, Select, SelectEvent, SelectState},
+    skeleton::Skeleton,
+    v_flex,
 };
-use schema::{fabric_loader_manifest::FabricLoaderManifest, forge::{ForgeMavenManifest, NeoforgeMavenManifest}, instance::{AUTO_LIBRARY_PATH_GLFW, AUTO_LIBRARY_PATH_OPENAL, InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration, InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration, InstanceSystemLibrariesConfiguration, InstanceWrapperCommandConfiguration, LwjglLibraryPath, UpdateChannel}, loader::Loader, version_manifest::MinecraftVersionManifest};
+use schema::{
+    fabric_loader_manifest::FabricLoaderManifest,
+    forge::{ForgeMavenManifest, NeoforgeMavenManifest},
+    instance::{
+        AUTO_LIBRARY_PATH_GLFW, AUTO_LIBRARY_PATH_OPENAL, InstanceJvmBinaryConfiguration,
+        InstanceJvmFlagsConfiguration, InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration,
+        InstanceSystemLibrariesConfiguration, InstanceWrapperCommandConfiguration, LwjglLibraryPath, UpdateChannel,
+    },
+    loader::Loader,
+    version_manifest::MinecraftVersionManifest,
+};
 use strum::IntoEnumIterator;
 use uuid::Uuid;
 
 use crate::{
-	component::{horizontal_sections::HorizontalSections, named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem}, path_label::PathLabel},
-	entity::{DataEntities, account::{AccountEntries, AccountExt}, instance::InstanceEntry, metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState, TypelessFrontendMetadataResult}},
-	icon::PandoraIcon, interface_config::InterfaceConfig, pages::instances_page::VersionList, png_render_cache,
+    component::{
+        horizontal_sections::HorizontalSections,
+        named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem},
+        path_label::PathLabel,
+    },
+    entity::{
+        DataEntities,
+        account::{AccountEntries, AccountExt},
+        instance::InstanceEntry,
+        metadata::{
+            AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState,
+            TypelessFrontendMetadataResult,
+        },
+    },
+    icon::PandoraIcon,
+    interface_config::InterfaceConfig,
+    pages::instances_page::VersionList,
+    png_render_cache,
 };
 
 #[derive(PartialEq, Eq)]
@@ -97,7 +134,11 @@ impl InstanceSettingsSubpage {
         let instance_name = entry.name.clone();
         let loader = entry.configuration.loader;
         let loader_version_latest_string = t::common::latest();
-        let preferred_loader_version = entry.configuration.preferred_loader_version.map(|s| s.as_str()).unwrap_or(loader_version_latest_string);
+        let preferred_loader_version = entry
+            .configuration
+            .preferred_loader_version
+            .map(|s| s.as_str())
+            .unwrap_or(loader_version_latest_string);
         let update_channel = entry.configuration.update_channel;
         let account = entry.configuration.preferred_account;
         let disable_file_syncing = entry.configuration.disable_file_syncing;
@@ -131,12 +172,11 @@ impl InstanceSettingsSubpage {
         let glfw_path = system_libraries.glfw.get_or_auto(&*AUTO_LIBRARY_PATH_GLFW);
         let openal_path = system_libraries.openal.get_or_auto(&*AUTO_LIBRARY_PATH_OPENAL);
 
-        let new_name_input_state = cx.new(|cx| {
-            InputState::new(window, cx).default_value(instance_name)
-        });
+        let new_name_input_state = cx.new(|cx| InputState::new(window, cx).default_value(instance_name));
         cx.subscribe(&new_name_input_state, Self::on_new_name_input).detach();
 
-        let version_select_state = cx.new(|cx| SelectState::new(VersionList::default(), None, window, cx).searchable(true));
+        let version_select_state =
+            cx.new(|cx| SelectState::new(VersionList::default(), None, window, cx).searchable(true));
         cx.subscribe(&version_select_state, Self::on_minecraft_version_selected).detach();
 
         let hide_usernames = InterfaceConfig::get(cx).hide_usernames;
@@ -150,22 +190,23 @@ impl InstanceSettingsSubpage {
                     name: DropdownName::new(loop_account.username(hide_usernames)),
                     item: loop_account.uuid,
                 });
-                if let Some(preferred_account) = account && loop_account.uuid == preferred_account {
+                if let Some(preferred_account) = account
+                    && loop_account.uuid == preferred_account
+                {
                     selected = Some(IndexPath::new(index));
                 }
-           	}
+            }
 
             SelectState::new(NamedDropdown::new(account_items), selected, window, cx).searchable(true)
         });
         cx.observe_in(&data.accounts, window, |page, accounts, window, cx| {
             page.update_account_list(accounts, window, cx);
-        }).detach();
+        })
+        .detach();
         cx.subscribe(&account_items, Self::on_account_selected).detach();
 
         let loader_select_state = cx.new(|cx| {
-            let loaders = Loader::iter()
-                .map(|l| l.pretty_name())
-                .collect();
+            let loaders = Loader::iter().map(|l| l.pretty_name()).collect();
             let mut state = SelectState::new(loaders, None, window, cx);
             state.set_selected_value(&loader.pretty_name(), window, cx);
             state
@@ -183,12 +224,17 @@ impl InstanceSettingsSubpage {
                 None
             };
             if page.loader_version_select_state.read(cx).selected_index(cx).is_none() {
-                let version = entry.configuration.preferred_loader_version.map(|s| s.as_str()).unwrap_or(loader_version_latest_string);
+                let version = entry
+                    .configuration
+                    .preferred_loader_version
+                    .map(|s| s.as_str())
+                    .unwrap_or(loader_version_latest_string);
                 page.loader_version_select_state.update(cx, |select_state, cx| {
                     select_state.set_selected_value(&version, window, cx);
                 });
             }
-        }).detach();
+        })
+        .detach();
 
         let loader_version_select_state = cx.new(|cx| {
             let mut select_state = SelectState::new(SearchableVec::new(vec![]), None, window, cx).searchable(true);
@@ -198,32 +244,36 @@ impl InstanceSettingsSubpage {
         cx.subscribe(&loader_version_select_state, Self::on_loader_version_selected).detach();
 
         let update_channel_items = vec![
-            NamedDropdownItem { name: DropdownName::translated(t::instance::update_channel::release), item: UpdateChannel::Release },
-            NamedDropdownItem { name: DropdownName::translated(t::instance::update_channel::beta), item: UpdateChannel::Beta },
-            NamedDropdownItem { name: DropdownName::translated(t::instance::update_channel::alpha), item: UpdateChannel::Alpha },
+            NamedDropdownItem {
+                name: DropdownName::translated(t::instance::update_channel::release),
+                item: UpdateChannel::Release,
+            },
+            NamedDropdownItem {
+                name: DropdownName::translated(t::instance::update_channel::beta),
+                item: UpdateChannel::Beta,
+            },
+            NamedDropdownItem {
+                name: DropdownName::translated(t::instance::update_channel::alpha),
+                item: UpdateChannel::Alpha,
+            },
         ];
-        let update_channel_select_state = NamedDropdown::create_and_select(update_channel_items, update_channel, window, cx);
+        let update_channel_select_state =
+            NamedDropdown::create_and_select(update_channel_items, update_channel, window, cx);
         cx.subscribe(&update_channel_select_state, Self::on_update_channel_selected).detach();
 
-        let memory_min_input_state = cx.new(|cx| {
-            InputState::new(window, cx).default_value(memory.min.to_string())
-        });
+        let memory_min_input_state = cx.new(|cx| InputState::new(window, cx).default_value(memory.min.to_string()));
         cx.subscribe_in(&memory_min_input_state, window, Self::on_memory_step).detach();
         cx.subscribe(&memory_min_input_state, Self::on_memory_changed).detach();
-        let memory_max_input_state = cx.new(|cx| {
-            InputState::new(window, cx).default_value(memory.max.to_string())
-        });
+        let memory_max_input_state = cx.new(|cx| InputState::new(window, cx).default_value(memory.max.to_string()));
         cx.subscribe_in(&memory_max_input_state, window, Self::on_memory_step).detach();
         cx.subscribe(&memory_max_input_state, Self::on_memory_changed).detach();
 
-        let wrapper_command_input_state = cx.new(|cx| {
-            TextareaState::new(window, cx).auto_grow(1, 8).default_value(wrapper_command.flags)
-        });
+        let wrapper_command_input_state =
+            cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).default_value(wrapper_command.flags));
         cx.subscribe(&wrapper_command_input_state, Self::on_wrapper_command_changed).detach();
 
-        let jvm_flags_input_state = cx.new(|cx| {
-            TextareaState::new(window, cx).auto_grow(1, 8).default_value(jvm_flags.flags)
-        });
+        let jvm_flags_input_state =
+            cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).default_value(jvm_flags.flags));
         cx.subscribe(&jvm_flags_input_state, Self::on_jvm_flags_changed).detach();
 
         let mut page = Self {
@@ -287,23 +337,28 @@ impl InstanceSettingsSubpage {
 
 impl InstanceSettingsSubpage {
     fn update_minecraft_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let minecraft_versions = FrontendMetadata::request(&self.data.metadata, MetadataRequest::MinecraftVersionManifest, cx);
+        let minecraft_versions =
+            FrontendMetadata::request(&self.data.metadata, MetadataRequest::MinecraftVersionManifest, cx);
 
-        self._observe_minecraft_version_subscription = Some(cx.observe_in(&minecraft_versions, window, |page,minecraft_versions, window, cx| {
-            page.process_minecraft_version_metadata(minecraft_versions, window, cx);
-            cx.notify();
-        }));
+        self._observe_minecraft_version_subscription =
+            Some(cx.observe_in(&minecraft_versions, window, |page, minecraft_versions, window, cx| {
+                page.process_minecraft_version_metadata(minecraft_versions, window, cx);
+                cx.notify();
+            }));
         self.process_minecraft_version_metadata(minecraft_versions, window, cx);
     }
 
-    fn process_minecraft_version_metadata(&mut self, minecraft_versions: Entity<FrontendMetadataState>, window: &mut Window, cx: &mut Context<Self>) {
+    fn process_minecraft_version_metadata(
+        &mut self,
+        minecraft_versions: Entity<FrontendMetadataState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self._minecraft_version_retry_task = Task::ready(());
 
         let result: FrontendMetadataResult<MinecraftVersionManifest> = minecraft_versions.read(cx).result();
         let versions = match &result {
-            FrontendMetadataResult::Loading => {
-                Vec::new()
-            },
+            FrontendMetadataResult::Loading => Vec::new(),
             FrontendMetadataResult::Error(_, alive) => {
                 if let Some(alive) = alive.clone() {
                     self._minecraft_version_retry_task = cx.spawn_in(window, async move |page, cx| {
@@ -333,9 +388,7 @@ impl InstanceSettingsSubpage {
                 to_select = Some(last_selected);
             }
 
-            if to_select.is_none()
-                && versions.contains(&SharedString::new_static(current_version.as_str()))
-            {
+            if to_select.is_none() && versions.contains(&SharedString::new_static(current_version.as_str())) {
                 to_select = Some(SharedString::new_static(current_version.as_str()));
             }
 
@@ -366,30 +419,37 @@ impl InstanceSettingsSubpage {
             Loader::Vanilla => {
                 vec![""]
             },
-            Loader::Fabric => {
-                self.update_loader_versions_for_loader(MetadataRequest::FabricLoaderManifest, move |manifest: &FabricLoaderManifest| {
-                    std::iter::once(latest_str)
-                        .chain(manifest.0.iter().map(|s| s.version.as_str()))
-                        .collect()
-                }, window, cx)
-            },
-            Loader::Forge => {
-                self.update_loader_versions_for_loader(MetadataRequest::ForgeMavenManifest, move |manifest: &ForgeMavenManifest| {
-                    std::iter::once(latest_str)
-                        .chain(manifest.0.iter().map(|s| s.as_str()))
-                        .collect()
-                }, window, cx)
-            },
-            Loader::NeoForge => {
-                self.update_loader_versions_for_loader(MetadataRequest::NeoforgeMavenManifest, move |manifest: &NeoforgeMavenManifest| {
-                    std::iter::once(latest_str)
-                        .chain(manifest.0.iter().map(|s| s.as_str()))
-                        .collect()
-                }, window, cx)
-            },
+            Loader::Fabric => self.update_loader_versions_for_loader(
+                MetadataRequest::FabricLoaderManifest,
+                move |manifest: &FabricLoaderManifest| {
+                    std::iter::once(latest_str).chain(manifest.0.iter().map(|s| s.version.as_str())).collect()
+                },
+                window,
+                cx,
+            ),
+            Loader::Forge => self.update_loader_versions_for_loader(
+                MetadataRequest::ForgeMavenManifest,
+                move |manifest: &ForgeMavenManifest| {
+                    std::iter::once(latest_str).chain(manifest.0.iter().map(|s| s.as_str())).collect()
+                },
+                window,
+                cx,
+            ),
+            Loader::NeoForge => self.update_loader_versions_for_loader(
+                MetadataRequest::NeoforgeMavenManifest,
+                move |manifest: &NeoforgeMavenManifest| {
+                    std::iter::once(latest_str).chain(manifest.0.iter().map(|s| s.as_str())).collect()
+                },
+                window,
+                cx,
+            ),
         };
 
-        let preferred_loader_version = self.instance.read(cx).configuration.preferred_loader_version
+        let preferred_loader_version = self
+            .instance
+            .read(cx)
+            .configuration
+            .preferred_loader_version
             .map(|s| s.as_str())
             .unwrap_or(latest_str);
         self.loader_version_select_state.update(cx, move |select_state, cx| {
@@ -403,7 +463,7 @@ impl InstanceSettingsSubpage {
         request: MetadataRequest,
         items_fn: impl Fn(&T) -> Vec<&'static str> + 'static,
         window: &mut Window,
-        cx: &mut Context<Self>
+        cx: &mut Context<Self>,
     ) -> Vec<&'static str>
     where
         FrontendMetadataState: AsMetadataResult<T>,
@@ -428,32 +488,32 @@ impl InstanceSettingsSubpage {
             },
         };
         self.loader_versions_state = result.as_typeless();
-        self._observe_loader_version_subscription = Some(cx.observe_in(&request, window, move |page, _, window, cx| {
-            page.update_loader_versions(window, cx);
-        }));
+        self._observe_loader_version_subscription =
+            Some(cx.observe_in(&request, window, move |page, _, window, cx| {
+                page.update_loader_versions(window, cx);
+            }));
         items
     }
 
     fn update_account_list(&mut self, accounts: Entity<AccountEntries>, window: &mut Window, cx: &mut Context<Self>) {
         let hide_usernames = InterfaceConfig::get(cx).hide_usernames;
 
-        let list = accounts.read(cx).accounts
-            .iter().map(|account| NamedDropdownItem {
+        let list = accounts
+            .read(cx)
+            .accounts
+            .iter()
+            .map(|account| NamedDropdownItem {
                 name: DropdownName::new(account.username(hide_usernames)),
                 item: account.uuid,
-            }).collect::<Vec<NamedDropdownItem<Uuid>>>();
+            })
+            .collect::<Vec<NamedDropdownItem<Uuid>>>();
 
         self.account_items.update(cx, move |items, cx| {
             items.set_items(NamedDropdown::new(list), window, cx);
         })
     }
 
-    pub fn on_new_name_input(
-        &mut self,
-        state: Entity<InputState>,
-        event: &InputEvent,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn on_new_name_input(&mut self, state: Entity<InputState>, event: &InputEvent, cx: &mut Context<Self>) {
         if let InputEvent::Change = event {
             let new_name = state.read(cx).value();
             if new_name.is_empty() {
@@ -495,17 +555,17 @@ impl InstanceSettingsSubpage {
     }
 
     pub fn on_account_selected(
-    	&mut self,
-     	_state: Entity<SelectState<NamedDropdown<Uuid>>>,
-     	event: &SelectEvent<NamedDropdown<Uuid>>,
-       	_cx: &mut Context<Self>,
+        &mut self,
+        _state: Entity<SelectState<NamedDropdown<Uuid>>>,
+        event: &SelectEvent<NamedDropdown<Uuid>>,
+        _cx: &mut Context<Self>,
     ) {
-	   	let SelectEvent::Confirm(value) = event;
+        let SelectEvent::Confirm(value) = event;
 
-		self.backend_handle.send(MessageToBackend::SetInstancePreferredAccount {
-			id: self.instance_id,
-			account: value.clone(),
-		});
+        self.backend_handle.send(MessageToBackend::SetInstancePreferredAccount {
+            id: self.instance_id,
+            account: value.clone(),
+        });
     }
 
     pub fn on_update_channel_selected(
@@ -602,16 +662,11 @@ impl InstanceSettingsSubpage {
         }
     }
 
-    pub fn on_memory_changed(
-        &mut self,
-        _: Entity<InputState>,
-        event: &InputEvent,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn on_memory_changed(&mut self, _: Entity<InputState>, event: &InputEvent, cx: &mut Context<Self>) {
         if let InputEvent::Change = event {
             self.backend_handle.send(MessageToBackend::SetInstanceMemory {
                 id: self.instance_id,
-                memory: self.get_memory_configuration(cx)
+                memory: self.get_memory_configuration(cx),
             });
         }
     }
@@ -623,20 +678,15 @@ impl InstanceSettingsSubpage {
         InstanceMemoryConfiguration {
             enabled: self.memory_override_enabled,
             min,
-            max
+            max,
         }
     }
 
-    pub fn on_wrapper_command_changed(
-        &mut self,
-        _: Entity<TextareaState>,
-        event: &InputEvent,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn on_wrapper_command_changed(&mut self, _: Entity<TextareaState>, event: &InputEvent, cx: &mut Context<Self>) {
         if let InputEvent::Change = event {
             self.backend_handle.send(MessageToBackend::SetInstanceWrapperCommand {
                 id: self.instance_id,
-                wrapper_command: self.get_wrapper_command_configuration(cx)
+                wrapper_command: self.get_wrapper_command_configuration(cx),
             });
         }
     }
@@ -650,16 +700,11 @@ impl InstanceSettingsSubpage {
         }
     }
 
-    pub fn on_jvm_flags_changed(
-        &mut self,
-        _: Entity<TextareaState>,
-        event: &InputEvent,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn on_jvm_flags_changed(&mut self, _: Entity<TextareaState>, event: &InputEvent, cx: &mut Context<Self>) {
         if let InputEvent::Change = event {
             self.backend_handle.send(MessageToBackend::SetInstanceJvmFlags {
                 id: self.instance_id,
-                jvm_flags: self.get_jvm_flags_configuration(cx)
+                jvm_flags: self.get_jvm_flags_configuration(cx),
             });
         }
     }
@@ -683,15 +728,23 @@ impl InstanceSettingsSubpage {
     fn get_system_libraries_configuration(&self) -> InstanceSystemLibrariesConfiguration {
         InstanceSystemLibrariesConfiguration {
             override_glfw: self.override_glfw_enabled,
-            glfw: Self::create_lwjgl_library_path(&self.override_glfw_path.as_ref().map(PathLabel::path), &*AUTO_LIBRARY_PATH_GLFW),
+            glfw: Self::create_lwjgl_library_path(
+                &self.override_glfw_path.as_ref().map(PathLabel::path),
+                &*AUTO_LIBRARY_PATH_GLFW,
+            ),
             override_openal: self.override_openal_enabled,
-            openal: Self::create_lwjgl_library_path(&self.override_openal_path.as_ref().map(PathLabel::path), &*AUTO_LIBRARY_PATH_OPENAL),
+            openal: Self::create_lwjgl_library_path(
+                &self.override_openal_path.as_ref().map(PathLabel::path),
+                &*AUTO_LIBRARY_PATH_OPENAL,
+            ),
         }
     }
 
     fn create_lwjgl_library_path(path: &Option<Arc<Path>>, auto: &Option<Arc<Path>>) -> LwjglLibraryPath {
         if let Some(path) = path {
-            if let Some(auto) = auto && path == auto {
+            if let Some(auto) = auto
+                && path == auto
+            {
                 LwjglLibraryPath::AutoPreferred(path.clone())
             } else {
                 LwjglLibraryPath::Explicit(path.clone())
@@ -707,16 +760,22 @@ impl InstanceSettingsSubpage {
             use_mangohud: self.use_mangohud,
             use_gamemode: self.use_gamemode,
             use_discrete_gpu: self.use_discrete_gpu,
-            disable_gl_threaded_optimizations: self.disable_gl_threaded_optimizations
+            disable_gl_threaded_optimizations: self.disable_gl_threaded_optimizations,
         }
     }
 
-    pub fn select_file(&mut self, message: &'static str, handle: impl FnOnce(&mut Self, Option<Arc<Path>>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn select_file(
+        &mut self,
+        message: &'static str,
+        handle: impl FnOnce(&mut Self, Option<Arc<Path>>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(message.into())
+            prompt: Some(message.into()),
         });
 
         let this_entity = cx.entity();
@@ -724,22 +783,18 @@ impl InstanceSettingsSubpage {
             let Ok(result) = receiver.await else {
                 return;
             };
-            _ = cx.update_window_entity(&this_entity, move |this, window, cx| {
-                match result {
-                    Ok(Some(paths)) => {
-                        (handle)(this, paths.first().map(|v| v.as_path().into()));
-                        cx.notify();
-                    },
-                    Ok(None) => {},
-                    Err(error) => {
-                        let error = format!("{}", error);
-                        let notification = Notification::new()
-                            .autohide(false)
-                            .with_type(NotificationType::Error)
-                            .title(error);
-                        window.push_notification(notification, cx);
-                    },
-                }
+            _ = cx.update_window_entity(&this_entity, move |this, window, cx| match result {
+                Ok(Some(paths)) => {
+                    (handle)(this, paths.first().map(|v| v.as_path().into()));
+                    cx.notify();
+                },
+                Ok(None) => {},
+                Err(error) => {
+                    let error = format!("{}", error);
+                    let notification =
+                        Notification::new().autohide(false).with_type(NotificationType::Error).title(error);
+                    window.push_notification(notification, cx);
+                },
             });
         });
     }
@@ -752,9 +807,7 @@ impl Render for InstanceSettingsSubpage {
         let theme_border = theme.border;
         let background = theme.group_box.opacity(InterfaceConfig::get(cx).bg_opacity() * 0.4);
 
-        let header = h_flex()
-            .gap_3()
-            .mb_1();
+        let header = h_flex().gap_3().mb_1();
 
         let memory_override_enabled = self.memory_override_enabled;
         let wrapper_command_enabled = self.wrapper_command_enabled;
@@ -762,14 +815,21 @@ impl Render for InstanceSettingsSubpage {
         let jvm_binary_enabled = self.jvm_binary_enabled;
 
         let icon_element: Option<AnyElement> = self.icon.clone().map(|icon| match icon {
-            EmbeddedOrRaw::Embedded(path) => {
-                Icon::default().path(crate::icon::themed_icon_path(&path)).size_8().min_w_8().min_h_8().into_any_element()
-            },
+            EmbeddedOrRaw::Embedded(path) => Icon::default()
+                .path(crate::icon::themed_icon_path(&path))
+                .size_8()
+                .min_w_8()
+                .min_h_8()
+                .into_any_element(),
             EmbeddedOrRaw::Raw(data) => {
                 let radius = theme_radius;
                 let transform = png_render_cache::ImageTransformation::Resize { width: 32, height: 32 };
                 png_render_cache::render_with_transform(data, transform, cx)
-                    .rounded(radius).size_8().min_w_8().min_h_8().into_any_element()
+                    .rounded(radius)
+                    .size_8()
+                    .min_w_8()
+                    .min_h_8()
+                    .into_any_element()
             },
         });
 
@@ -780,69 +840,84 @@ impl Render for InstanceSettingsSubpage {
             .overflow_y_scrollbar()
             .child(crate::labelled(
                 t::instance::instance_name(),
-                h_flex()
-                    .gap_2()
-                    .child(Input::new(&self.new_name_input_state).pixel_field(cx))
-                    .when(self.new_name_change_state != NewNameChangeState::NoChange, |this| {
+                h_flex().gap_2().child(Input::new(&self.new_name_input_state).pixel_field(cx)).when(
+                    self.new_name_change_state != NewNameChangeState::NoChange,
+                    |this| {
                         if self.new_name_change_state == NewNameChangeState::InvalidName {
                             this.child(t::instance::invalid_name())
                         } else {
-                            this.child(Button::new("setname").label(t::common::update()).on_click({
-                                let instance = self.instance.clone();
-                                let backend_handle = self.backend_handle.clone();
-                                let new_name = self.new_name_input_state.read(cx).value();
-                                move |_, _, cx| {
-                                    let instance = instance.read(cx);
-                                    let id = instance.id;
-                                    backend_handle.send(MessageToBackend::RenameInstance {
-                                        id,
-                                        name: new_name.as_str().into(),
-                                    });
-                                }
-                            }).pixel(PxButtonKind::Secondary))
+                            this.child(
+                                Button::new("setname")
+                                    .label(t::common::update())
+                                    .on_click({
+                                        let instance = self.instance.clone();
+                                        let backend_handle = self.backend_handle.clone();
+                                        let new_name = self.new_name_input_state.read(cx).value();
+                                        move |_, _, cx| {
+                                            let instance = instance.read(cx);
+                                            let id = instance.id;
+                                            backend_handle.send(MessageToBackend::RenameInstance {
+                                                id,
+                                                name: new_name.as_str().into(),
+                                            });
+                                        }
+                                    })
+                                    .pixel(PxButtonKind::Secondary),
+                            )
                         }
-                    })
-                )
-            )
-            .child(crate::labelled(
-                t::common::icon(),
-                {
-                    let mut row = h_flex().gap_2()
-                        .child(Button::new("icon").icon(crate::icon::PandoraIcon::Plus).label(t::instance::select_icon()).on_click({
+                    },
+                ),
+            ))
+            .child(crate::labelled(t::common::icon(), {
+                let mut row = h_flex().gap_2().child(
+                    Button::new("icon")
+                        .icon(crate::icon::PandoraIcon::Plus)
+                        .label(t::instance::select_icon())
+                        .on_click({
                             let entity = cx.entity();
                             move |_, window, cx| {
                                 let entity = entity.clone();
-                                crate::modals::select_icon::open_select_icon(Box::new(move |icon, cx| {
-                                    cx.update_entity(&entity, |this, _| {
-                                        this.icon = Some(icon.clone());
-                                        this.backend_handle.send(MessageToBackend::SetInstanceIcon {
-                                            id: this.instance_id,
-                                            icon: Some(icon),
+                                crate::modals::select_icon::open_select_icon(
+                                    Box::new(move |icon, cx| {
+                                        cx.update_entity(&entity, |this, _| {
+                                            this.icon = Some(icon.clone());
+                                            this.backend_handle.send(MessageToBackend::SetInstanceIcon {
+                                                id: this.instance_id,
+                                                icon: Some(icon),
+                                            });
                                         });
-                                    });
-                                }), window, cx);
+                                    }),
+                                    window,
+                                    cx,
+                                );
                             }
-                        }).pixel(PxButtonKind::Secondary));
-                    if let Some(el) = icon_element {
-                        row = row.child(el);
-                    }
-                    row
+                        })
+                        .pixel(PxButtonKind::Secondary),
+                );
+                if let Some(el) = icon_element {
+                    row = row.child(el);
                 }
-            ));
+                row
+            }));
 
         let mut version_content = v_flex().gap_2();
 
         match self.version_state {
             TypelessFrontendMetadataResult::Loading => {
-                version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius));
+                version_content =
+                    version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius));
             },
             TypelessFrontendMetadataResult::Loaded => {
                 version_content = version_content.child(
-                    Select::new(&self.version_select_state).search_placeholder(t::common::search()).w_full().pixel_field(cx)
+                    Select::new(&self.version_select_state)
+                        .search_placeholder(t::common::search())
+                        .w_full()
+                        .pixel_field(cx),
                 );
             },
             TypelessFrontendMetadataResult::Error(ref error, ..) => {
-                version_content = version_content.child(format!("{}: {}", t::instance::versions_loading::error(), error))
+                version_content =
+                    version_content.child(format!("{}: {}", t::instance::versions_loading::error(), error))
             },
         }
 
@@ -851,65 +926,93 @@ impl Render for InstanceSettingsSubpage {
                 .title_prefix(format!("{}: ", t::instance::modloader()))
                 .search_placeholder(t::common::search())
                 .w_full()
-                .pixel_field(cx)
+                .pixel_field(cx),
         );
 
         if self.loader != Loader::Vanilla {
             match self.loader_versions_state {
                 TypelessFrontendMetadataResult::Loading => {
-                    version_content = version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius))
+                    version_content =
+                        version_content.child(Skeleton::new().w_full().min_h_8().max_h_8().rounded(cx.theme().radius))
                 },
                 TypelessFrontendMetadataResult::Loaded => {
                     version_content = version_content.child(
-                        Select::new(&self.loader_version_select_state).search_placeholder(t::common::search()).title_prefix(match self.loader {
-                            Loader::Fabric => format!("{}: ", t::instance::loader_version(t::modrinth::category::fabric())),
-                            Loader::Forge => format!("{}: ", t::instance::loader_version(t::modrinth::category::forge())),
-                            Loader::NeoForge => format!("{}: ", t::instance::loader_version(t::modrinth::category::neoforge())),
-                            Loader::Vanilla => format!("{}: ", t::instance::loader_version(t::instance::loader())),
-                        }).w_full()
+                        Select::new(&self.loader_version_select_state)
+                            .search_placeholder(t::common::search())
+                            .title_prefix(match self.loader {
+                                Loader::Fabric => {
+                                    format!("{}: ", t::instance::loader_version(t::modrinth::category::fabric()))
+                                },
+                                Loader::Forge => {
+                                    format!("{}: ", t::instance::loader_version(t::modrinth::category::forge()))
+                                },
+                                Loader::NeoForge => {
+                                    format!("{}: ", t::instance::loader_version(t::modrinth::category::neoforge()))
+                                },
+                                Loader::Vanilla => format!("{}: ", t::instance::loader_version(t::instance::loader())),
+                            })
+                            .w_full(),
                     )
                 },
                 TypelessFrontendMetadataResult::Error(ref error, ..) => {
-                    version_content = version_content.child(format!("{}: {}", t::instance::versions_loading::possible_loader_error(), error))
+                    version_content = version_content.child(format!(
+                        "{}: {}",
+                        t::instance::versions_loading::possible_loader_error(),
+                        error
+                    ))
                 },
             }
         }
 
         basic_content = basic_content
-            .child(crate::labelled(
-                t::instance::version(),
-                version_content,
-            ))
+            .child(crate::labelled(t::instance::version(), version_content))
             .child(crate::labelled(
                 t::instance::update_channel::label(),
-                Select::new(&self.update_channel_select_state).w_full().pixel_field(cx)
+                Select::new(&self.update_channel_select_state).w_full().pixel_field(cx),
             ))
             .child(crate::labelled(
                 t::account::override_account(),
-                h_flex()
-                .gap_2()
-                .child(Select::new(&self.account_items).placeholder(t::common::no_override()).search_placeholder(t::common::search()).cleanable(true).pixel_field(cx))
+                h_flex().gap_2().child(
+                    Select::new(&self.account_items)
+                        .placeholder(t::common::no_override())
+                        .search_placeholder(t::common::search())
+                        .cleanable(true)
+                        .pixel_field(cx),
+                ),
             ))
-            .child(crate::labelled(
-                t::instance::sync::label(),
-                Checkbox::new("syncing").label(t::instance::sync::disable_syncing()).checked(self.disable_file_syncing).on_click(cx.listener(|page, value, _, cx| {
-                    page.disable_file_syncing = *value;
-                    page.backend_handle.send(MessageToBackend::SetInstanceDisableFileSyncing {
-                        id: page.instance_id,
-                        disable_file_syncing: *value
-                    });
-                    cx.notify();
-                }))
-            ).child(div().mt_2().child(crate::modals::instance_sync::button(self.instance.clone(), self.backend_handle.clone(), self.disable_file_syncing))))
+            .child(
+                crate::labelled(
+                    t::instance::sync::label(),
+                    Checkbox::new("syncing")
+                        .label(t::instance::sync::disable_syncing())
+                        .checked(self.disable_file_syncing)
+                        .on_click(cx.listener(|page, value, _, cx| {
+                            page.disable_file_syncing = *value;
+                            page.backend_handle.send(MessageToBackend::SetInstanceDisableFileSyncing {
+                                id: page.instance_id,
+                                disable_file_syncing: *value,
+                            });
+                            cx.notify();
+                        })),
+                )
+                .child(div().mt_2().child(crate::modals::instance_sync::button(
+                    self.instance.clone(),
+                    self.backend_handle.clone(),
+                    self.disable_file_syncing,
+                ))),
+            )
             .child(crate::labelled(
                 t::instance::starter_tips::label(),
-                Checkbox::new("starter_tips").label(t::instance::starter_tips::hide()).checked(self.hide_starter_tips).on_click(cx.listener(|page, value, _, _| {
-                    page.hide_starter_tips = *value;
-                    page.backend_handle.send(MessageToBackend::SetInstanceHideStarterTips {
-                        id: page.instance_id,
-                        hide_starter_tips: *value
-                    });
-                }))
+                Checkbox::new("starter_tips")
+                    .label(t::instance::starter_tips::hide())
+                    .checked(self.hide_starter_tips)
+                    .on_click(cx.listener(|page, value, _, _| {
+                        page.hide_starter_tips = *value;
+                        page.backend_handle.send(MessageToBackend::SetInstanceHideStarterTips {
+                            id: page.instance_id,
+                            hide_starter_tips: *value,
+                        });
+                    })),
             ))
             .child(crate::labelled(
                 t::instance::security::label(),
@@ -923,12 +1026,12 @@ impl Render for InstanceSettingsSubpage {
                     })
                     .checked(self.sandbox)
                     .on_click(cx.listener(|page, value, _, _| {
-                    page.sandbox = *value;
-                    page.backend_handle.send(MessageToBackend::SetInstanceSandboxing {
-                        id: page.instance_id,
-                        sandbox: *value
-                    });
-                }))
+                        page.sandbox = *value;
+                        page.backend_handle.send(MessageToBackend::SetInstanceSandboxing {
+                            id: page.instance_id,
+                            sandbox: *value,
+                        });
+                    })),
             ));
 
         let runtime_content = v_flex()
@@ -936,185 +1039,282 @@ impl Render for InstanceSettingsSubpage {
             .size_full()
             .pr_6()
             .overflow_y_scrollbar()
-            .child(v_flex()
-                .gap_1()
-                .child(Checkbox::new("memory").label(t::instance::memory()).checked(memory_override_enabled).on_click(cx.listener(|page, value, _, cx| {
-                    if page.memory_override_enabled != *value {
-                        page.memory_override_enabled = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceMemory {
-                            id: page.instance_id,
-                            memory: page.get_memory_configuration(cx)
-                        });
-                        cx.notify();
-                    }
-                })))
-                .child(h_flex()
+            .child(
+                v_flex()
                     .gap_1()
-                    .child(v_flex()
-                        .w_full()
-                        .gap_1()
-                        .child(NumberInput::new(&self.memory_min_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled).pixel_field(cx))
-                        .child(NumberInput::new(&self.memory_max_input_state).small().suffix(t::common::size::mib()).disabled(!memory_override_enabled).pixel_field(cx))
+                    .child(
+                        Checkbox::new("memory")
+                            .label(t::instance::memory())
+                            .checked(memory_override_enabled)
+                            .on_click(cx.listener(|page, value, _, cx| {
+                                if page.memory_override_enabled != *value {
+                                    page.memory_override_enabled = *value;
+                                    page.backend_handle.send(MessageToBackend::SetInstanceMemory {
+                                        id: page.instance_id,
+                                        memory: page.get_memory_configuration(cx),
+                                    });
+                                    cx.notify();
+                                }
+                            })),
                     )
-                    .child(v_flex()
-                        .gap_1()
-                        .flex_none()
-                        .line_height(px(24.0))
-                        .child(t::common::min())
-                        .child(t::common::max()))
-                )
-            ).child(v_flex()
-                .gap_1()
-                .child(Checkbox::new("jvm_flags").label(t::instance::jvm_flags()).checked(jvm_flags_enabled).on_click(cx.listener(|page, value, _, cx| {
-                    if page.jvm_flags_enabled != *value {
-                        page.jvm_flags_enabled = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceJvmFlags {
-                            id: page.instance_id,
-                            jvm_flags: page.get_jvm_flags_configuration(cx)
-                        });
-                        cx.notify();
-                    }
-                })))
-                .child(Textarea::new(&self.jvm_flags_input_state).disabled(!jvm_flags_enabled).pixel_field(cx))
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .gap_1()
+                                    .child(
+                                        NumberInput::new(&self.memory_min_input_state)
+                                            .small()
+                                            .suffix(t::common::size::mib())
+                                            .disabled(!memory_override_enabled)
+                                            .pixel_field(cx),
+                                    )
+                                    .child(
+                                        NumberInput::new(&self.memory_max_input_state)
+                                            .small()
+                                            .suffix(t::common::size::mib())
+                                            .disabled(!memory_override_enabled)
+                                            .pixel_field(cx),
+                                    ),
+                            )
+                            .child(
+                                v_flex()
+                                    .gap_1()
+                                    .flex_none()
+                                    .line_height(px(24.0))
+                                    .child(t::common::min())
+                                    .child(t::common::max()),
+                            ),
+                    ),
             )
-            .child(v_flex()
-                .gap_1()
-                .child(Checkbox::new("jvm_binary").label(t::instance::jvm_binary()).checked(jvm_binary_enabled).on_click(cx.listener(|page, value, _, cx| {
-                    if page.jvm_binary_enabled != *value {
-                        page.jvm_binary_enabled = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceJvmBinary {
-                            id: page.instance_id,
-                            jvm_binary: page.get_jvm_binary_configuration()
-                        });
-                        cx.notify();
-                    }
-                })))
-                .child(PathLabel::button_opt(&self.jvm_binary_path, "select_jvm_binary").disabled(!jvm_binary_enabled).on_click(cx.listener(|this, _, window, cx| {
-                    this.select_file(t::instance::select_jvm_binary(), |this, path| {
-                        this.jvm_binary_path = path.map(|path| PathLabel::new(path, false));
-                        this.backend_handle.send(MessageToBackend::SetInstanceJvmBinary {
-                            id: this.instance_id,
-                            jvm_binary: this.get_jvm_binary_configuration()
-                        });
-                    }, window, cx);
-                })).pixel_if(jvm_binary_enabled, PxButtonKind::Secondary))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Checkbox::new("jvm_flags")
+                            .label(t::instance::jvm_flags())
+                            .checked(jvm_flags_enabled)
+                            .on_click(cx.listener(|page, value, _, cx| {
+                                if page.jvm_flags_enabled != *value {
+                                    page.jvm_flags_enabled = *value;
+                                    page.backend_handle.send(MessageToBackend::SetInstanceJvmFlags {
+                                        id: page.instance_id,
+                                        jvm_flags: page.get_jvm_flags_configuration(cx),
+                                    });
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(Textarea::new(&self.jvm_flags_input_state).disabled(!jvm_flags_enabled).pixel_field(cx)),
             )
-            .child(v_flex()
-                .gap_1()
-                .child(Checkbox::new("system_glfw").label(t::instance::glfw_lib()).checked(self.override_glfw_enabled).on_click(cx.listener(|page, value, _, cx| {
-                    if page.override_glfw_enabled != *value {
-                        page.override_glfw_enabled = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
-                            id: page.instance_id,
-                            system_libraries: page.get_system_libraries_configuration()
-                        });
-                        cx.notify();
-                    }
-                })))
-                .child(PathLabel::button_opt(&self.override_glfw_path, "select_glfw").disabled(!self.override_glfw_enabled).on_click(cx.listener(|this, _, window, cx| {
-                    this.select_file(t::instance::select_glfw_lib(), |this, path| {
-                        this.override_glfw_path = path.map(|path| PathLabel::new(path, false));
-                        this.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
-                            id: this.instance_id,
-                            system_libraries: this.get_system_libraries_configuration()
-                        });
-                    }, window, cx);
-                })).pixel_if(self.override_glfw_enabled, PxButtonKind::Secondary))
-            ).child(v_flex()
-                .gap_1()
-                .child(Checkbox::new("system_openal").label(t::instance::openal_lib()).checked(self.override_openal_enabled).on_click(cx.listener(|page, value, _, cx| {
-                    if page.override_openal_enabled != *value {
-                        page.override_openal_enabled = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
-                            id: page.instance_id,
-                            system_libraries: page.get_system_libraries_configuration()
-                        });
-                        cx.notify();
-
-                    }
-                })))
-                .child(PathLabel::button_opt(&self.override_openal_path, "select_openal").disabled(!self.override_openal_enabled).on_click(cx.listener(|this, _, window, cx| {
-                    this.select_file(t::instance::select_openal_lib(), |this, path| {
-                        this.override_openal_path = path.map(|path| PathLabel::new(path, false));
-                        this.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
-                            id: this.instance_id,
-                            system_libraries: this.get_system_libraries_configuration()
-                        });
-                    }, window, cx);
-                })).pixel_if(self.override_openal_enabled, PxButtonKind::Secondary))
-            ).child(v_flex()
-                .gap_1()
-                .child(Checkbox::new("wrapper_command").label(t::instance::wrapper_command()).checked(wrapper_command_enabled).on_click(cx.listener(|page, value, _, cx| {
-                    if page.wrapper_command_enabled != *value {
-                        page.wrapper_command_enabled = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceWrapperCommand {
-                            id: page.instance_id,
-                            wrapper_command: page.get_wrapper_command_configuration(cx)
-                        });
-                        cx.notify();
-                    }
-                })))
-                .child(Textarea::new(&self.wrapper_command_input_state).disabled(!wrapper_command_enabled).pixel_field(cx))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Checkbox::new("jvm_binary")
+                            .label(t::instance::jvm_binary())
+                            .checked(jvm_binary_enabled)
+                            .on_click(cx.listener(|page, value, _, cx| {
+                                if page.jvm_binary_enabled != *value {
+                                    page.jvm_binary_enabled = *value;
+                                    page.backend_handle.send(MessageToBackend::SetInstanceJvmBinary {
+                                        id: page.instance_id,
+                                        jvm_binary: page.get_jvm_binary_configuration(),
+                                    });
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(
+                        PathLabel::button_opt(&self.jvm_binary_path, "select_jvm_binary")
+                            .disabled(!jvm_binary_enabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.select_file(
+                                    t::instance::select_jvm_binary(),
+                                    |this, path| {
+                                        this.jvm_binary_path = path.map(|path| PathLabel::new(path, false));
+                                        this.backend_handle.send(MessageToBackend::SetInstanceJvmBinary {
+                                            id: this.instance_id,
+                                            jvm_binary: this.get_jvm_binary_configuration(),
+                                        });
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }))
+                            .pixel_if(jvm_binary_enabled, PxButtonKind::Secondary),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Checkbox::new("system_glfw")
+                            .label(t::instance::glfw_lib())
+                            .checked(self.override_glfw_enabled)
+                            .on_click(cx.listener(|page, value, _, cx| {
+                                if page.override_glfw_enabled != *value {
+                                    page.override_glfw_enabled = *value;
+                                    page.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
+                                        id: page.instance_id,
+                                        system_libraries: page.get_system_libraries_configuration(),
+                                    });
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(
+                        PathLabel::button_opt(&self.override_glfw_path, "select_glfw")
+                            .disabled(!self.override_glfw_enabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.select_file(
+                                    t::instance::select_glfw_lib(),
+                                    |this, path| {
+                                        this.override_glfw_path = path.map(|path| PathLabel::new(path, false));
+                                        this.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
+                                            id: this.instance_id,
+                                            system_libraries: this.get_system_libraries_configuration(),
+                                        });
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }))
+                            .pixel_if(self.override_glfw_enabled, PxButtonKind::Secondary),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Checkbox::new("system_openal")
+                            .label(t::instance::openal_lib())
+                            .checked(self.override_openal_enabled)
+                            .on_click(cx.listener(|page, value, _, cx| {
+                                if page.override_openal_enabled != *value {
+                                    page.override_openal_enabled = *value;
+                                    page.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
+                                        id: page.instance_id,
+                                        system_libraries: page.get_system_libraries_configuration(),
+                                    });
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(
+                        PathLabel::button_opt(&self.override_openal_path, "select_openal")
+                            .disabled(!self.override_openal_enabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.select_file(
+                                    t::instance::select_openal_lib(),
+                                    |this, path| {
+                                        this.override_openal_path = path.map(|path| PathLabel::new(path, false));
+                                        this.backend_handle.send(MessageToBackend::SetInstanceSystemLibraries {
+                                            id: this.instance_id,
+                                            system_libraries: this.get_system_libraries_configuration(),
+                                        });
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }))
+                            .pixel_if(self.override_openal_enabled, PxButtonKind::Secondary),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Checkbox::new("wrapper_command")
+                            .label(t::instance::wrapper_command())
+                            .checked(wrapper_command_enabled)
+                            .on_click(cx.listener(|page, value, _, cx| {
+                                if page.wrapper_command_enabled != *value {
+                                    page.wrapper_command_enabled = *value;
+                                    page.backend_handle.send(MessageToBackend::SetInstanceWrapperCommand {
+                                        id: page.instance_id,
+                                        wrapper_command: page.get_wrapper_command_configuration(cx),
+                                    });
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(
+                        Textarea::new(&self.wrapper_command_input_state)
+                            .disabled(!wrapper_command_enabled)
+                            .pixel_field(cx),
+                    ),
             );
 
         #[cfg(target_os = "linux")]
-        let runtime_content = runtime_content.child(v_flex()
-            .gap_1()
-            .child(t::instance::linux::label())
-            .child(Checkbox::new("use_mangohud")
-                .label(t::instance::linux::use_mangohud())
-                .checked(self.use_mangohud && self.mangohud_available)
-                .disabled(!self.mangohud_available)
-                .on_click(cx.listener(|page, value, _, cx| {
-                    if page.use_mangohud != *value {
-                        page.use_mangohud = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
-                            id: page.instance_id,
-                            linux_wrapper: page.get_linux_wrapper_configuration()
-                        });
-                        cx.notify();
-                    }
-                })))
-            .child(Checkbox::new("use_gamemode")
-                .label(t::instance::linux::use_gamemode())
-                .checked(self.use_gamemode && self.gamemode_available)
-                .disabled(!self.gamemode_available)
-                .on_click(cx.listener(|page, value, _, cx| {
-                    if page.use_gamemode != *value {
-                        page.use_gamemode = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
-                            id: page.instance_id,
-                            linux_wrapper: page.get_linux_wrapper_configuration()
-                        });
-                        cx.notify();
-                    }
-                })))
-            .child(Checkbox::new("use_discrete_gpu")
-                .label(t::instance::linux::use_discrete_gpu())
-                .checked(self.use_discrete_gpu)
-                .on_click(cx.listener(|page, value, _, cx| {
-                    if page.use_discrete_gpu != *value {
-                        page.use_discrete_gpu = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
-                            id: page.instance_id,
-                            linux_wrapper: page.get_linux_wrapper_configuration()
-                        });
-                        cx.notify();
-                    }
-                })))
-            .child(Checkbox::new("disable_gl_threaded_optimizations")
-                .label(t::instance::linux::disable_gl_threaded_optimizations())
-                .checked(self.disable_gl_threaded_optimizations)
-                .on_click(cx.listener(|page, value, _, cx| {
-                    if page.disable_gl_threaded_optimizations != *value {
-                        page.disable_gl_threaded_optimizations = *value;
-                        page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
-                            id: page.instance_id,
-                            linux_wrapper: page.get_linux_wrapper_configuration()
-                        });
-                        cx.notify();
-                    }
-                })))
+        let runtime_content = runtime_content.child(
+            v_flex()
+                .gap_1()
+                .child(t::instance::linux::label())
+                .child(
+                    Checkbox::new("use_mangohud")
+                        .label(t::instance::linux::use_mangohud())
+                        .checked(self.use_mangohud && self.mangohud_available)
+                        .disabled(!self.mangohud_available)
+                        .on_click(cx.listener(|page, value, _, cx| {
+                            if page.use_mangohud != *value {
+                                page.use_mangohud = *value;
+                                page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
+                                    id: page.instance_id,
+                                    linux_wrapper: page.get_linux_wrapper_configuration(),
+                                });
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(
+                    Checkbox::new("use_gamemode")
+                        .label(t::instance::linux::use_gamemode())
+                        .checked(self.use_gamemode && self.gamemode_available)
+                        .disabled(!self.gamemode_available)
+                        .on_click(cx.listener(|page, value, _, cx| {
+                            if page.use_gamemode != *value {
+                                page.use_gamemode = *value;
+                                page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
+                                    id: page.instance_id,
+                                    linux_wrapper: page.get_linux_wrapper_configuration(),
+                                });
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(
+                    Checkbox::new("use_discrete_gpu")
+                        .label(t::instance::linux::use_discrete_gpu())
+                        .checked(self.use_discrete_gpu)
+                        .on_click(cx.listener(|page, value, _, cx| {
+                            if page.use_discrete_gpu != *value {
+                                page.use_discrete_gpu = *value;
+                                page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
+                                    id: page.instance_id,
+                                    linux_wrapper: page.get_linux_wrapper_configuration(),
+                                });
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(
+                    Checkbox::new("disable_gl_threaded_optimizations")
+                        .label(t::instance::linux::disable_gl_threaded_optimizations())
+                        .checked(self.disable_gl_threaded_optimizations)
+                        .on_click(cx.listener(|page, value, _, cx| {
+                            if page.disable_gl_threaded_optimizations != *value {
+                                page.disable_gl_threaded_optimizations = *value;
+                                page.backend_handle.send(MessageToBackend::SetInstanceLinuxWrapper {
+                                    id: page.instance_id,
+                                    linux_wrapper: page.get_linux_wrapper_configuration(),
+                                });
+                                cx.notify();
+                            }
+                        })),
+                ),
         );
 
         let actions_content = v_flex()
@@ -1123,118 +1323,171 @@ impl Render for InstanceSettingsSubpage {
             .overflow_y_scrollbar()
             .child(crate::labelled(
                 t::instance::folder(),
-                self.instance_root_label.button("relocate").on_click({
-                    let instance = self.instance.clone();
-                    let backend_handle = self.backend_handle.clone();
-                    move |_: &ClickEvent, _, cx| {
-                        let instance = instance.read(cx);
-                        let id = instance.id;
+                self.instance_root_label
+                    .button("relocate")
+                    .on_click({
+                        let instance = self.instance.clone();
+                        let backend_handle = self.backend_handle.clone();
+                        move |_: &ClickEvent, _, cx| {
+                            let instance = instance.read(cx);
+                            let id = instance.id;
 
-                        let receiver = cx.prompt_for_paths(PathPromptOptions {
-                            files: false,
-                            directories: true,
-                            multiple: false,
-                            prompt: Some(t::instance::select_empty_directory().into()),
-                        });
-                        let backend_handle = backend_handle.clone();
-                        cx.spawn(async move |_| {
-                            let Ok(Ok(Some(mut paths))) = receiver.await else {
-                                return;
-                            };
-                            if paths.is_empty() {
-                                return;
-                            }
-                            backend_handle.send(MessageToBackend::RelocateInstance { id, path: paths.swap_remove(0) });
-                        }).detach();
-                    }
-                }).pixel(PxButtonKind::Secondary)
+                            let receiver = cx.prompt_for_paths(PathPromptOptions {
+                                files: false,
+                                directories: true,
+                                multiple: false,
+                                prompt: Some(t::instance::select_empty_directory().into()),
+                            });
+                            let backend_handle = backend_handle.clone();
+                            cx.spawn(async move |_| {
+                                let Ok(Ok(Some(mut paths))) = receiver.await else {
+                                    return;
+                                };
+                                if paths.is_empty() {
+                                    return;
+                                }
+                                backend_handle.send(MessageToBackend::RelocateInstance {
+                                    id,
+                                    path: paths.swap_remove(0),
+                                });
+                            })
+                            .detach();
+                        }
+                    })
+                    .pixel(PxButtonKind::Secondary),
             ))
-            .child(Button::new("shortcut").label(t::instance::create_shortcut()).icon(PandoraIcon::ExternalLink).overflow_x_hidden().on_click({
-                let instance = self.instance.clone();
-                let backend_handle = self.backend_handle.clone();
-                move |_: &ClickEvent, _, cx| {
-                    let user_dirs = directories::UserDirs::new();
-                    let directory = user_dirs.as_ref()
-                        .and_then(directories::UserDirs::desktop_dir).unwrap_or(Path::new("."));
-                    let instance = instance.read(cx);
-                    let id = instance.id;
-                    let name = instance.name.clone();
+            .child(
+                Button::new("shortcut")
+                    .label(t::instance::create_shortcut())
+                    .icon(PandoraIcon::ExternalLink)
+                    .overflow_x_hidden()
+                    .on_click({
+                        let instance = self.instance.clone();
+                        let backend_handle = self.backend_handle.clone();
+                        move |_: &ClickEvent, _, cx| {
+                            let user_dirs = directories::UserDirs::new();
+                            let directory = user_dirs
+                                .as_ref()
+                                .and_then(directories::UserDirs::desktop_dir)
+                                .unwrap_or(Path::new("."));
+                            let instance = instance.read(cx);
+                            let id = instance.id;
+                            let name = instance.name.clone();
 
-                    #[cfg(target_os = "linux")]
-                    let suggested_name = format!("{name}.desktop");
-                    #[cfg(target_os = "windows")]
-                    let suggested_name = format!("{name}.lnk");
-                    #[cfg(target_os = "macos")]
-                    let suggested_name = format!("{name}.app");
+                            #[cfg(target_os = "linux")]
+                            let suggested_name = format!("{name}.desktop");
+                            #[cfg(target_os = "windows")]
+                            let suggested_name = format!("{name}.lnk");
+                            #[cfg(target_os = "macos")]
+                            let suggested_name = format!("{name}.app");
 
-                    let receiver = cx.prompt_for_new_path(directory, Some(&suggested_name));
-                    let backend_handle = backend_handle.clone();
-                    cx.spawn(async move |_| {
-                        let Ok(Ok(Some(path))) = receiver.await else {
-                            return;
-                        };
-                        backend_handle.send(MessageToBackend::CreateInstanceShortcut { id, path });
-                    }).detach();
-                }
-            }).pixel(PxButtonKind::Secondary))
-            .child(Button::new("duplicate")
-                .label(t::instance::duplicate::action())
-                .icon(PandoraIcon::Copy)
-                .overflow_x_hidden()
-                .on_click({
-                    let instance = self.instance.clone();
-                    let instances = self.data.instances.clone();
-                    let backend_handle = self.backend_handle.clone();
-                    move |_: &ClickEvent, window, cx| {
-                        let instance = instance.read(cx);
-                        crate::modals::duplicate_instance::open_duplicate_instance(instance.id, instance.name.clone(), instances.clone(), backend_handle.clone(), window, cx);
-                    }
-                }).pixel(PxButtonKind::Secondary)
+                            let receiver = cx.prompt_for_new_path(directory, Some(&suggested_name));
+                            let backend_handle = backend_handle.clone();
+                            cx.spawn(async move |_| {
+                                let Ok(Ok(Some(path))) = receiver.await else {
+                                    return;
+                                };
+                                backend_handle.send(MessageToBackend::CreateInstanceShortcut { id, path });
+                            })
+                            .detach();
+                        }
+                    })
+                    .pixel(PxButtonKind::Secondary),
             )
-            .child(Button::new("export")
-                .label(t::instance::export::action())
-                .icon(PandoraIcon::Archive)
-                .overflow_x_hidden()
-                .on_click({
-                    let instance = self.instance.clone();
-                    let backend_handle = self.backend_handle.clone();
-                    move |_: &ClickEvent, window, cx| {
-                        let instance = instance.read(cx);
-                        crate::modals::export_instance::open_export_instance(instance.id, instance.name.clone(), backend_handle.clone(), window, cx);
-                    }
-                }).pixel(PxButtonKind::Secondary)
+            .child(
+                Button::new("duplicate")
+                    .label(t::instance::duplicate::action())
+                    .icon(PandoraIcon::Copy)
+                    .overflow_x_hidden()
+                    .on_click({
+                        let instance = self.instance.clone();
+                        let instances = self.data.instances.clone();
+                        let backend_handle = self.backend_handle.clone();
+                        move |_: &ClickEvent, window, cx| {
+                            let instance = instance.read(cx);
+                            crate::modals::duplicate_instance::open_duplicate_instance(
+                                instance.id,
+                                instance.name.clone(),
+                                instances.clone(),
+                                backend_handle.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    })
+                    .pixel(PxButtonKind::Secondary),
             )
-            .child(Button::new("share")
-                .label(t::shared_pack::button())
-                .icon(PandoraIcon::Users)
-                .overflow_x_hidden()
-                .on_click({
-                    let instance = self.instance.clone();
-                    let backend_handle = self.backend_handle.clone();
-                    move |_: &ClickEvent, window, cx| {
-                        let instance = instance.read(cx);
-                        crate::modals::shared_pack::open(instance.id, instance.name.clone(), backend_handle.clone(), window, cx);
-                    }
-                }).pixel(PxButtonKind::Secondary)
+            .child(
+                Button::new("export")
+                    .label(t::instance::export::action())
+                    .icon(PandoraIcon::Archive)
+                    .overflow_x_hidden()
+                    .on_click({
+                        let instance = self.instance.clone();
+                        let backend_handle = self.backend_handle.clone();
+                        move |_: &ClickEvent, window, cx| {
+                            let instance = instance.read(cx);
+                            crate::modals::export_instance::open_export_instance(
+                                instance.id,
+                                instance.name.clone(),
+                                backend_handle.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    })
+                    .pixel(PxButtonKind::Secondary),
             )
-            .child(Button::new("delete").label(t::instance::delete()).icon(PandoraIcon::Trash2).overflow_x_hidden().danger().on_click({
-                let instance = self.instance.clone();
-                let backend_handle = self.backend_handle.clone();
-                move |click: &ClickEvent, window, cx| {
-                    let instance = instance.read(cx);
-                    let id = instance.id;
-                    let name = instance.name.clone();
+            .child(
+                Button::new("share")
+                    .label(t::shared_pack::button())
+                    .icon(PandoraIcon::Users)
+                    .overflow_x_hidden()
+                    .on_click({
+                        let instance = self.instance.clone();
+                        let backend_handle = self.backend_handle.clone();
+                        move |_: &ClickEvent, window, cx| {
+                            let instance = instance.read(cx);
+                            crate::modals::shared_pack::open(
+                                instance.id,
+                                instance.name.clone(),
+                                backend_handle.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    })
+                    .pixel(PxButtonKind::Secondary),
+            )
+            .child(
+                Button::new("delete")
+                    .label(t::instance::delete())
+                    .icon(PandoraIcon::Trash2)
+                    .overflow_x_hidden()
+                    .danger()
+                    .on_click({
+                        let instance = self.instance.clone();
+                        let backend_handle = self.backend_handle.clone();
+                        move |click: &ClickEvent, window, cx| {
+                            let instance = instance.read(cx);
+                            let id = instance.id;
+                            let name = instance.name.clone();
 
-                    if InterfaceConfig::get(cx).quick_delete_instance && click.modifiers().shift {
-                        backend_handle.send(bridge::message::MessageToBackend::DeleteInstance {
-                            id
-                        });
-                    } else {
-                        crate::modals::delete_instance::open_delete_instance(id, name, backend_handle.clone(), window, cx);
-                    }
-
-                }
-            }).pixel(PxButtonKind::Danger));
+                            if InterfaceConfig::get(cx).quick_delete_instance && click.modifiers().shift {
+                                backend_handle.send(bridge::message::MessageToBackend::DeleteInstance { id });
+                            } else {
+                                crate::modals::delete_instance::open_delete_instance(
+                                    id,
+                                    name,
+                                    backend_handle.clone(),
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }
+                    })
+                    .pixel(PxButtonKind::Danger),
+            );
 
         let sections = HorizontalSections::new()
             .size_full()
@@ -1244,17 +1497,14 @@ impl Render for InstanceSettingsSubpage {
             .child(runtime_content)
             .child(actions_content);
 
-        v_flex()
-            .p_4()
-            .size_full()
-            .child(header)
-            .child(div()
+        v_flex().p_4().size_full().child(header).child(
+            div()
                 .size_full()
                 .border_1()
                 .rounded(theme_radius)
                 .border_color(theme_border)
                 .bg(background)
-                .child(sections)
-            )
+                .child(sections),
+        )
     }
 }

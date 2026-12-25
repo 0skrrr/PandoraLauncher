@@ -17,7 +17,12 @@ pub trait PixelDialog: Sized {
 
 impl PixelDialog for Dialog {
     fn pixel_title(self, title: impl IntoElement, cx: &App) -> Self {
-        let heading = div().font_family(display_font(cx)).text_size(px(18.0)).line_height(px(22.0)).font_weight(FontWeight::MEDIUM).child(title);
+        let heading = div()
+            .font_family(display_font(cx))
+            .text_size(px(18.0))
+            .line_height(px(22.0))
+            .font_weight(FontWeight::MEDIUM)
+            .child(title);
         // Enter would close the dialog. Now it only presses the button that has the focus.
         let dialog = self.title(heading).on_ok(|_, _, cx| {
             cx.propagate();
@@ -28,9 +33,7 @@ impl PixelDialog for Dialog {
         }
         let theme = cx.theme();
         // The notched border comes from the pixel surface set in [`apply_pixel_surface`].
-        dialog
-            .border_0()
-            .bg(token_color("bg-elevated", cx).unwrap_or(theme.background))
+        dialog.border_0().bg(token_color("bg-elevated", cx).unwrap_or(theme.background))
     }
 
     fn submit_on_enter(self, input: &Entity<InputState>, submit: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -48,7 +51,8 @@ impl PixelDialog for Dialog {
 
 /// Hands the active theme's popup edge to gpui-component. Call it after every theme change.
 pub fn apply_pixel_surface(cx: &App) {
-    let (offset, shadow) = token_shadow("shadow-md", cx).map_or((px(0.0), transparent_black()), |(x, _, _, color)| (px(x), color));
+    let (offset, shadow) =
+        token_shadow("shadow-md", cx).map_or((px(0.0), transparent_black()), |(x, _, _, color)| (px(x), color));
     set_pixel_surface(is_pixel(cx).then(|| PixelSurface {
         step: token_px("pixel-step", 2.0, cx),
         border: token_color("border-strong", cx).unwrap_or(cx.theme().border),

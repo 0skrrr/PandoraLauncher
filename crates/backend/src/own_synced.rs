@@ -2,12 +2,22 @@
 //! user: the skin library, skin parts (see `skin_parts`), the skins they met (see `skins_met`), and
 //! the names of custom syncs (see `syncing`).
 
-use std::{collections::BTreeSet, io, path::{Path, PathBuf}, time::SystemTime};
+use std::{
+    collections::BTreeSet,
+    io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use bridge::message::SkinSyncState;
 use schema::backend_config::BackendConfig;
 
-use crate::{cloud_sync::{self, SyncState}, directories::LauncherDirectories, fs::unique_name, skin_parts, skins_met};
+use crate::{
+    cloud_sync::{self, SyncState},
+    directories::LauncherDirectories,
+    fs::unique_name,
+    skin_parts, skins_met,
+};
 
 pub const FOLDER: &str = ".pandora";
 /// The skin library in it.
@@ -21,7 +31,9 @@ pub fn is_own(relative: &str) -> bool {
 /// Whether the user turned the sync of this path off. If it's turned on again, both sides are put
 /// together as if they were never synced.
 pub fn is_off(relative: &str, config: &BackendConfig) -> bool {
-    let Some(own) = relative.strip_prefix(FOLDER).and_then(|rest| rest.strip_prefix('/')) else { return false };
+    let Some(own) = relative.strip_prefix(FOLDER).and_then(|rest| rest.strip_prefix('/')) else {
+        return false;
+    };
     match own.split('/').next() {
         Some(SKINS | skin_parts::FOLDER) => config.skins_sync_off,
         Some(skins_met::SYNCED | skins_met::INSTANCES | skins_met::NAMES) => config.skins_met_sync_off,
@@ -31,13 +43,28 @@ pub fn is_off(relative: &str, config: &BackendConfig) -> bool {
 
 /// Adds how it's going with the skins.
 pub fn add_skins(state: &mut bridge::message::SyncState, config: &BackendConfig, directories: &LauncherDirectories) {
-    let last = if config.cloud_folder.is_some() { cloud_sync::load_state(directories) } else { SyncState::default() };
+    let last = if config.cloud_folder.is_some() {
+        cloud_sync::load_state(directories)
+    } else {
+        SyncState::default()
+    };
     let count = |folder: &str, off: bool| {
-        let files = cloud_sync::scan(&directories.own_synced_dir.join(folder)).map(|scan| scan.files).unwrap_or_default();
-        let synced = files.iter().filter(|(path, stamp)| {
-            last.files.get(&format!("{FOLDER}/{folder}/{path}")).is_some_and(|last| last.same_as(stamp))
-        }).count();
-        SkinSyncState { enabled: !off, synced, total: files.len() }
+        let files = cloud_sync::scan(&directories.own_synced_dir.join(folder))
+            .map(|scan| scan.files)
+            .unwrap_or_default();
+        let synced = files
+            .iter()
+            .filter(|(path, stamp)| {
+                last.files
+                    .get(&format!("{FOLDER}/{folder}/{path}"))
+                    .is_some_and(|last| last.same_as(stamp))
+            })
+            .count();
+        SkinSyncState {
+            enabled: !off,
+            synced,
+            total: files.len(),
+        }
     };
     state.skins = count(SKINS, config.skins_sync_off);
     state.skins_met = count(skins_met::SYNCED, config.skins_met_sync_off);
@@ -57,8 +84,13 @@ pub fn move_skin_library(directories: &LauncherDirectories) {
         }
         for file in std::fs::read_dir(&old)? {
             let file = file?;
-            if let Some(name) = file.file_name().to_str() && file.file_type()?.is_file() {
-                crate::fs::rename_with_fallback_across_devices(&file.path(), &new.join(&*unique_name(new, name, false)))?;
+            if let Some(name) = file.file_name().to_str()
+                && file.file_type()?.is_file()
+            {
+                crate::fs::rename_with_fallback_across_devices(
+                    &file.path(),
+                    &new.join(&*unique_name(new, name, false)),
+                )?;
             }
         }
         // Something else can be in it.
@@ -78,7 +110,9 @@ pub fn prepare(directories: &LauncherDirectories, cloud: &Path, state: &SyncStat
         skins_met::share(directories, &cloud);
     }
     for folder in [SKINS, skin_parts::FOLDER] {
-        if !config.skins_sync_off && let Err(err) = keep_both_skins(directories, folder, &cloud, state) {
+        if !config.skins_sync_off
+            && let Err(err) = keep_both_skins(directories, folder, &cloud, state)
+        {
             log::error!("Can't compare {folder} with the one in the cloud folder: {err}");
         }
     }
@@ -99,9 +133,17 @@ fn skins_in(folder: &Path) -> io::Result<Vec<Skin>> {
     for file in std::fs::read_dir(folder)? {
         let file = file?;
         let metadata = file.metadata()?;
-        if let Ok(name) = file.file_name().into_string() && metadata.is_file() {
+        if let Ok(name) = file.file_name().into_string()
+            && metadata.is_file()
+        {
             let key = normalizer.normalize(&name).to_lowercase();
-            skins.push(Skin { key, name, path: file.path(), size: metadata.len(), modified: metadata.modified()? });
+            skins.push(Skin {
+                key,
+                name,
+                path: file.path(),
+                size: metadata.len(),
+                modified: metadata.modified()?,
+            });
         }
     }
     Ok(skins)
@@ -115,8 +157,19 @@ fn keep_both_skins(directories: &LauncherDirectories, folder: &str, cloud: &Path
     if !cloud.is_dir() || !here.is_dir() {
         return Ok(());
     }
-    let synced: BTreeSet<String> = state.files.keys()
-        .filter_map(|path| Some(path.strip_prefix(FOLDER)?.strip_prefix('/')?.strip_prefix(folder)?.strip_prefix('/')?.to_lowercase())).collect();
+    let synced: BTreeSet<String> = state
+        .files
+        .keys()
+        .filter_map(|path| {
+            Some(
+                path.strip_prefix(FOLDER)?
+                    .strip_prefix('/')?
+                    .strip_prefix(folder)?
+                    .strip_prefix('/')?
+                    .to_lowercase(),
+            )
+        })
+        .collect();
     let cloud_skins = skins_in(cloud)?;
     let skins = skins_in(here)?;
     let mut taken: BTreeSet<String> = skins.iter().chain(&cloud_skins).map(|skin| skin.key.clone()).collect();
@@ -124,9 +177,13 @@ fn keep_both_skins(directories: &LauncherDirectories, folder: &str, cloud: &Path
 
     for skin in skins.iter().filter(|skin| !synced.contains(&skin.key)) {
         let bytes = std::fs::read(&skin.path)?;
-        let is_same = |other: &&Skin| other.size == skin.size && std::fs::read(&other.path).is_ok_and(|other| other == bytes);
+        let is_same =
+            |other: &&Skin| other.size == skin.size && std::fs::read(&other.path).is_ok_and(|other| other == bytes);
         // The one with the same name first.
-        let same = cloud_skins.iter().filter(|other| other.key == skin.key).find(is_same)
+        let same = cloud_skins
+            .iter()
+            .filter(|other| other.key == skin.key)
+            .find(is_same)
             .or_else(|| cloud_skins.iter().filter(|other| !here_keys.contains(&other.key)).find(is_same));
         if let Some(same) = same {
             let path = here.join(&same.name);
@@ -138,7 +195,9 @@ fn keep_both_skins(directories: &LauncherDirectories, folder: &str, cloud: &Path
             std::fs::File::options().write(true).open(path)?.set_modified(same.modified)?;
         } else if cloud_skins.iter().any(|other| other.key == skin.key) {
             let (stem, extension) = skin.name.rsplit_once('.').unwrap_or((&skin.name, "png"));
-            let free = (2..).map(|number| format!("{stem} ({number}).{extension}")).find(|name| taken.insert(name.to_lowercase()));
+            let free = (2..)
+                .map(|number| format!("{stem} ({number}).{extension}"))
+                .find(|name| taken.insert(name.to_lowercase()));
             std::fs::rename(&skin.path, here.join(free.unwrap_or_default()))?;
         }
     }
@@ -150,7 +209,11 @@ mod tests {
     use std::{collections::BTreeMap, sync::Arc};
 
     use super::*;
-    use crate::{cloud_sync::{SyncSummary, two_way_sync}, recently_deleted::FileBatch, world_scan::tests::TempDir};
+    use crate::{
+        cloud_sync::{SyncSummary, two_way_sync},
+        recently_deleted::FileBatch,
+        world_scan::tests::TempDir,
+    };
 
     struct Computer {
         directories: LauncherDirectories,
@@ -163,7 +226,13 @@ mod tests {
         fn try_sync(&mut self) -> io::Result<SyncSummary> {
             prepare(&self.directories, &self.cloud, &self.state, &self.config);
             let synced = self.directories.synced_dir.clone();
-            two_way_sync(&synced, &self.cloud, &mut self.state, &|path| is_off(path, &self.config), &FileBatch::new(&self.directories, &synced, "Synced files".into()))
+            two_way_sync(
+                &synced,
+                &self.cloud,
+                &mut self.state,
+                &|path| is_off(path, &self.config),
+                &FileBatch::new(&self.directories, &synced, "Synced files".into()),
+            )
         }
 
         fn sync(&mut self) {
@@ -176,14 +245,18 @@ mod tests {
         }
 
         fn skins(&self) -> BTreeMap<String, String> {
-            std::fs::read_dir(&self.directories.skin_library_dir).unwrap().flatten()
-                .map(|file| (file.file_name().into_string().unwrap(), std::fs::read_to_string(file.path()).unwrap())).collect()
+            std::fs::read_dir(&self.directories.skin_library_dir)
+                .unwrap()
+                .flatten()
+                .map(|file| (file.file_name().into_string().unwrap(), std::fs::read_to_string(file.path()).unwrap()))
+                .collect()
         }
 
         fn meet(&self, name: &str, shade: u8) {
             let mut bytes = Vec::new();
             image::RgbaImage::from_pixel(64, 64, image::Rgba([shade, 0, 0, 255]))
-                .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+                .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+                .unwrap();
             write(&self.directories.assets_root_dir.join("skins").join(&name[..2]).join(name), &bytes);
         }
 
@@ -193,18 +266,34 @@ mod tests {
 
         /// The skins that were met, with the instance and players.
         fn met(&self) -> Vec<String> {
-            let mut met: Vec<_> = crate::skins_met::list(&self.directories).into_iter().map(|met| {
-                format!("{} {} {}", met.path.file_name().unwrap().to_str().unwrap(), met.instance.as_deref().unwrap_or("-"), met.players.join("+"))
-            }).collect();
+            let mut met: Vec<_> = crate::skins_met::list(&self.directories)
+                .into_iter()
+                .map(|met| {
+                    format!(
+                        "{} {} {}",
+                        met.path.file_name().unwrap().to_str().unwrap(),
+                        met.instance.as_deref().unwrap_or("-"),
+                        met.players.join("+")
+                    )
+                })
+                .collect();
             met.sort();
             met
         }
 
         fn custom(&self) -> Vec<(String, bool)> {
-            let mut instances = crate::BackendStateInstances { instances: Default::default(), instances_generation: 0 };
-            let state = crate::syncing::get_sync_state(&self.config.sync_targets, &mut instances, &self.directories).unwrap();
-            state.targets.into_iter().filter(|(name, target)| crate::syncing::is_custom(name, target.is_file))
-                .map(|(name, target)| (name.to_string(), target.enabled)).collect()
+            let mut instances = crate::BackendStateInstances {
+                instances: Default::default(),
+                instances_generation: 0,
+            };
+            let state =
+                crate::syncing::get_sync_state(&self.config.sync_targets, &mut instances, &self.directories).unwrap();
+            state
+                .targets
+                .into_iter()
+                .filter(|(name, target)| crate::syncing::is_custom(name, target.is_file))
+                .map(|(name, target)| (name.to_string(), target.enabled))
+                .collect()
         }
 
         fn trash_is_empty(&self) -> bool {
@@ -228,7 +317,12 @@ mod tests {
         ["mac", "pc"].map(|name| {
             let directories = LauncherDirectories::new(temp.path().join(name).into());
             move_skin_library(&directories);
-            Computer { directories, cloud: cloud.clone(), state: SyncState::default(), config: BackendConfig::default() }
+            Computer {
+                directories,
+                cloud: cloud.clone(),
+                state: SyncState::default(),
+                config: BackendConfig::default(),
+            }
         })
     }
 
@@ -263,7 +357,12 @@ mod tests {
         mac.sync();
         pc.sync();
         mac.sync();
-        let all = map(&[("Me.png", "mac"), ("me (2).png", "pc!"), ("both.png", "same"), ("a.png", "twin")]);
+        let all = map(&[
+            ("Me.png", "mac"),
+            ("me (2).png", "pc!"),
+            ("both.png", "same"),
+            ("a.png", "twin"),
+        ]);
         assert_eq!((mac.skins(), pc.skins()), (all.clone(), all));
         assert!(mac.trash_is_empty() && pc.trash_is_empty());
 
@@ -332,9 +431,24 @@ mod tests {
         mac.sync();
         pc.sync();
         mac.sync();
-        let list = |entries: &[(&str, bool)]| entries.iter().map(|(name, on)| (name.to_string(), *on)).collect::<Vec<_>>();
-        assert_eq!(mac.custom(), list(&[("config/some mod", true), ("notes.txt", false), ("replay_recordings", true)]));
-        assert_eq!(pc.custom(), list(&[("config/some mod", false), ("notes.txt", true), ("replay_recordings", true)]));
+        let list =
+            |entries: &[(&str, bool)]| entries.iter().map(|(name, on)| (name.to_string(), *on)).collect::<Vec<_>>();
+        assert_eq!(
+            mac.custom(),
+            list(&[
+                ("config/some mod", true),
+                ("notes.txt", false),
+                ("replay_recordings", true)
+            ])
+        );
+        assert_eq!(
+            pc.custom(),
+            list(&[
+                ("config/some mod", false),
+                ("notes.txt", true),
+                ("replay_recordings", true)
+            ])
+        );
         assert!(mac.trash_is_empty() && pc.trash_is_empty());
 
         // It stays in the list when it's turned off, until it's removed.

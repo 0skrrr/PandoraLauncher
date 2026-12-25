@@ -4,7 +4,12 @@
 //! The ids are kept in `dependencies.json` in the instance folder. Mods that were added before
 //! this file existed, or by hand, count as wanted and are never offered for removal.
 
-use std::{collections::{BTreeSet, HashSet}, io, path::{Path, PathBuf}, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashSet},
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use bridge::{
     dependencies::UnusedMod,
@@ -31,11 +36,13 @@ fn load(instance_folder: &Path) -> BTreeSet<String> {
 /// Every mod file with what it says about itself, also the ones that are off.
 fn read_mods(mods_folder: &Path) -> Vec<(String, ModFile)> {
     let entries = std::fs::read_dir(mods_folder).into_iter().flatten().flatten();
-    entries.filter_map(|entry| {
-        let file = entry.file_name().into_string().ok()?;
-        file.to_lowercase().trim_end_matches(".disabled").ends_with(".jar").then_some(())?;
-        Some((file, read_mod(&entry.path())?))
-    }).collect()
+    entries
+        .filter_map(|entry| {
+            let file = entry.file_name().into_string().ok()?;
+            file.to_lowercase().trim_end_matches(".disabled").ends_with(".jar").then_some(())?;
+            Some((file, read_mod(&entry.path())?))
+        })
+        .collect()
 }
 
 fn read_mod(path: &Path) -> Option<ModFile> {
@@ -46,15 +53,24 @@ fn read_mod(path: &Path) -> Option<ModFile> {
 
 /// The mods in `dependencies` that no other mod needs, except mods that aren't needed themselves.
 fn unused<'a>(mods: &[&'a (String, ModFile)], dependencies: &BTreeSet<String>) -> HashSet<&'a str> {
-    let mut unused: HashSet<&str> = mods.iter()
+    let mut unused: HashSet<&str> = mods
+        .iter()
         .filter(|(_, mod_file)| mod_file.id.as_ref().is_some_and(|id| dependencies.contains(id)))
-        .map(|(file, _)| file.as_str()).collect();
+        .map(|(file, _)| file.as_str())
+        .collect();
     loop {
-        let needed: Vec<&str> = mods.iter().filter(|(file, mod_file)| {
-            unused.contains(file.as_str()) && mods.iter().any(|(other, other_file)| {
-                other != file && !unused.contains(other.as_str()) && !other_file.needs.is_disjoint(&mod_file.provides)
+        let needed: Vec<&str> = mods
+            .iter()
+            .filter(|(file, mod_file)| {
+                unused.contains(file.as_str())
+                    && mods.iter().any(|(other, other_file)| {
+                        other != file
+                            && !unused.contains(other.as_str())
+                            && !other_file.needs.is_disjoint(&mod_file.provides)
+                    })
             })
-        }).map(|(file, _)| file.as_str()).collect();
+            .map(|(file, _)| file.as_str())
+            .collect();
         if needed.is_empty() {
             return unused;
         }
@@ -63,14 +79,21 @@ fn unused<'a>(mods: &[&'a (String, ModFile)], dependencies: &BTreeSet<String>) -
 }
 
 /// The dependencies that aren't used any more now that the mods in `deleted` are gone.
-fn newly_unused(mods: &[(String, ModFile)], deleted: &[(String, ModFile)], dependencies: &BTreeSet<String>) -> Vec<UnusedMod> {
+fn newly_unused(
+    mods: &[(String, ModFile)],
+    deleted: &[(String, ModFile)],
+    dependencies: &BTreeSet<String>,
+) -> Vec<UnusedMod> {
     let before = unused(&mods.iter().chain(deleted).collect::<Vec<_>>(), dependencies);
     let now = unused(&mods.iter().collect::<Vec<_>>(), dependencies);
-    let mut found: Vec<UnusedMod> = mods.iter().filter(|(file, _)| now.contains(file.as_str()) && !before.contains(file.as_str()))
+    let mut found: Vec<UnusedMod> = mods
+        .iter()
+        .filter(|(file, _)| now.contains(file.as_str()) && !before.contains(file.as_str()))
         .map(|(file, mod_file)| UnusedMod {
             file: file.as_str().into(),
             name: mod_file.name.as_deref().unwrap_or(file).into(),
-        }).collect();
+        })
+        .collect();
     found.sort_by_cached_key(|unused| unused.name.to_lowercase());
     found
 }
@@ -100,7 +123,8 @@ pub fn remember(instance: &Instance, added: &[(Option<Arc<str>>, ContentInstallR
         }
     }
     if dependencies != before {
-        let result = serde_json::to_vec(&dependencies).map_err(io::Error::other)
+        let result = serde_json::to_vec(&dependencies)
+            .map_err(io::Error::other)
             .and_then(|json| crate::fs::write_safe(&instance.root_path.join(FILE), &json));
         if let Err(err) = result {
             log::warn!("Unable to remember the dependencies of {}: {err}", instance.name);
@@ -126,8 +150,10 @@ impl Deletion {
 
     /// Call this before the file is deleted.
     pub fn before_delete(&mut self, path: &Path) {
-        if !self.dependencies.is_empty() && path.starts_with(&self.mods_folder)
-            && let Some(mod_file) = read_mod(path) && let Some(file) = path.file_name()
+        if !self.dependencies.is_empty()
+            && path.starts_with(&self.mods_folder)
+            && let Some(mod_file) = read_mod(path)
+            && let Some(file) = path.file_name()
         {
             self.deleted.push((file.to_string_lossy().into_owned(), mod_file));
         }
@@ -175,12 +201,15 @@ mod tests {
     use super::*;
 
     fn mod_file(id: &str, inside: &[&str], needs: &[&str]) -> (String, ModFile) {
-        (format!("{id}.jar"), ModFile {
-            id: Some(id.into()),
-            name: None,
-            provides: inside.iter().chain([&id]).map(|id| id.to_string()).collect(),
-            needs: needs.iter().map(|id| id.to_string()).collect(),
-        })
+        (
+            format!("{id}.jar"),
+            ModFile {
+                id: Some(id.into()),
+                name: None,
+                provides: inside.iter().chain([&id]).map(|id| id.to_string()).collect(),
+                needs: needs.iter().map(|id| id.to_string()).collect(),
+            },
+        )
     }
 
     fn newly_unused_files(mods: &[(String, ModFile)], delete: &[&str], dependencies: &[&str]) -> Vec<String> {
@@ -188,12 +217,17 @@ mod tests {
         let (mut kept, mut deleted) = (Vec::new(), Vec::new());
         for (file, mod_file) in mods {
             let mod_file = ModFile {
-                id: mod_file.id.clone(), name: None, provides: mod_file.provides.clone(), needs: mod_file.needs.clone(),
+                id: mod_file.id.clone(),
+                name: None,
+                provides: mod_file.provides.clone(),
+                needs: mod_file.needs.clone(),
             };
             if is_deleted(file) { &mut deleted } else { &mut kept }.push((file.clone(), mod_file));
         }
         newly_unused(&kept, &deleted, &dependencies.iter().map(|id| id.to_string()).collect())
-            .into_iter().map(|unused| unused.file.trim_end_matches(".jar").to_string()).collect()
+            .into_iter()
+            .map(|unused| unused.file.trim_end_matches(".jar").to_string())
+            .collect()
     }
 
     #[test]
@@ -208,7 +242,10 @@ mod tests {
         let dependencies = ["fabric-api", "cloth-config", "architectury"];
         // Sodium still needs something inside Fabric API.
         assert_eq!(newly_unused_files(&mods, &["rei"], &dependencies), ["architectury", "cloth-config"]);
-        assert_eq!(newly_unused_files(&mods, &["rei", "sodium"], &dependencies), ["architectury", "cloth-config", "fabric-api"]);
+        assert_eq!(
+            newly_unused_files(&mods, &["rei", "sodium"], &dependencies),
+            ["architectury", "cloth-config", "fabric-api"]
+        );
         assert!(newly_unused_files(&mods, &["sodium"], &dependencies).is_empty());
         // Mods that were added by hand stay.
         assert_eq!(newly_unused_files(&mods, &["rei", "sodium"], &["architectury"]), ["architectury"]);
@@ -217,14 +254,23 @@ mod tests {
     #[test]
     fn only_asks_about_what_this_deletion_changed() {
         // Nothing says that it needs "lib", so deleting something else isn't the reason to remove it.
-        let mods = [mod_file("lib", &[], &[]), mod_file("a", &[], &[]), mod_file("b", &[], &["api"]), mod_file("api", &[], &[])];
+        let mods = [
+            mod_file("lib", &[], &[]),
+            mod_file("a", &[], &[]),
+            mod_file("b", &[], &["api"]),
+            mod_file("api", &[], &[]),
+        ];
         assert!(newly_unused_files(&mods, &["a"], &["lib", "api"]).is_empty());
         assert_eq!(newly_unused_files(&mods, &["b"], &["lib", "api"]), ["api"]);
     }
 
     #[test]
     fn dependencies_that_need_each_other_are_unused_together() {
-        let mods = [mod_file("x", &[], &["y"]), mod_file("y", &[], &["x"]), mod_file("a", &[], &["x"])];
+        let mods = [
+            mod_file("x", &[], &["y"]),
+            mod_file("y", &[], &["x"]),
+            mod_file("a", &[], &["x"]),
+        ];
         assert_eq!(newly_unused_files(&mods, &["a"], &["x", "y"]), ["x", "y"]);
     }
 }

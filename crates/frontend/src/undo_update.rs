@@ -29,7 +29,10 @@ fn last_update(id: InstanceID, cx: &App) -> Option<&LastUpdate> {
 pub fn menu_item(id: InstanceID, data: &DataEntities, cx: &App) -> Option<PopupMenuItem> {
     let count = last_update(id, cx)?.count;
     let backend_handle = data.backend_handle.clone();
-    Some(PopupMenuItem::new(t::undo_update::menu(count)).on_click(move |_, _, _| backend_handle.send(MessageToBackend::UndoLastUpdate { id })))
+    Some(
+        PopupMenuItem::new(t::undo_update::menu(count))
+            .on_click(move |_, _, _| backend_handle.send(MessageToBackend::UndoLastUpdate { id })),
+    )
 }
 
 /// Offered when the game crashes, because an update may be the reason.
@@ -37,10 +40,14 @@ pub fn crash_hint(id: InstanceID, data: &DataEntities, cx: &App) -> Option<impl 
     let last_update = last_update(id, cx)?;
     let date = last_update.date.get(..16)?.replace('.', ":");
     let backend_handle = data.backend_handle.clone();
-    Some(v_flex().gap_2().items_start()
-        .child(t::undo_update::crash_hint(&date))
-        .child(PxButton::new("crash-undo-update").label(t::undo_update::menu(last_update.count)).on_click(move |_, window, cx| {
-            backend_handle.send(MessageToBackend::UndoLastUpdate { id });
-            window.close_dialog(cx);
-        })))
+    Some(
+        v_flex().gap_2().items_start().child(t::undo_update::crash_hint(&date)).child(
+            PxButton::new("crash-undo-update")
+                .label(t::undo_update::menu(last_update.count))
+                .on_click(move |_, window, cx| {
+                    backend_handle.send(MessageToBackend::UndoLastUpdate { id });
+                    window.close_dialog(cx);
+                }),
+        ),
+    )
 }

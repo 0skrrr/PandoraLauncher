@@ -6,7 +6,10 @@
 
 use bridge::instance::InstanceStatus;
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{ActiveTheme as _, Icon, InteractiveElementExt, WindowExt, h_flex, menu::ContextMenuExt, scroll::ScrollableElement, tooltip::Tooltip, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Icon, InteractiveElementExt, WindowExt, h_flex, menu::ContextMenuExt, scroll::ScrollableElement,
+    tooltip::Tooltip, v_flex,
+};
 
 use super::{LauncherUI, PageType};
 use crate::{
@@ -30,12 +33,28 @@ fn place_of(page: &PageType) -> Option<PageType> {
         PageType::Modrinth { .. } | PageType::Curseforge { .. } | PageType::ModrinthProject { .. } => {
             PageType::Modrinth { installing_for: None }
         },
-        PageType::Library | PageType::Screenshots | PageType::SkinsMet | PageType::SkinEditor | PageType::Bedrock | PageType::BedrockBrowse | PageType::Import | PageType::Syncing | PageType::Skins => PageType::Library,
+        PageType::Library
+        | PageType::Screenshots
+        | PageType::SkinsMet
+        | PageType::SkinEditor
+        | PageType::Bedrock
+        | PageType::BedrockBrowse
+        | PageType::Import
+        | PageType::Syncing
+        | PageType::Skins => PageType::Library,
     })
 }
 
 /// One row of the sidebar: a nav place or a pinned instance.
-fn nav_item(id: impl Into<ElementId>, icon: AnyElement, label: SharedString, selected: bool, iconized: bool, trailing: Option<AnyElement>, cx: &App) -> Stateful<Div> {
+fn nav_item(
+    id: impl Into<ElementId>,
+    icon: AnyElement,
+    label: SharedString,
+    selected: bool,
+    iconized: bool,
+    trailing: Option<AnyElement>,
+    cx: &App,
+) -> Stateful<Div> {
     let id: ElementId = id.into();
     let group: SharedString = format!("nav-{id:?}").into();
     let theme = cx.theme();
@@ -47,10 +66,19 @@ fn nav_item(id: impl Into<ElementId>, icon: AnyElement, label: SharedString, sel
     let step = px(crate::theme_file::ThemeExtras::get(cx).pixel_step);
 
     let frame = if selected {
-        Frame::new(FrameColors { fill: Some(active), ..Default::default() })
+        Frame::new(FrameColors {
+            fill: Some(active),
+            ..Default::default()
+        })
     } else {
-        Frame::new(FrameColors { fill: Some(transparent_black()), ..Default::default() })
-            .hover(FrameColors { fill: Some(hover), ..Default::default() })
+        Frame::new(FrameColors {
+            fill: Some(transparent_black()),
+            ..Default::default()
+        })
+        .hover(FrameColors {
+            fill: Some(hover),
+            ..Default::default()
+        })
     };
 
     let content = h_flex()
@@ -79,19 +107,30 @@ fn nav_item(id: impl Into<ElementId>, icon: AnyElement, label: SharedString, sel
         .group(group)
         .when(!iconized, |this| this.w_full())
         .cursor_pointer()
-        .when(iconized, |this| this.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx)))
+        .when(iconized, |this| {
+            this.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+        })
 }
 
 /// A nav icon: 24px pixel icons drawn 1:1, 16px line icons.
 fn nav_icon(icon: PandoraIcon, color: Option<Hsla>, cx: &App) -> AnyElement {
     let size = if is_pixel(cx) { px(24.0) } else { px(16.0) };
-    Icon::new(icon).size(size).when_some(color, |this, color| this.text_color(color)).into_any_element()
+    Icon::new(icon)
+        .size(size)
+        .when_some(color, |this, color| this.text_color(color))
+        .into_any_element()
 }
 
 impl LauncherUI {
     /// Builds the whole sidebar. Always returns `Some`; the `Option` keeps the hook in `ui.rs`
     /// to one `if let` in front of the old sidebar code.
-    pub(super) fn render_shell_sidebar(&mut self, page_type: &PageType, iconized: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_shell_sidebar(
+        &mut self,
+        page_type: &PageType,
+        iconized: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let config = InterfaceConfig::get(cx);
         let show_icons = config.show_sidebar_icons || iconized;
         let selected_place = place_of(page_type);
@@ -107,23 +146,38 @@ impl LauncherUI {
         let mut nav = v_flex().gap(px(2.0)).when(iconized, |this| this.items_center());
         for (label, icon, page) in places {
             let selected = selected_place.as_ref() == Some(&page) && !self.is_pinned_page(page_type, cx);
-            let icon = if show_icons { nav_icon(icon, selected.then_some(accent).flatten(), cx) } else { div().into_any_element() };
+            let icon = if show_icons {
+                nav_icon(icon, selected.then_some(accent).flatten(), cx)
+            } else {
+                div().into_any_element()
+            };
             let item = nav_item(label, icon, label.into(), selected, iconized, None, cx);
-            nav = nav.child(keyboard_focus(item, label.into(), window, cx).on_click(cx.listener(move |launcher, _, window, cx| {
-                launcher.switch_page(page.clone(), &[], window, cx);
-            })));
+            nav = nav.child(keyboard_focus(item, label.into(), window, cx).on_click(cx.listener(
+                move |launcher, _, window, cx| {
+                    launcher.switch_page(page.clone(), &[], window, cx);
+                },
+            )));
         }
 
         let mut pinned = v_flex().gap(px(2.0)).when(iconized, |this| this.items_center());
         let mut instances = crate::instance_menu::pinned(&self.data, cx);
-        let heading = if instances.is_empty() { t::shell::recent() } else { t::shell::pinned() };
+        let heading = if instances.is_empty() {
+            t::shell::recent()
+        } else {
+            t::shell::pinned()
+        };
         if instances.is_empty() {
             instances = self.recent_instances.to_vec();
         }
         if !instances.is_empty() {
             if !iconized {
                 pinned = pinned.child(
-                    div().px(px(10.0)).pb_1().font_family(display_font(cx)).text_size(px(12.0)).font_weight(FontWeight::MEDIUM)
+                    div()
+                        .px(px(10.0))
+                        .pb_1()
+                        .font_family(display_font(cx))
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(token_color("text-faint", cx).unwrap_or(cx.theme().muted_foreground))
                         .child(heading),
                 );
@@ -134,25 +188,54 @@ impl LauncherUI {
                 let selected = *page_type == PageType::InstancePage { name: name.clone() };
                 let size_px = px(art_size as f32);
                 let art = if let Some(icon) = instance.icon.clone() {
-                    let transform = png_render_cache::ImageTransformation::Resize { width: art_size, height: art_size };
+                    let transform = png_render_cache::ImageTransformation::Resize {
+                        width: art_size,
+                        height: art_size,
+                    };
                     png_render_cache::render_with_transform(icon, transform, cx)
-                        .size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                        .size(size_px)
+                        .min_w(size_px)
+                        .min_h(size_px)
+                        .into_any_element()
                 } else {
-                    let icon_path = instance.configuration.instance_fallback_icon.map(|s| s.as_str()).unwrap_or("icons/box.svg");
-                    Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                    let icon_path = instance
+                        .configuration
+                        .instance_fallback_icon
+                        .map(|s| s.as_str())
+                        .unwrap_or("icons/box.svg");
+                    Icon::default()
+                        .path(crate::icon::themed_icon_path(icon_path))
+                        .size(size_px)
+                        .min_w(size_px)
+                        .min_h(size_px)
+                        .into_any_element()
                 };
                 let running = matches!(instance.status, InstanceStatus::Running | InstanceStatus::Launching);
                 let dot = running.then(|| {
                     let color = token_color("success", cx).unwrap_or(cx.theme().success);
-                    div().size(px(6.0)).flex_none().bg(color).when(!is_pixel(cx), |this| this.rounded_full()).into_any_element()
+                    div()
+                        .size(px(6.0))
+                        .flex_none()
+                        .bg(color)
+                        .when(!is_pixel(cx), |this| this.rounded_full())
+                        .into_any_element()
                 });
                 let item = nav_item(name.clone(), art, name.clone(), selected, iconized, dot, cx);
-                pinned = pinned.child(keyboard_focus(item, name.clone().into(), window, cx).on_click(cx.listener(move |launcher, _, window, cx| {
-                    launcher.switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx);
-                })).context_menu({
-                    let (instance, data) = (instance.clone(), self.data.clone());
-                    move |menu, _, cx| crate::instance_menu::build(menu, &instance, &data, cx)
-                }));
+                pinned = pinned.child(
+                    keyboard_focus(item, name.clone().into(), window, cx)
+                        .on_click(cx.listener(move |launcher, _, window, cx| {
+                            launcher.switch_page(
+                                PageType::InstancePage { name: name.clone() },
+                                &[PageType::Instances],
+                                window,
+                                cx,
+                            );
+                        }))
+                        .context_menu({
+                            let (instance, data) = (instance.clone(), self.data.clone());
+                            move |menu, _, cx| crate::instance_menu::build(menu, &instance, &data, cx)
+                        }),
+                );
             }
         }
 
@@ -165,7 +248,9 @@ impl LauncherUI {
             .child(pinned)
             .overflow_y_scrollbar();
 
-        let sidebar_bg = token_color("sidebar", cx).unwrap_or(cx.theme().sidebar).opacity(InterfaceConfig::get(cx).bg_opacity());
+        let sidebar_bg = token_color("sidebar", cx)
+            .unwrap_or(cx.theme().sidebar)
+            .opacity(InterfaceConfig::get(cx).bg_opacity());
         let border = token_color("border", cx).unwrap_or(cx.theme().border);
         let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
 
@@ -190,7 +275,11 @@ impl LauncherUI {
         match page_type {
             PageType::InstancePage { name } => {
                 let pinned = crate::instance_menu::pinned(&self.data, cx);
-                let shown = if pinned.is_empty() { &self.recent_instances[..] } else { &pinned[..] };
+                let shown = if pinned.is_empty() {
+                    &self.recent_instances[..]
+                } else {
+                    &pinned[..]
+                };
                 shown.iter().any(|instance| &instance.name == name)
             },
             _ => false,
@@ -205,10 +294,20 @@ impl LauncherUI {
             .id("sidebar-header")
             .window_control_area(WindowControlArea::Drag)
             .on_mouse_down_out(window.listener_for(&drag_state, |state, _, _, _| state.should_move = false))
-            .when(cfg!(target_os = "linux"), |this| this.on_double_click(|_, window, _| window.zoom_window()))
-            .when(cfg!(target_os = "macos"), |this| this.on_double_click(|_, window, _| window.titlebar_double_click()))
-            .on_mouse_down(MouseButton::Left, window.listener_for(&drag_state, |state, _, _, _| state.should_move = true))
-            .on_mouse_up(MouseButton::Left, window.listener_for(&drag_state, |state, _, _, _| state.should_move = false))
+            .when(cfg!(target_os = "linux"), |this| {
+                this.on_double_click(|_, window, _| window.zoom_window())
+            })
+            .when(cfg!(target_os = "macos"), |this| {
+                this.on_double_click(|_, window, _| window.titlebar_double_click())
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                window.listener_for(&drag_state, |state, _, _, _| state.should_move = true),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                window.listener_for(&drag_state, |state, _, _, _| state.should_move = false),
+            )
             .on_mouse_move(window.listener_for(&drag_state, |state, _, window, _| {
                 if state.should_move {
                     state.should_move = false;
@@ -244,7 +343,10 @@ impl LauncherUI {
             };
             (head, name)
         } else {
-            (img(ImageSource::Resource(Resource::Embedded("images/default_head.png".into()))), t::account::none().into())
+            (
+                img(ImageSource::Resource(Resource::Embedded("images/default_head.png".into()))),
+                t::account::none().into(),
+            )
         };
 
         let hover = token_color("bg-hover", cx).unwrap_or(cx.theme().sidebar_accent);
@@ -257,9 +359,17 @@ impl LauncherUI {
             .hover(move |this| this.bg(hover))
             .cursor_pointer()
             .child(head.size(px(28.0)).min_w(px(28.0)).min_h(px(28.0)))
-            .when(!iconized, |this| this.child(
-                div().flex_1().min_w_0().overflow_hidden().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).child(ShrinkingText::new(name)),
-            ))
+            .when(!iconized, |this| {
+                this.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(ShrinkingText::new(name)),
+                )
+            })
             .on_click({
                 let data = self.data.clone();
                 move |_, window, cx| {

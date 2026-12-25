@@ -1,5 +1,5 @@
-use gpui_component::{Icon, IconNamed};
 use gpui::*;
+use gpui_component::{Icon, IconNamed};
 
 // `PandoraIcon` has one variant per file in assets/icons, written by build.rs.
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
@@ -39,10 +39,6 @@ impl RenderOnce for PandoraIcon {
 
 impl PandoraIcon {
     pub fn pause_play(pause: bool) -> Self {
-        if pause {
-            Self::Pause
-        } else {
-            Self::Play
-        }
+        if pause { Self::Pause } else { Self::Play }
     }
 }

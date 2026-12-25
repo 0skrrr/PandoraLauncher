@@ -1,20 +1,39 @@
 use std::{
-    collections::BTreeMap, ffi::OsString, path::{Path, PathBuf}, sync::{Arc, atomic::AtomicU8}
+    collections::BTreeMap,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    sync::{Arc, atomic::AtomicU8},
 };
 
 use schema::{
-    backend_config::{BackendConfig, LaunchOptions, ProxyConfig}, instance::{
+    backend_config::{BackendConfig, LaunchOptions, ProxyConfig},
+    instance::{
         InstanceConfiguration, InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration,
-        InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration, InstanceSystemLibrariesConfiguration, InstanceWrapperCommandConfiguration, UpdateChannel,
-    }, loader::Loader, minecraft_profile::{MinecraftProfileCape, SkinVariant}, pandora_update::UpdatePrompt, quickplay::QuickplayPreset, unique_bytes::UniqueBytes
+        InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration, InstanceSystemLibrariesConfiguration,
+        InstanceWrapperCommandConfiguration, UpdateChannel,
+    },
+    loader::Loader,
+    minecraft_profile::{MinecraftProfileCape, SkinVariant},
+    pandora_update::UpdatePrompt,
+    quickplay::QuickplayPreset,
+    unique_bytes::UniqueBytes,
 };
 use ustr::Ustr;
 use uuid::Uuid;
 
 use crate::{
-    account::Account, game_output::GameOutputLogLevel, import::{ImportFromOtherLauncherJob, OtherLauncher}, install::ContentInstall, instance::{
-        ContentFolder, InstanceContentID, InstanceContentSummary, InstanceID, InstancePlaytime, InstanceScreenshotSummary, InstanceServerSummary, InstanceStatus, InstanceWorldSummary
-    }, manual_download::{ManualCurseforgeDownloadRequest}, meta::{MetadataRequest, MetadataResult}, modal_action::ModalAction, notify_signal::KeepAliveNotifySignalHandle,
+    account::Account,
+    game_output::GameOutputLogLevel,
+    import::{ImportFromOtherLauncherJob, OtherLauncher},
+    install::ContentInstall,
+    instance::{
+        ContentFolder, InstanceContentID, InstanceContentSummary, InstanceID, InstancePlaytime,
+        InstanceScreenshotSummary, InstanceServerSummary, InstanceStatus, InstanceWorldSummary,
+    },
+    manual_download::ManualCurseforgeDownloadRequest,
+    meta::{MetadataRequest, MetadataResult},
+    modal_action::ModalAction,
+    notify_signal::KeepAliveNotifySignalHandle,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,23 +110,23 @@ pub enum MessageToBackend {
     },
     SetInstanceMinecraftVersion {
         id: InstanceID,
-        version: Ustr
+        version: Ustr,
     },
     SetInstanceLoader {
         id: InstanceID,
-        loader: Loader
+        loader: Loader,
     },
     SetInstanceUpdateChannel {
         id: InstanceID,
         update_channel: UpdateChannel,
     },
     SetInstancePreferredAccount {
-    	id: InstanceID,
-     	account: Option<Uuid>,
+        id: InstanceID,
+        account: Option<Uuid>,
     },
     SetInstancePreferredLoaderVersion {
         id: InstanceID,
-        loader_version: Option<&'static str>
+        loader_version: Option<&'static str>,
     },
     SetInstanceDisableFileSyncing {
         id: InstanceID,
@@ -197,7 +216,7 @@ pub enum MessageToBackend {
     },
     StartInstanceByName {
         name: String,
-        quick_play: Option<QuickPlayLaunch>
+        quick_play: Option<QuickPlayLaunch>,
     },
     StartInstance {
         id: InstanceID,
@@ -270,7 +289,7 @@ pub enum MessageToBackend {
     DownloadAllMetadata,
     UpdateCheck {
         instance: InstanceID,
-        modal_action: ModalAction
+        modal_action: ModalAction,
     },
     UpdateContent {
         instance: InstanceID,
@@ -285,7 +304,7 @@ pub enum MessageToBackend {
     Sleep5s,
     ReadLog {
         path: Arc<Path>,
-        send: tokio::sync::mpsc::Sender<Arc<str>>
+        send: tokio::sync::mpsc::Sender<Arc<str>>,
     },
     GetLogFiles {
         instance: InstanceID,
@@ -343,7 +362,7 @@ pub enum MessageToBackend {
     },
     AddOfflineAccount {
         name: Arc<str>,
-        uuid: Uuid
+        uuid: Uuid,
     },
     SelectAccount {
         uuid: Uuid,
@@ -363,11 +382,11 @@ pub enum MessageToBackend {
     },
     CreateInstanceShortcut {
         id: InstanceID,
-        path: PathBuf
+        path: PathBuf,
     },
     RelocateInstance {
         id: InstanceID,
-        path: PathBuf
+        path: PathBuf,
     },
     InstallUpdate {
         update: UpdatePrompt,
@@ -380,7 +399,7 @@ pub enum MessageToBackend {
     },
     GetAccountSkin {
         account: Uuid,
-        result: tokio::sync::oneshot::Sender<AccountSkinResult>
+        result: tokio::sync::oneshot::Sender<AccountSkinResult>,
     },
     SetAccountSkin {
         account: Uuid,
@@ -424,7 +443,7 @@ pub enum MessageToBackend {
     Quit,
     MoveInstanceToGroup {
         instance_id: InstanceID,
-        group: Arc<str>
+        group: Arc<str>,
     },
     SetLauncherRootFolder(std::path::PathBuf),
     SetSyncedFolder(std::path::PathBuf),
@@ -432,13 +451,27 @@ pub enum MessageToBackend {
     SetInstanceSyncFolder(std::path::PathBuf),
     SyncInstances,
     /// Starts looking for the mod that breaks an instance.
-    StartModSearch { id: InstanceID },
-    AnswerModSearch { id: InstanceID, still_broken: bool },
-    StopModSearch { id: InstanceID },
-    UndoLastUpdate { id: InstanceID },
+    StartModSearch {
+        id: InstanceID,
+    },
+    AnswerModSearch {
+        id: InstanceID,
+        still_broken: bool,
+    },
+    StopModSearch {
+        id: InstanceID,
+    },
+    UndoLastUpdate {
+        id: InstanceID,
+    },
     /// Answered with `ModGroupsChanged`.
-    LoadModGroups { id: InstanceID },
-    SetModGroups { id: InstanceID, groups: Vec<schema::mod_groups::ModGroup> },
+    LoadModGroups {
+        id: InstanceID,
+    },
+    SetModGroups {
+        id: InstanceID,
+        groups: Vec<schema::mod_groups::ModGroup>,
+    },
     /// Answers `None` if there's no Minecraft in the folder.
     FindMinecraftFolder {
         path: Arc<Path>,
@@ -558,9 +591,14 @@ pub enum MessageToBackend {
         text: String,
         channel: tokio::sync::oneshot::Sender<Result<crate::mod_list::FoundList, String>>,
     },
-    RemoveUnusedMods { id: InstanceID, files: Vec<Arc<str>> },
+    RemoveUnusedMods {
+        id: InstanceID,
+        files: Vec<Arc<str>>,
+    },
     /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
-    FindOldVersions { content: ContentInstall },
+    FindOldVersions {
+        content: ContentInstall,
+    },
     /// Moves an entry of the Recently deleted folder back into the instances folder.
     RestoreDeletedInstance {
         entry: Arc<str>,
@@ -673,7 +711,7 @@ pub enum MessageToFrontend {
     },
     RootFolderChanged {
         new_path: Arc<Path>,
-    }
+    },
 }
 
 #[derive(Debug, Default)]
@@ -797,16 +835,12 @@ pub enum AccountCapesResult {
 pub struct SkinLibrary {
     pub state: BridgeDataLoadState,
     pub skins: Arc<[UniqueBytes]>,
-    pub folder: Arc<Path>
+    pub folder: Arc<Path>,
 }
 
 pub enum UrlOrFile {
-    Url {
-        url: Arc<str>,
-    },
-    File {
-        path: PathBuf,
-    }
+    Url { url: Arc<str> },
+    File { path: PathBuf },
 }
 
 pub struct GameOutputMsg {

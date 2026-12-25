@@ -34,12 +34,27 @@ impl Page for LibraryPage {
 impl Render for LibraryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut entries: Vec<(PandoraIcon, &'static str, &'static str, PageType)> = vec![
-            (PandoraIcon::Image, t::screenshots::title(), t::screenshots::description(), PageType::Screenshots),
+            (
+                PandoraIcon::Image,
+                t::screenshots::title(),
+                t::screenshots::description(),
+                PageType::Screenshots,
+            ),
             (PandoraIcon::Download, t::import::label(), t::shell::import_desc(), PageType::Import),
-            (PandoraIcon::RefreshCcw, t::instance::sync::label(), t::shell::sync_desc(), PageType::Syncing),
+            (
+                PandoraIcon::RefreshCcw,
+                t::instance::sync::label(),
+                t::shell::sync_desc(),
+                PageType::Syncing,
+            ),
         ];
         if !InterfaceConfig::get(cx).hide_skins {
-            entries.push((PandoraIcon::FaceSlightlySmiling, t::skins::title(), t::shell::skins_desc(), PageType::Skins));
+            entries.push((
+                PandoraIcon::FaceSlightlySmiling,
+                t::skins::title(),
+                t::shell::skins_desc(),
+                PageType::Skins,
+            ));
             entries.push((PandoraIcon::User, t::skins_met::title(), t::skins_met::description(), PageType::SkinsMet));
         }
 
@@ -72,17 +87,28 @@ impl Render for LibraryPage {
                     .hover(move |this| this.bg(hover))
                     .cursor_pointer()
                     .child(
-                        div().size(px(32.0)).flex_none().flex().items_center().justify_center().bg(art_bg).text_color(muted)
+                        div()
+                            .size(px(32.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(art_bg)
+                            .text_color(muted)
                             .when(!is_pixel(cx), |this| this.rounded(px(4.0)))
                             .child(Icon::new(icon).size(icon_size)),
                     )
                     .child(
-                        v_flex().flex_1().min_w_0()
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
                             .child(div().text_color(text).font_weight(FontWeight::SEMIBOLD).child(title))
                             .child(div().text_sm().text_color(muted).child(description)),
                     )
                     .child(Icon::new(PandoraIcon::ChevronRight).size(icon_size).text_color(faint))
-                    .on_click(move |_, window, cx| crate::root::switch_page(page.clone(), &[PageType::Library], window, cx)),
+                    .on_click(move |_, window, cx| {
+                        crate::root::switch_page(page.clone(), &[PageType::Library], window, cx)
+                    }),
             );
         }
 
@@ -100,8 +126,17 @@ impl Render for LibraryPage {
             .gap(token_px("space-4", 16.0, cx))
             .max_w(px(720.0))
             .child(
-                v_flex().gap_1()
-                    .child(div().font_family(display_font(cx)).text_size(px(26.0)).line_height(px(30.0)).font_weight(FontWeight::SEMIBOLD).text_color(text).child(t::shell::library()))
+                v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .font_family(display_font(cx))
+                            .text_size(px(26.0))
+                            .line_height(px(30.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(text)
+                            .child(t::shell::library()),
+                    )
                     .child(div().text_color(muted).child(t::shell::library_desc())),
             )
             .child(list)

@@ -26,13 +26,21 @@ struct ScreenshotViewer {
     focus_handle: FocusHandle,
 }
 
-pub fn open(screenshots: Vec<Screenshot>, index: usize, page: WeakEntity<ScreenshotsPage>, backend_handle: BackendHandle, window: &mut Window, cx: &mut App) {
+pub fn open(
+    screenshots: Vec<Screenshot>,
+    index: usize,
+    page: WeakEntity<ScreenshotsPage>,
+    backend_handle: BackendHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let view = cx.new(|cx| {
         cx.on_release(|view: &mut ScreenshotViewer, cx| {
             if let Some(image) = view.image.take() {
                 cx.drop_image(image, None);
             }
-        }).detach();
+        })
+        .detach();
         let mut view = ScreenshotViewer {
             screenshots,
             index,
@@ -50,7 +58,11 @@ pub fn open(screenshots: Vec<Screenshot>, index: usize, page: WeakEntity<Screens
     window.open_dialog(cx, move |dialog, window, cx| {
         let shot = view.read(cx).screenshots.get(view.read(cx).index);
         let title = shot.map(|shot| shot.instance_name()).unwrap_or_default();
-        dialog.w((window.viewport_size().width - px(120.0)).min(px(1400.0))).margin_top(px(40.0)).pixel_title(title, cx).child(view.clone())
+        dialog
+            .w((window.viewport_size().width - px(120.0)).min(px(1400.0)))
+            .margin_top(px(40.0))
+            .pixel_title(title, cx)
+            .child(view.clone())
     });
     window.focus(&focus_handle, cx);
 }
@@ -79,7 +91,11 @@ impl ScreenshotViewer {
     }
 
     fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let index = if forward { self.index + 1 } else { self.index.wrapping_sub(1) };
+        let index = if forward {
+            self.index + 1
+        } else {
+            self.index.wrapping_sub(1)
+        };
         if index < self.screenshots.len() {
             self.show(index, window, cx);
         }
@@ -100,13 +116,18 @@ impl ScreenshotViewer {
                     cx.notify();
                 },
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shot = self.screenshots[self.index].clone();
         let (channel, result) = tokio::sync::oneshot::channel();
-        self.backend_handle.send(MessageToBackend::DeleteScreenshot { id: shot.instance, filename: shot.filename, channel });
+        self.backend_handle.send(MessageToBackend::DeleteScreenshot {
+            id: shot.instance,
+            filename: shot.filename,
+            channel,
+        });
         cx.spawn_in(window, async move |view, cx| {
             let Ok(result) = result.await else { return };
             _ = view.update_in(cx, |view, window, cx| {
@@ -115,15 +136,22 @@ impl ScreenshotViewer {
                     return cx.notify();
                 }
                 _ = view.page.update(cx, |page, cx| page.remove(&shot.path, cx));
-                let Some(deleted) = view.screenshots.iter().position(|other| other.path == shot.path) else { return };
+                let Some(deleted) = view.screenshots.iter().position(|other| other.path == shot.path) else {
+                    return;
+                };
                 view.screenshots.remove(deleted);
                 if view.screenshots.is_empty() {
                     return window.close_dialog(cx);
                 }
-                let index = if view.index > deleted { view.index - 1 } else { view.index };
+                let index = if view.index > deleted {
+                    view.index - 1
+                } else {
+                    view.index
+                };
                 view.show(index.min(view.screenshots.len() - 1), window, cx);
             });
-        }).detach();
+        })
+        .detach();
     }
 }
 
@@ -134,24 +162,58 @@ impl Render for ScreenshotViewer {
             return v_flex();
         };
         let theme = cx.theme();
-        let picture = div().w_full().h(window.viewport_size().height - px(240.0)).flex().items_center().justify_center()
-            .when_some(self.image.clone(), |this, image| this.child(img(image).size_full().object_fit(ObjectFit::Contain)))
+        let picture = div()
+            .w_full()
+            .h(window.viewport_size().height - px(240.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when_some(self.image.clone(), |this, image| {
+                this.child(img(image).size_full().object_fit(ObjectFit::Contain))
+            })
             .when_some(self.error.clone(), |this, error| this.child(div().text_color(theme.danger).child(error)));
         let path = shot.path.clone();
-        let buttons = h_flex().w_full().gap_2()
-            .child(PxButton::new("previous-screenshot").icon(PandoraIcon::ChevronLeft).disabled(self.index == 0)
-                .on_click(cx.listener(|view, _, window, cx| view.step(false, window, cx))))
-            .child(PxButton::new("next-screenshot").icon(PandoraIcon::ChevronRight).disabled(self.index + 1 == self.screenshots.len())
-                .on_click(cx.listener(|view, _, window, cx| view.step(true, window, cx))))
+        let buttons = h_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                PxButton::new("previous-screenshot")
+                    .icon(PandoraIcon::ChevronLeft)
+                    .disabled(self.index == 0)
+                    .on_click(cx.listener(|view, _, window, cx| view.step(false, window, cx))),
+            )
+            .child(
+                PxButton::new("next-screenshot")
+                    .icon(PandoraIcon::ChevronRight)
+                    .disabled(self.index + 1 == self.screenshots.len())
+                    .on_click(cx.listener(|view, _, window, cx| view.step(true, window, cx))),
+            )
             .child(div().flex_1().min_w_0().truncate().text_color(theme.muted_foreground).child(shot.date()))
             // GPUI can't put pictures on the clipboard on Linux.
-            .when(!cfg!(target_os = "linux"), |this| this.child(PxButton::new("copy-screenshot").icon(PandoraIcon::Copy).label(t::screenshots::copy())
-                .on_click(cx.listener(|view, _, window, cx| view.copy(window, cx)))))
-            .child(PxButton::new("reveal-screenshot").icon(PandoraIcon::Folder).label(t::screenshots::reveal())
-                .on_click(move |_, _, cx| cx.reveal_path(&path)))
-            .child(PxButton::new("delete-screenshot").ghost().icon(PandoraIcon::Trash2)
-                .on_click(cx.listener(|view, _, window, cx| view.delete(window, cx))));
-        v_flex().w_full().gap_3().track_focus(&self.focus_handle)
+            .when(!cfg!(target_os = "linux"), |this| {
+                this.child(
+                    PxButton::new("copy-screenshot")
+                        .icon(PandoraIcon::Copy)
+                        .label(t::screenshots::copy())
+                        .on_click(cx.listener(|view, _, window, cx| view.copy(window, cx))),
+                )
+            })
+            .child(
+                PxButton::new("reveal-screenshot")
+                    .icon(PandoraIcon::Folder)
+                    .label(t::screenshots::reveal())
+                    .on_click(move |_, _, cx| cx.reveal_path(&path)),
+            )
+            .child(
+                PxButton::new("delete-screenshot")
+                    .ghost()
+                    .icon(PandoraIcon::Trash2)
+                    .on_click(cx.listener(|view, _, window, cx| view.delete(window, cx))),
+            );
+        v_flex()
+            .w_full()
+            .gap_3()
+            .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
                 "left" => view.step(false, window, cx),
                 "right" => view.step(true, window, cx),
