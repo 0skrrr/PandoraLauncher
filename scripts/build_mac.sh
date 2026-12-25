@@ -20,6 +20,7 @@ mkdir -p dist
 lipo -create -output dist/PandoraLauncher-macOS-Universal target/x86_64-apple-darwin/release/pandora_launcher target/aarch64-apple-darwin/release/pandora_launcher
 
 cargo install cargo-packager
+package() {
 env -u CARGO_PACKAGER_SIGN_PRIVATE_KEY cargo packager --config '{'\
 '  "name": "pandora-launcher",'\
 '  "outDir": "./dist",'\
@@ -31,8 +32,21 @@ env -u CARGO_PACKAGER_SIGN_PRIVATE_KEY cargo packager --config '{'\
 '  "authors": ["Moulberry"],'\
 '  "binaries": [{ "path": "PandoraLauncher-macOS-Universal", "main": true }],'\
 '  "icons": ["package/mac.icns"],'\
-'  "macos": {"entitlements": "package/mac/entitlements.plist", "infoPlistPath": "package/mac/Info.plist"}'\
+'  "macos": {"signingIdentity": "-", "entitlements": "package/mac/entitlements.plist", "infoPlistPath": "package/mac/Info.plist"}'\
 '}'
+}
+
+# macOS sometimes keeps the new disk image busy for longer than the packager waits
+for attempt in 1 2 3; do
+    package && break
+    [ "$attempt" = 3 ] && exit 1
+    sleep 30
+    hdiutil detach -force /Volumes/PandoraLauncher || true
+    rm -f dist/rw.*.dmg
+done
+
+# Without a complete signature macOS calls the downloaded app damaged
+codesign --verify --deep --strict dist/PandoraLauncher.app
 
 mv -f dist/PandoraLauncher-macOS-Universal dist/PandoraLauncher-macOS-Universal-Portable
 mv -f dist/PandoraLauncher*.dmg dist/PandoraLauncher.dmg

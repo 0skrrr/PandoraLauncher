@@ -16,6 +16,13 @@ mkdir -p dist
 mv target/x86_64-unknown-linux-gnu/release/pandora_launcher dist/PandoraLauncher-Linux-x86_64
 
 cargo install cargo-packager
+
+# The packager's own download of AppRun is executable for one user only, which appimagetool refuses
+tools=~/.cache/.cargo-packager/AppImage
+mkdir -p "$tools"
+curl -fsSL --retry 3 -o "$tools/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+chmod 755 "$tools/AppRun-x86_64"
+
 env -u CARGO_PACKAGER_SIGN_PRIVATE_KEY cargo packager --config '{'\
 '  "name": "pandora-launcher",'\
 '  "outDir": "./dist",'\
