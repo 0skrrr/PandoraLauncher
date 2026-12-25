@@ -2,7 +2,11 @@
 //! looks in, so turning them on and off doesn't change `level.dat`. Minecraft turns on packs it
 //! hasn't seen before.
 
-use std::{io::{self, Read}, path::{Path, PathBuf}, sync::Arc};
+use std::{
+    io::{self, Read},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use bridge::worlds::{DataPack, DataPackState};
 use zip::ZipArchive;
@@ -16,13 +20,28 @@ pub fn list(world: &Path) -> Vec<DataPack> {
     let off_in_game = off_in_game(world).unwrap_or_default();
     let names = |folder: &str| {
         let entries = std::fs::read_dir(world.join(folder)).into_iter().flatten().flatten();
-        entries.filter(|entry| is_pack(&entry.path())).filter_map(|entry| entry.file_name().into_string().ok()).collect::<Vec<_>>()
+        entries
+            .filter(|entry| is_pack(&entry.path()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect::<Vec<_>>()
     };
     let on = names(ON).into_iter().map(|name| {
-        let state = if off_in_game.contains(&format!("file/{name}")) { DataPackState::OffInGame } else { DataPackState::On };
-        DataPack { name: name.into(), state }
+        let state = if off_in_game.contains(&format!("file/{name}")) {
+            DataPackState::OffInGame
+        } else {
+            DataPackState::On
+        };
+        DataPack {
+            name: name.into(),
+            state,
+        }
     });
-    let mut packs: Vec<_> = on.chain(names(OFF).into_iter().map(|name| DataPack { name: name.into(), state: DataPackState::Off })).collect();
+    let mut packs: Vec<_> = on
+        .chain(names(OFF).into_iter().map(|name| DataPack {
+            name: name.into(),
+            state: DataPackState::Off,
+        }))
+        .collect();
     packs.sort_by_key(|pack| pack.name.to_lowercase());
     packs
 }
@@ -30,10 +49,18 @@ pub fn list(world: &Path) -> Vec<DataPack> {
 /// The packs that were turned off with `/datapack disable`.
 fn off_in_game(world: &Path) -> Option<Vec<String>> {
     let mut nbt = Vec::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(world.join("level.dat")).ok()?).read_to_end(&mut nbt).ok()?;
+    flate2::read::GzDecoder::new(std::fs::File::open(world.join("level.dat")).ok()?)
+        .read_to_end(&mut nbt)
+        .ok()?;
     let nbt = nbt::decode::read_named(&mut nbt.as_slice()).ok()?;
-    let disabled = nbt.as_compound()?.find_compound("Data")?.find_compound("DataPacks")?.find_list("Disabled", nbt::TAG_STRING_ID)?
-        .iter().filter_map(|name| name.as_string().cloned()).collect();
+    let disabled = nbt
+        .as_compound()?
+        .find_compound("Data")?
+        .find_compound("DataPacks")?
+        .find_list("Disabled", nbt::TAG_STRING_ID)?
+        .iter()
+        .filter_map(|name| name.as_string().cloned())
+        .collect();
     Some(disabled)
 }
 
@@ -50,7 +77,10 @@ fn has_data(path: &Path) -> io::Result<bool> {
     let zip = ZipArchive::new(io::BufReader::new(std::fs::File::open(path)?))?;
     // A pack can also have its data in folders that are only for some versions of the game.
     let has_data = zip.file_names().any(|name| {
-        name.starts_with("data/") || name.split_once('/').is_some_and(|(folder, path)| folder != "assets" && path.starts_with("data/"))
+        name.starts_with("data/")
+            || name
+                .split_once('/')
+                .is_some_and(|(folder, path)| folder != "assets" && path.starts_with("data/"))
     });
     Ok(has_data && zip.index_for_name("pack.mcmeta").is_some())
 }
@@ -65,7 +95,10 @@ pub fn add(world: &Path, files: &[PathBuf]) -> io::Result<()> {
         if !is_pack(file) || !has_data(file).unwrap_or(false) {
             return Err(io::Error::other(format!("{shown} isn't a data pack")));
         }
-        if copies.iter().any(|(_, to)| *to == folder.join(name)) || world.join(ON).join(name).exists() || world.join(OFF).join(name).exists() {
+        if copies.iter().any(|(_, to)| *to == folder.join(name))
+            || world.join(ON).join(name).exists()
+            || world.join(OFF).join(name).exists()
+        {
             return Err(io::Error::other(format!("The world has a data pack called {shown} already")));
         }
         copies.push((file, folder.join(name)));
@@ -86,7 +119,9 @@ pub fn add(world: &Path, files: &[PathBuf]) -> io::Result<()> {
 /// Where the pack is now, and in which folder it goes when it's switched.
 fn find(world: &Path, name: &str) -> io::Result<(PathBuf, &'static str)> {
     let is_name = Path::new(name).file_name().is_some_and(|file_name| file_name == name);
-    [(ON, OFF), (OFF, ON)].into_iter().map(|(folder, other)| (world.join(folder).join(name), other))
+    [(ON, OFF), (OFF, ON)]
+        .into_iter()
+        .map(|(folder, other)| (world.join(folder).join(name), other))
         .find(|(path, _)| is_name && path.exists())
         .ok_or_else(|| io::Error::other("The data pack is gone"))
 }
@@ -175,7 +210,10 @@ mod tests {
         let mut data = root.create_compound("Data");
         let mut packs = data.create_compound("DataPacks");
         packs.create_list("Disabled", nbt::TAG_STRING_ID).insert_string("file/a.zip".into());
-        let mut file = flate2::write::GzEncoder::new(std::fs::File::create(world.join("level.dat")).unwrap(), flate2::Compression::fast());
+        let mut file = flate2::write::GzEncoder::new(
+            std::fs::File::create(world.join("level.dat")).unwrap(),
+            flate2::Compression::fast(),
+        );
         file.write_all(&nbt::encode::write_named(&level)).unwrap();
         file.finish().unwrap();
         assert_eq!(show(world), ["a.zip OffInGame", "b.zip On"]);

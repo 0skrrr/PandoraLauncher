@@ -2,10 +2,22 @@
 
 use std::ops::Range;
 
-use bridge::{message::{MessageToBackend, UrlOrFile}, modal_action::ModalAction, skins_met::SkinMet};
+use bridge::{
+    message::{MessageToBackend, UrlOrFile},
+    modal_action::ModalAction,
+    skins_met::SkinMet,
+};
 use chrono::{DateTime, Local};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, button::Button, h_flex, input::{Input, InputEvent, InputState}, menu::{DropdownMenu, PopupMenuItem}, scroll::Scrollbar, v_flex};
+use gpui_component::{
+    ActiveTheme as _,
+    button::Button,
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    menu::{DropdownMenu, PopupMenuItem},
+    scroll::Scrollbar,
+    v_flex,
+};
 use schema::minecraft_profile::SkinVariant;
 
 use crate::{
@@ -48,7 +60,9 @@ pub struct SkinsMetPage {
 }
 
 fn instance_name(met: &SkinMet) -> SharedString {
-    met.instance.clone().map_or_else(|| t::skins_met::unknown_instance().into(), SharedString::from)
+    met.instance
+        .clone()
+        .map_or_else(|| t::skins_met::unknown_instance().into(), SharedString::from)
 }
 
 /// Everyone known to wear it.
@@ -90,7 +104,10 @@ impl SkinsMetPage {
         cx.spawn(async move |page, cx| {
             let Ok(found) = found.await else { return };
             _ = page.update(cx, |page, cx| {
-                let selected = page.selected.as_ref().and_then(|selected| found.iter().find(|met| met.path == selected.path));
+                let selected = page
+                    .selected
+                    .as_ref()
+                    .and_then(|selected| found.iter().find(|met| met.path == selected.path));
                 if let Some(met) = selected.or(found.first()) {
                     page.select(met.clone(), cx);
                 }
@@ -103,17 +120,32 @@ impl SkinsMetPage {
     fn find_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let modal_action = ModalAction::default();
         let (channel, found) = tokio::sync::oneshot::channel();
-        self.data.backend_handle.send(MessageToBackend::FindSkinNames { channel, modal_action: modal_action.clone() });
+        self.data.backend_handle.send(MessageToBackend::FindSkinNames {
+            channel,
+            modal_action: modal_action.clone(),
+        });
         self._find_task = Self::show_found(found, cx);
-        show_modal(window, cx, t::skins_met::find_names().into(), t::skins_met::find_names_error().into(), modal_action);
+        show_modal(
+            window,
+            cx,
+            t::skins_met::find_names().into(),
+            t::skins_met::find_names_error().into(),
+            modal_action,
+        );
     }
 
     fn filter(&mut self, cx: &mut Context<Self>) {
         let search = self.search.read(cx).value().trim().to_lowercase();
-        self.shown = self.all.iter().flatten()
+        self.shown = self
+            .all
+            .iter()
+            .flatten()
             .filter(|met| self.only.is_none() || self.only == Some(instance_name(met)))
-            .filter(|met| search.is_empty() || players(met, cx).is_some_and(|players| players.to_lowercase().contains(&search)))
-            .cloned().collect();
+            .filter(|met| {
+                search.is_empty() || players(met, cx).is_some_and(|players| players.to_lowercase().contains(&search))
+            })
+            .cloned()
+            .collect();
         cx.notify();
     }
 
@@ -133,11 +165,21 @@ impl SkinsMetPage {
     fn render_rows(&mut self, rows: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
         let columns = self.columns();
         rows.map(|row| {
-            h_flex().items_start().gap(GAP).pb(GAP).children((row * columns..(row + 1) * columns).filter_map(|index| self.render_skin(index, window, cx)))
-        }).collect()
+            h_flex()
+                .items_start()
+                .gap(GAP)
+                .pb(GAP)
+                .children((row * columns..(row + 1) * columns).filter_map(|index| self.render_skin(index, window, cx)))
+        })
+        .collect()
     }
 
-    fn render_skin(&self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn render_skin(
+        &self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let met = self.shown.get(index)?;
         let selected = self.selected.as_ref().is_some_and(|selected| selected.path == met.path);
         let thumbnail = self.thumbnails.update(cx, |cache, cx| cache.get_or_queue(&met.skin, variant(met), cx));
@@ -145,19 +187,42 @@ impl SkinsMetPage {
         let theme = cx.theme();
         let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
         let text = token_color("text", cx).unwrap_or(theme.foreground);
-        let border = if selected { text } else { token_color("border", cx).unwrap_or(theme.border) };
-        let hover = if selected { text } else { token_color("border-strong", cx).unwrap_or(theme.muted_foreground) };
+        let border = if selected {
+            text
+        } else {
+            token_color("border", cx).unwrap_or(theme.border)
+        };
+        let hover = if selected {
+            text
+        } else {
+            token_color("border-strong", cx).unwrap_or(theme.muted_foreground)
+        };
         let fill = token_color("bg-elevated", cx).unwrap_or(theme.background);
-        let colors = |border| FrameColors { fill: Some(fill), border: Some(border), ..Default::default() };
+        let colors = |border| FrameColors {
+            fill: Some(fill),
+            border: Some(border),
+            ..Default::default()
+        };
 
         let id = ElementId::from(("skin-met", index));
         let group: SharedString = format!("skin-met-{index}").into();
-        let picture = div().size(CELL).flex().items_center().justify_center()
-            .when_some(thumbnail, |this, image| this.child(img(image).w(px(THUMB_WIDTH as f32)).h(px(THUMB_HEIGHT as f32))));
+        let picture = div()
+            .size(CELL)
+            .flex()
+            .items_center()
+            .justify_center()
+            .when_some(thumbnail, |this, image| {
+                this.child(img(image).w(px(THUMB_WIDTH as f32)).h(px(THUMB_HEIGHT as f32)))
+            });
         let frame = Frame::new(colors(border)).hover(colors(hover)).render(group.clone(), picture, cx);
         let date = DateTime::<Local>::from(met.seen).format("%d/%m/%Y").to_string();
 
-        let cell = div().id(id.clone()).group(group).w(CELL).flex_none().cursor_pointer()
+        let cell = div()
+            .id(id.clone())
+            .group(group)
+            .w(CELL)
+            .flex_none()
+            .cursor_pointer()
             .child(frame)
             .child(div().pt_1().text_sm().truncate().map(|this| match players(met, cx) {
                 Some(players) => this.child(players),
@@ -197,15 +262,31 @@ impl SkinsMetPage {
     fn render_selected(&self, cx: &mut Context<Self>) -> Option<Div> {
         let (met, model) = (self.selected.as_ref()?, self.model.clone()?);
         let has_it = self.data.use_skin_library(cx).is_some_and(|library| library.skins.contains(&met.skin));
-        let label = if has_it { t::skins_met::added() } else { t::skins_met::add() };
+        let label = if has_it {
+            t::skins_met::added()
+        } else {
+            t::skins_met::add()
+        };
         let (backend, path) = (self.data.backend_handle.clone(), met.path.clone());
-        let add = PxButton::new("add-skin-met").primary().icon(PandoraIcon::Plus).label(label).disabled(has_it).on_click(move |_, _, _| {
-            backend.send(MessageToBackend::AddToSkinLibrary { source: UrlOrFile::File { path: path.to_path_buf() } });
-        });
+        let add = PxButton::new("add-skin-met")
+            .primary()
+            .icon(PandoraIcon::Plus)
+            .label(label)
+            .disabled(has_it)
+            .on_click(move |_, _, _| {
+                backend.send(MessageToBackend::AddToSkinLibrary {
+                    source: UrlOrFile::File {
+                        path: path.to_path_buf(),
+                    },
+                });
+            });
         let skin = met.clone();
-        let edit = PxButton::new("edit-skin-met").icon(PandoraIcon::Pencil).label(t::skin_editor::edit()).on_click(move |_, window, cx| {
-            crate::skin_editor::edit(&skin.skin, variant(&skin), window, cx);
-        });
+        let edit = PxButton::new("edit-skin-met")
+            .icon(PandoraIcon::Pencil)
+            .label(t::skin_editor::edit())
+            .on_click(move |_, window, cx| {
+                crate::skin_editor::edit(&skin.skin, variant(&skin), window, cx);
+            });
         Some(v_flex().h_full().flex_none().gap_4().child(add).child(edit).child(model))
     }
 }
@@ -231,29 +312,62 @@ impl Render for SkinsMetPage {
         }
 
         let page = cx.weak_entity();
-        let measure = canvas(move |bounds, _, cx| {
-            _ = page.update(cx, |page, cx| {
-                let width = bounds.size.width - SCROLLBAR_WIDTH;
-                if page.width != width {
-                    page.width = width;
-                    cx.notify();
-                }
-            });
-        }, |_, _, _, _| {}).absolute().size_full();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                _ = page.update(cx, |page, cx| {
+                    let width = bounds.size.width - SCROLLBAR_WIDTH;
+                    if page.width != width {
+                        page.width = width;
+                        cx.notify();
+                    }
+                });
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         let rows = self.shown.len().div_ceil(self.columns());
-        let list = v_flex().flex_1().min_w_0().h_full().gap_4()
-            .child(h_flex().gap_3()
-                .child(self.render_filter(cx))
-                .child(Input::new(&self.search).w(px(200.0)).pixel_field(cx))
-                .child(PxButton::new("find-names").icon(PandoraIcon::Search).label(t::skins_met::find_names())
-                    .on_click(cx.listener(|page, _, window, cx| page.find_names(window, cx))))
-                .child(div().text_color(muted).child(t::skins_met::count(self.shown.len()))))
-            .child(div().relative().flex_1().min_h_0().w_full()
-                .child(measure)
-                .when(self.width > px(0.0), |this| this.child(
-                    uniform_list("skins-met", rows, cx.processor(Self::render_rows)).size_full().track_scroll(&self.scroll_handle),
-                ))
-                .child(Scrollbar::vertical(&self.scroll_handle)));
-        h_flex().size_full().items_start().p_6().pr_2().gap_6().children(self.render_selected(cx)).child(list)
+        let list = v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .gap_4()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(self.render_filter(cx))
+                    .child(Input::new(&self.search).w(px(200.0)).pixel_field(cx))
+                    .child(
+                        PxButton::new("find-names")
+                            .icon(PandoraIcon::Search)
+                            .label(t::skins_met::find_names())
+                            .on_click(cx.listener(|page, _, window, cx| page.find_names(window, cx))),
+                    )
+                    .child(div().text_color(muted).child(t::skins_met::count(self.shown.len()))),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(measure)
+                    .when(self.width > px(0.0), |this| {
+                        this.child(
+                            uniform_list("skins-met", rows, cx.processor(Self::render_rows))
+                                .size_full()
+                                .track_scroll(&self.scroll_handle),
+                        )
+                    })
+                    .child(Scrollbar::vertical(&self.scroll_handle)),
+            );
+        h_flex()
+            .size_full()
+            .items_start()
+            .p_6()
+            .pr_2()
+            .gap_6()
+            .children(self.render_selected(cx))
+            .child(list)
     }
 }

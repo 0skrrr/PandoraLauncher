@@ -1,7 +1,12 @@
 //! Finds and deletes files that Pandora downloaded and no instance uses. Only files that Pandora
 //! downloads again by itself are ever deleted, so they don't go to Recently deleted.
 
-use std::{fs::Metadata, io, path::{Path, PathBuf}, time::{Duration, SystemTime}};
+use std::{
+    fs::Metadata,
+    io,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
 
 use bridge::unused_files::{UnusedFiles, UnusedKind};
 use rustc_hash::FxHashSet;
@@ -30,12 +35,21 @@ struct Unused {
 
 pub async fn find(backend: &BackendState) -> UnusedFiles {
     let (unused, versions_unknown) = find_all(backend).await;
-    let kinds = [UnusedKind::Downloads, UnusedKind::Game, UnusedKind::Java, UnusedKind::Temporary];
-    let sizes = kinds.into_iter()
+    let kinds = [
+        UnusedKind::Downloads,
+        UnusedKind::Game,
+        UnusedKind::Java,
+        UnusedKind::Temporary,
+    ];
+    let sizes = kinds
+        .into_iter()
         .map(|kind| (kind, unused.iter().filter(|unused| unused.kind == kind).map(|unused| unused.size).sum()))
         .filter(|(_, size)| *size > 0)
         .collect();
-    UnusedFiles { sizes, versions_unknown }
+    UnusedFiles {
+        sizes,
+        versions_unknown,
+    }
 }
 
 /// Deletes what is unused now, and returns how many bytes that was. `None` if a game is running.
@@ -49,7 +63,11 @@ pub async fn delete(backend: &BackendState, kinds: &[UnusedKind]) -> Option<u64>
     }
     let mut deleted = 0;
     for unused in unused.into_iter().filter(|unused| kinds.contains(&unused.kind)) {
-        let result = if unused.path.is_dir() { std::fs::remove_dir_all(&unused.path) } else { std::fs::remove_file(&unused.path) };
+        let result = if unused.path.is_dir() {
+            std::fs::remove_dir_all(&unused.path)
+        } else {
+            std::fs::remove_file(&unused.path)
+        };
         match result {
             Ok(()) => deleted += unused.size,
             Err(error) => log::warn!("Unable to delete unused {:?}: {error}", unused.path),
@@ -68,7 +86,9 @@ async fn find_all(backend: &BackendState) -> (Vec<Unused>, bool) {
     // Restoring a deleted instance should work without a download.
     for entry in entries(&crate::recently_deleted::folder(&backend.directories)) {
         folders.push(entry.path().join(".minecraft"));
-        if let Ok(configuration) = crate::fs::read_json::<schema::instance::InstanceConfiguration>(&entry.path().join("info_v1.json")) {
+        if let Ok(configuration) =
+            crate::fs::read_json::<schema::instance::InstanceConfiguration>(&entry.path().join("info_v1.json"))
+        {
             versions.insert(configuration.minecraft_version);
         }
     }
@@ -80,7 +100,11 @@ async fn find_all(backend: &BackendState) -> (Vec<Unused>, bool) {
         let library = library_files(&directories.content_library_dir);
         let used = used_downloads(&folders, &library, |path| {
             let summary = mod_metadata_manager.get_path(path);
-            summary.extra.modpack_files().map(|files| files.iter().map(|file| file.hash).collect()).unwrap_or_default()
+            summary
+                .extra
+                .modpack_files()
+                .map(|files| files.iter().map(|file| file.hash).collect())
+                .unwrap_or_default()
         });
         let sources = mod_metadata_manager.read_content_sources();
         let mut unused = Vec::new();
@@ -88,7 +112,11 @@ async fn find_all(backend: &BackendState) -> (Vec<Unused>, bool) {
             // The library can hold the only copy of a file that came from this computer.
             let from_here = sources.get(&hash) == ContentSource::Manual || sources.is_linked(&hash);
             if !used.contains(&hash) && !from_here && is_older(&metadata, MIN_AGE) {
-                unused.push(Unused { kind: UnusedKind::Downloads, path, size: metadata.len() });
+                unused.push(Unused {
+                    kind: UnusedKind::Downloads,
+                    path,
+                    size: metadata.len(),
+                });
             }
         }
         drop(sources);
@@ -103,11 +131,17 @@ async fn find_all(backend: &BackendState) -> (Vec<Unused>, bool) {
                 continue;
             }
             if entry.metadata().is_ok_and(|metadata| is_older(&metadata, MIN_AGE_TEMPORARY)) {
-                unused.push(Unused { kind: UnusedKind::Temporary, size: size_of(&entry.path()), path: entry.path() });
+                unused.push(Unused {
+                    kind: UnusedKind::Temporary,
+                    size: size_of(&entry.path()),
+                    path: entry.path(),
+                });
             }
         }
         (unused, needed.is_none())
-    }).await.unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// What the Minecraft versions need to run.
@@ -120,16 +154,26 @@ struct Needed {
 /// `None` if one of the versions can't be looked up, because it would seem to need nothing.
 async fn needed_by(backend: &BackendState, versions: &FxHashSet<Ustr>) -> Option<Needed> {
     let manifest = backend.meta.fetch(MinecraftVersionManifestMetadataItem).await.ok()?;
-    let mut needed = Needed { versions: versions.clone(), assets: Default::default(), java: Default::default() };
+    let mut needed = Needed {
+        versions: versions.clone(),
+        assets: Default::default(),
+        java: Default::default(),
+    };
     for version in versions {
         let link = manifest.versions.iter().find(|link| link.id == *version)?;
         let info = backend.meta.fetch(MinecraftVersionMetadataItem(link)).await.ok()?;
-        needed.java.insert(info.java_version.as_ref().map_or_else(|| "jre-legacy".into(), |java| java.component));
-        let index = backend.meta.fetch(AssetsIndexMetadataItem {
-            url: info.asset_index.url,
-            cache: backend.directories.assets_index_dir.join(format!("{}.json", info.assets)).into(),
-            hash: info.asset_index.sha1,
-        }).await.ok()?;
+        needed
+            .java
+            .insert(info.java_version.as_ref().map_or_else(|| "jre-legacy".into(), |java| java.component));
+        let index = backend
+            .meta
+            .fetch(AssetsIndexMetadataItem {
+                url: info.asset_index.url,
+                cache: backend.directories.assets_index_dir.join(format!("{}.json", info.assets)).into(),
+                hash: info.asset_index.sha1,
+            })
+            .await
+            .ok()?;
         needed.assets.extend(index.objects.values().map(|asset| asset.hash));
     }
     Some(needed)
@@ -140,16 +184,26 @@ fn find_game_files(directories: &LauncherDirectories, needed: &Needed, unused: &
         for asset in entries(&folder.path()) {
             let is_needed = asset.file_name().to_str().is_none_or(|name| needed.assets.contains(&Ustr::from(name)));
             if let Ok(metadata) = asset.metadata()
-                && !is_needed && metadata.is_file() && is_older(&metadata, MIN_AGE)
+                && !is_needed
+                && metadata.is_file()
+                && is_older(&metadata, MIN_AGE)
             {
-                unused.push(Unused { kind: UnusedKind::Game, path: asset.path(), size: metadata.len() });
+                unused.push(Unused {
+                    kind: UnusedKind::Game,
+                    path: asset.path(),
+                    size: metadata.len(),
+                });
             }
         }
     }
     let mut folder = |kind, entry: std::fs::DirEntry, needed: &FxHashSet<Ustr>| {
         let is_needed = entry.file_name().to_str().is_none_or(|name| needed.contains(&Ustr::from(name)));
         if !is_needed && entry.metadata().is_ok_and(|metadata| is_older(&metadata, MIN_AGE)) {
-            unused.push(Unused { kind, size: size_of(&entry.path()), path: entry.path() });
+            unused.push(Unused {
+                kind,
+                size: size_of(&entry.path()),
+                path: entry.path(),
+            });
         }
     };
     for version in entries(&directories.libraries_dir.join("net").join("minecraft")) {
@@ -182,11 +236,23 @@ pub fn library_files(library: &Path) -> Vec<(Hash, PathBuf, Metadata)> {
 
 /// The hashes of the files in the library that are in one of the `.minecraft` folders too, or in a
 /// modpack there. `modpack_files` returns what a modpack downloads.
-pub fn used_downloads(folders: &[PathBuf], library: &[(Hash, PathBuf, Metadata)], modpack_files: impl Fn(&Path) -> Vec<Hash>) -> FxHashSet<Hash> {
+pub fn used_downloads(
+    folders: &[PathBuf],
+    library: &[(Hash, PathBuf, Metadata)],
+    modpack_files: impl Fn(&Path) -> Vec<Hash>,
+) -> FxHashSet<Hash> {
     let sizes: FxHashSet<u64> = library.iter().map(|(_, _, metadata)| metadata.len()).collect();
     let mut used = FxHashSet::default();
-    for folder in folders.iter().flat_map(|folder| ["mods", "resourcepacks", "shaderpacks"].map(|name| folder.join(name))) {
-        for file in walkdir::WalkDir::new(folder).follow_root_links(true).into_iter().flatten().filter(|file| file.file_type().is_file()) {
+    for folder in folders
+        .iter()
+        .flat_map(|folder| ["mods", "resourcepacks", "shaderpacks"].map(|name| folder.join(name)))
+    {
+        for file in walkdir::WalkDir::new(folder)
+            .follow_root_links(true)
+            .into_iter()
+            .flatten()
+            .filter(|file| file.file_type().is_file())
+        {
             let name = file.file_name().to_string_lossy();
             let name = name.strip_suffix(".disabled").unwrap_or(&name);
             if name.ends_with(".mrpack") || name.ends_with(".zip") {
@@ -210,12 +276,21 @@ fn hash_of(path: &Path) -> io::Result<Hash> {
 }
 
 fn is_older(metadata: &Metadata, age: Duration) -> bool {
-    metadata.modified().ok().and_then(|modified| SystemTime::now().duration_since(modified).ok()).is_some_and(|since| since > age)
+    metadata
+        .modified()
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_some_and(|since| since > age)
 }
 
 fn size_of(path: &Path) -> u64 {
-    walkdir::WalkDir::new(path).into_iter().flatten()
-        .filter_map(|entry| entry.metadata().ok()).filter(Metadata::is_file).map(|metadata| metadata.len()).sum()
+    walkdir::WalkDir::new(path)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.metadata().ok())
+        .filter(Metadata::is_file)
+        .map(|metadata| metadata.len())
+        .sum()
 }
 
 pub fn entries(folder: &Path) -> impl Iterator<Item = std::fs::DirEntry> + use<> {
@@ -224,7 +299,11 @@ pub fn entries(folder: &Path) -> impl Iterator<Item = std::fs::DirEntry> + use<>
 
 #[cfg(test)]
 mod tests {
-    use std::{fs::{File, FileTimes}, path::{Path, PathBuf}, time::{Duration, SystemTime}};
+    use std::{
+        fs::{File, FileTimes},
+        path::{Path, PathBuf},
+        time::{Duration, SystemTime},
+    };
 
     use bridge::unused_files::UnusedKind;
 
@@ -244,7 +323,10 @@ mod tests {
         options.read(true);
         // The right to change the time, and FILE_FLAG_BACKUP_SEMANTICS to open folders too.
         #[cfg(windows)]
-        std::os::windows::fs::OpenOptionsExt::custom_flags(std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, 0x100), 0x0200_0000);
+        std::os::windows::fs::OpenOptionsExt::custom_flags(
+            std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, 0x100),
+            0x0200_0000,
+        );
         options.open(path).unwrap().set_times(FileTimes::new().set_modified(old)).unwrap();
     }
 
@@ -259,7 +341,8 @@ mod tests {
     fn keeps_downloads_that_an_instance_or_its_modpack_has() {
         let dir = TempDir::new(line!());
         let library = dir.path().join("library");
-        let [in_mods, turned_off, in_pack, unused] = ["one", "two", "three", "four"].map(|content| in_library(&library, content));
+        let [in_mods, turned_off, in_pack, unused] =
+            ["one", "two", "three", "four"].map(|content| in_library(&library, content));
         write(library.join("ab").join("not a hash.jar"), "five");
 
         let minecraft = dir.path().join(".minecraft");
@@ -285,28 +368,52 @@ mod tests {
         write(directories.assets_objects_dir.join("aa/aa11"), "needed");
         write(directories.assets_objects_dir.join("bb/bb22"), "sound");
         let minecraft = directories.libraries_dir.join("net/minecraft");
-        for (path, content) in [("1.21/minecraft-client-1.21.jar", "needed"), ("1.8/minecraft-client-1.8.jar", "client"), ("client/1.20/forge.jar", "forge")] {
+        for (path, content) in [
+            ("1.21/minecraft-client-1.21.jar", "needed"),
+            ("1.8/minecraft-client-1.8.jar", "client"),
+            ("client/1.20/forge.jar", "forge"),
+        ] {
             write(minecraft.join(path), content);
         }
         write(directories.runtime_base_dir.join("java-21/linux/java"), "needed");
         write(directories.runtime_base_dir.join("java-8/linux/java"), "java 8");
-        for folder in [minecraft.join("1.21"), minecraft.join("1.8"), directories.runtime_base_dir.join("java-21"), directories.runtime_base_dir.join("java-8")] {
+        for folder in [
+            minecraft.join("1.21"),
+            minecraft.join("1.8"),
+            directories.runtime_base_dir.join("java-21"),
+            directories.runtime_base_dir.join("java-8"),
+        ] {
             make_old(&folder);
         }
         // Just downloaded, maybe for an instance that is being made.
         std::fs::write(directories.assets_objects_dir.join("bb/bb33"), "new").unwrap();
 
         let set = |name: &str| [Ustr::from(name)].into_iter().collect();
-        let needed = Needed { versions: set("1.21"), assets: set("aa11"), java: set("java-21") };
+        let needed = Needed {
+            versions: set("1.21"),
+            assets: set("aa11"),
+            java: set("java-21"),
+        };
         let mut unused = Vec::new();
         find_game_files(&directories, &needed, &mut unused);
-        let mut found: Vec<_> = unused.iter().map(|unused| (unused.path.strip_prefix(dir.path()).unwrap().to_str().unwrap().replace('\\', "/"), unused.size)).collect();
+        let mut found: Vec<_> = unused
+            .iter()
+            .map(|unused| {
+                (
+                    unused.path.strip_prefix(dir.path()).unwrap().to_str().unwrap().replace('\\', "/"),
+                    unused.size,
+                )
+            })
+            .collect();
         found.sort();
-        assert_eq!(found, [
-            ("assets/objects/bb/bb22".into(), 5),
-            ("libraries/net/minecraft/1.8".into(), 6),
-            ("runtime/java-8".into(), 6),
-        ]);
+        assert_eq!(
+            found,
+            [
+                ("assets/objects/bb/bb22".into(), 5),
+                ("libraries/net/minecraft/1.8".into(), 6),
+                ("runtime/java-8".into(), 6),
+            ]
+        );
         assert!(unused.iter().filter(|unused| unused.kind == UnusedKind::Java).count() == 1);
     }
 }

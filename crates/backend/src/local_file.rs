@@ -25,10 +25,17 @@ pub fn normalise(name: &str) -> String {
 pub fn words_in_filename(filename: &str) -> Vec<String> {
     let filename = filename.trim_end_matches(".disabled");
     let stem = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
-    let is_version = |part: &str| part.trim_start_matches("mc").trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit());
-    stem.split(|c: char| !c.is_alphanumeric()).filter(|part| !part.is_empty())
-        .take_while(|part| !is_version(&part.to_lowercase())).filter(|part| !LOADERS.contains(&&*part.to_lowercase()))
-        .flat_map(split_capitals).collect()
+    let is_version = |part: &str| {
+        part.trim_start_matches("mc")
+            .trim_start_matches('v')
+            .starts_with(|c: char| c.is_ascii_digit())
+    };
+    stem.split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .take_while(|part| !is_version(&part.to_lowercase()))
+        .filter(|part| !LOADERS.contains(&&*part.to_lowercase()))
+        .flat_map(split_capitals)
+        .collect()
 }
 
 /// `BetterLeaves` gives `better` and `leaves`.
@@ -57,7 +64,9 @@ fn similarity(new: &ContentSummary, new_filename: &str, installed: &ContentSumma
     if new.hash == installed.hash {
         return 0;
     }
-    if let (Some(new_id), Some(id)) = (&new.id, &installed.id) && new_id == id {
+    if let (Some(new_id), Some(id)) = (&new.id, &installed.id)
+        && new_id == id
+    {
         return 3;
     }
     let same_name = new.name.as_deref().zip(installed.name.as_deref()).is_some_and(|(new_name, name)| {
@@ -71,8 +80,13 @@ fn similarity(new: &ContentSummary, new_filename: &str, installed: &ContentSumma
     (name.is_some() && name == name_in_filename(installed_filename)) as u8
 }
 
-fn find_old_version<'a>(new: &ContentSummary, new_filename: &str, installed: &'a [InstanceContentSummary]) -> Option<&'a InstanceContentSummary> {
-    installed.iter()
+fn find_old_version<'a>(
+    new: &ContentSummary,
+    new_filename: &str,
+    installed: &'a [InstanceContentSummary],
+) -> Option<&'a InstanceContentSummary> {
+    installed
+        .iter()
         .map(|old| (similarity(new, new_filename, &old.content_summary, &old.filename), old))
         .filter(|(similarity, _)| *similarity > 0)
         // The one that is on, if there are more versions already.
@@ -87,7 +101,10 @@ fn replace(old: &InstanceContentSummary, file: &ContentInstallFile, filename: &s
     }
     Some(ContentInstallFile {
         replace_old: Some(old.instance_path()),
-        path: ContentInstallPath::InContentFolder { folder: Some(old.content_folder), path: Some(path) },
+        path: ContentInstallPath::InContentFolder {
+            folder: Some(old.content_folder),
+            path: Some(path),
+        },
         download: file.download.clone(),
         content_source: match &old.content_source {
             source @ (ContentSource::ModrinthProject { .. } | ContentSource::ModrinthUnknown) => source.clone(),
@@ -100,17 +117,34 @@ fn replace(old: &InstanceContentSummary, file: &ContentInstallFile, filename: &s
 }
 
 /// The new file under a name that no installed file has, whether that is on or off.
-fn add_next_to(installed: &[InstanceContentSummary], file: &ContentInstallFile, folder: ContentFolder, path: &SafePath) -> Option<ContentInstallFile> {
-    let taken: Vec<String> = installed.iter().map(|old| old.filename.trim_end_matches(".disabled").to_lowercase()).collect();
+fn add_next_to(
+    installed: &[InstanceContentSummary],
+    file: &ContentInstallFile,
+    folder: ContentFolder,
+    path: &SafePath,
+) -> Option<ContentInstallFile> {
+    let taken: Vec<String> = installed
+        .iter()
+        .map(|old| old.filename.trim_end_matches(".disabled").to_lowercase())
+        .collect();
     let path = path.with_file_name(&free_name(path.file_name()?, &taken))?;
-    Some(ContentInstallFile { path: ContentInstallPath::InContentFolder { folder: Some(folder), path: Some(path) }, ..file.clone() })
+    Some(ContentInstallFile {
+        path: ContentInstallPath::InContentFolder {
+            folder: Some(folder),
+            path: Some(path),
+        },
+        ..file.clone()
+    })
 }
 
 /// `filename`, or `name (1).jar` and so on if it's taken. `taken` is in lowercase.
 fn free_name(filename: &str, taken: &[String]) -> String {
     let (stem, extension) = filename.rsplit_once('.').unwrap_or((filename, ""));
     let numbered = (1..).map(|number| format!("{stem} ({number}).{extension}"));
-    std::iter::once(filename.to_string()).chain(numbered).find(|name| !taken.contains(&name.to_lowercase())).unwrap()
+    std::iter::once(filename.to_string())
+        .chain(numbered)
+        .find(|name| !taken.contains(&name.to_lowercase()))
+        .unwrap()
 }
 
 /// Tells the frontend, for each file in `content`, which old version it could replace.
@@ -118,9 +152,19 @@ pub async fn find_old_versions(backend: Arc<BackendState>, content: ContentInsta
     let mut old_versions = Vec::with_capacity(content.files.len());
     for file in content.files.iter() {
         let old_version = async {
-            let InstallTarget::Instance(id) = content.target else { return None };
-            let ContentInstallPath::InContentFolder { folder: Some(folder), path: Some(path) } = &file.path else { return None };
-            let ContentDownload::File { path: local_path } = &file.download else { return None };
+            let InstallTarget::Instance(id) = content.target else {
+                return None;
+            };
+            let ContentInstallPath::InContentFolder {
+                folder: Some(folder),
+                path: Some(path),
+            } = &file.path
+            else {
+                return None;
+            };
+            let ContentDownload::File { path: local_path } = &file.download else {
+                return None;
+            };
 
             let installed = Instance::load_content(backend.clone(), id, *folder).await?;
             let (metadata, local_path) = (backend.mod_metadata_manager.clone(), local_path.clone());
@@ -135,7 +179,8 @@ pub async fn find_old_versions(backend: Arc<BackendState>, content: ContentInsta
                 replacement: replace(old, file, filename)?,
                 addition: add_next_to(&installed, file, *folder, path)?,
             })
-        }.await;
+        }
+        .await;
         old_versions.push(old_version);
     }
     backend.send.send(MessageToFrontend::OldVersionsFound { content, old_versions });
@@ -196,7 +241,10 @@ mod tests {
         assert_eq!(similar(&summary(Some("sodium"), Some("Renamed"), 2), "x.jar"), 3);
         assert_eq!(similar(&summary(Some("sodium2"), Some("SODIUM!"), 2), "x.jar"), 2);
         assert_eq!(similar(&summary(None, None, 2), "sodium-fabric-0.6.jar"), 1);
-        assert_eq!(similar(&summary(Some("sodium-extra"), Some("Sodium Extra"), 2), "sodium-extra-0.6.jar"), 0);
+        assert_eq!(
+            similar(&summary(Some("sodium-extra"), Some("Sodium Extra"), 2), "sodium-extra-0.6.jar"),
+            0
+        );
         assert_eq!(similar(&summary(None, None, 2), "1.jar"), 0);
         // The very same file isn't a new version.
         assert_eq!(similar(&sodium, "sodium-0.5.0.jar"), 0);

@@ -5,47 +5,46 @@ use std::ffi::{OsStr, OsString};
 mod backend;
 pub use backend::*;
 
-mod backend_filesystem;
-mod backend_handler;
 mod account;
 mod arcfactory;
-mod cloud_sync;
-mod crash_helper;
-mod curseforge_manual_download;
-mod directories;
-mod discord_activity;
-mod duplicate;
-mod export;
-mod fs;
-mod install_content;
-mod instance;
-mod instance_defaults;
-mod instance_sync;
-mod java_manifest;
-mod launch;
-mod launch_wrapper;
-mod instance_files;
-mod folder_import;
-mod launcher_import;
-mod log_reader;
-mod metadata;
-mod mod_metadata;
+mod backend_filesystem;
+mod backend_handler;
 mod bedrock;
 mod bedrock_download;
 mod bedrock_mac;
 mod bedrock_sync;
 mod bedrock_worlds;
+mod cloud_sync;
+mod crash_helper;
+mod curseforge_manual_download;
 mod data_export;
 mod data_packs;
 mod dependencies;
+mod directories;
+mod discord_activity;
+mod duplicate;
+mod export;
+mod folder_import;
+mod fs;
+mod id_slab;
+mod install_content;
+mod instance;
+mod instance_defaults;
+mod instance_files;
+mod instance_sync;
+mod java_manifest;
+mod launch;
+mod launch_wrapper;
+mod launcher_import;
 mod local_file;
-mod online_match;
+mod log_reader;
+mod metadata;
 mod mod_groups;
 mod mod_list;
+mod mod_metadata;
 mod mod_search;
-mod undo_update;
-mod unused_files;
-mod id_slab;
+mod online_match;
+mod own_synced;
 mod packwiz;
 mod persistent;
 mod quickplay_presets;
@@ -58,9 +57,10 @@ mod shortcut_icon;
 mod skin_manager;
 mod skin_names;
 mod skin_parts;
-mod own_synced;
 mod skins_met;
 mod syncing;
+mod undo_update;
+mod unused_files;
 mod update;
 mod world_scan;
 mod worlds;
@@ -154,7 +154,7 @@ pub fn join_windows_shell_os(args: &[&OsStr]) -> OsString {
             if *byte == b'\\' {
                 backslashes += 1;
             } else if *byte == b'"' {
-                for _ in 0..backslashes*2 {
+                for _ in 0..backslashes * 2 {
                     string.push(b'\\');
                 }
                 string.push(b'\\');
@@ -170,7 +170,7 @@ pub fn join_windows_shell_os(args: &[&OsStr]) -> OsString {
         }
 
         if quoted {
-            for _ in 0..backslashes*2 {
+            for _ in 0..backslashes * 2 {
                 string.push(b'\\');
             }
         } else {
@@ -184,7 +184,5 @@ pub fn join_windows_shell_os(args: &[&OsStr]) -> OsString {
         }
     }
 
-    unsafe {
-        OsString::from_encoded_bytes_unchecked(string)
-    }
+    unsafe { OsString::from_encoded_bytes_unchecked(string) }
 }

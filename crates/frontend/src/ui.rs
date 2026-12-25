@@ -4,16 +4,43 @@ use std::{collections::VecDeque, sync::Arc};
 
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Icon, InteractiveElementExt, WindowExt, h_flex, notification::{Notification, NotificationType}, scroll::ScrollableElement, tooltip::Tooltip, v_flex
+    ActiveTheme as _, Icon, InteractiveElementExt, WindowExt, h_flex,
+    notification::{Notification, NotificationType},
+    scroll::ScrollableElement,
+    tooltip::Tooltip,
+    v_flex,
 };
 use rustc_hash::FxHashMap;
 use schema::pandora_update::UpdatePrompt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    component::{generic_title_bar::TitleBarState, main_title_bar::MainTitleBar, menu::{MenuGroup, MenuGroupItem}, page_path::PagePath, resize_panel::{ResizePanel, ResizePanelState}, shrinking_text::ShrinkingText}, entity::{
-        DataEntities, account::AccountExt, instance::{InstanceAddedEvent, InstanceEntries, InstanceEntry, InstanceModifiedEvent, InstanceMovedToTopEvent, InstanceRemovedEvent}
-    }, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{bedrock_browse_page::BedrockBrowsePage, bedrock_page::BedrockPage, home_page::HomePage, library_page::LibraryPage, curseforge_page::CurseforgeSearchPage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage, page::Page, quickplay::QuickplayPage, screenshots_page::ScreenshotsPage, skin_editor_page::SkinEditorPage, skins_met_page::SkinsMetPage, skins_page::SkinsPage, syncing_page::SyncingPage}, png_render_cache,
+    component::{
+        generic_title_bar::TitleBarState,
+        main_title_bar::MainTitleBar,
+        menu::{MenuGroup, MenuGroupItem},
+        page_path::PagePath,
+        resize_panel::{ResizePanel, ResizePanelState},
+        shrinking_text::ShrinkingText,
+    },
+    entity::{
+        DataEntities,
+        account::AccountExt,
+        instance::{
+            InstanceAddedEvent, InstanceEntries, InstanceEntry, InstanceModifiedEvent, InstanceMovedToTopEvent,
+            InstanceRemovedEvent,
+        },
+    },
+    icon::PandoraIcon,
+    interface_config::InterfaceConfig,
+    pages::{
+        bedrock_browse_page::BedrockBrowsePage, bedrock_page::BedrockPage, curseforge_page::CurseforgeSearchPage,
+        home_page::HomePage, import::ImportPage, instance::instance_page::InstancePage, instances_page::InstancesPage,
+        library_page::LibraryPage, modrinth_page::ModrinthSearchPage, modrinth_project_page::ModrinthProjectPage,
+        page::Page, quickplay::QuickplayPage, screenshots_page::ScreenshotsPage, skin_editor_page::SkinEditorPage,
+        skins_met_page::SkinsMetPage, skins_page::SkinsPage, syncing_page::SyncingPage,
+    },
+    png_render_cache,
 };
 
 pub struct LauncherUI {
@@ -99,8 +126,7 @@ impl PageType {
             PageType::Home => t::shell::home().into(),
             PageType::ModrinthProject { project_title, .. } => project_title.clone(),
             PageType::InstancePage { name } => {
-                InstanceEntries::find_title_by_name(&data.instances, name, cx)
-                    .unwrap_or_else(|| name.clone())
+                InstanceEntries::find_title_by_name(&data.instances, name, cx).unwrap_or_else(|| name.clone())
             },
         }
     }
@@ -130,7 +156,11 @@ impl LauncherPage {
     fn render(self, ui: &LauncherUI, window: &mut Window, cx: &mut App) -> impl IntoElement {
         fn process(entity: Entity<impl Page>, window: &mut Window, cx: &mut App) -> (bool, AnyElement, AnyElement) {
             entity.update(cx, |page, cx| {
-                (page.scrollable(cx), page.controls(window, cx).into_any_element(), page.render(window, cx).into_any_element())
+                (
+                    page.scrollable(cx),
+                    page.controls(window, cx).into_any_element(),
+                    page.render(window, cx).into_any_element(),
+                )
             })
         }
 
@@ -163,17 +193,14 @@ impl LauncherPage {
         };
 
         if scrollable {
-            v_flex()
-                .size_full()
-                .child(title_bar)
-                .child(div().flex_1().overflow_hidden().child(
-                    v_flex().size_full().overflow_y_scrollbar().child(page),
-                ))
+            v_flex().size_full().child(title_bar).child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(v_flex().size_full().overflow_y_scrollbar().child(page)),
+            )
         } else {
-            v_flex()
-                .size_full()
-                .child(title_bar)
-                .child(page)
+            v_flex().size_full().child(title_bar).child(page)
         }
     }
 }
@@ -209,7 +236,9 @@ impl LauncherUI {
             });
         let _instance_modified_subscription =
             cx.subscribe_in::<_, InstanceModifiedEvent>(&data.instances, window, |this, _, event, window, cx| {
-                if let Some(existing) = this.recent_instances.iter_mut().find(|instance| instance.id == event.instance.id) {
+                if let Some(existing) =
+                    this.recent_instances.iter_mut().find(|instance| instance.id == event.instance.id)
+                {
                     *existing = event.instance.clone();
                     cx.notify();
                 }
@@ -217,7 +246,14 @@ impl LauncherUI {
                     && page.read(cx).instance.read(cx).id == event.instance.id
                 {
                     let page_path = InterfaceConfig::get_mut(cx).page_path.clone();
-                    this.switch_page(PageType::InstancePage { name: event.instance.name.clone() }, &*page_path, window, cx);
+                    this.switch_page(
+                        PageType::InstancePage {
+                            name: event.instance.name.clone(),
+                        },
+                        &*page_path,
+                        window,
+                        cx,
+                    );
                 }
                 cx.notify();
             });
@@ -249,7 +285,7 @@ impl LauncherUI {
 
         let mut default_sidebar_width = config.sidebar_width;
         if default_sidebar_width <= 0.0 {
-            default_sidebar_width = (MIN_SIDEBAR_WIDTH + MAX_SIDEBAR_WIDTH)/2.0;
+            default_sidebar_width = (MIN_SIDEBAR_WIDTH + MAX_SIDEBAR_WIDTH) / 2.0;
         } else if default_sidebar_width < MIN_SIDEBAR_WIDTH {
             let min_distance = (default_sidebar_width - MIN_SIDEBAR_WIDTH).abs();
             let icon_distance = (default_sidebar_width - ICONIZED_SIDEBAR_WIDTH).abs();
@@ -312,79 +348,71 @@ impl LauncherUI {
         }
     }
 
-    fn create_page(data: &DataEntities, page: PageType, window: &mut Window, cx: &mut Context<Self>) -> Result<LauncherPage, PageType> {
+    fn create_page(
+        data: &DataEntities,
+        page: PageType,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<LauncherPage, PageType> {
         match page {
-            PageType::Quickplay => {
-                Ok(LauncherPage::Quickplay(cx.new(|cx| QuickplayPage::new(data, window, cx))))
-            },
-            PageType::Instances => {
-                Ok(LauncherPage::Instances(cx.new(|cx| InstancesPage::new(data, window, cx))))
-            },
-            PageType::Skins => {
-                Ok(LauncherPage::Skins(cx.new(|cx| SkinsPage::new(data, window, cx))))
-            },
+            PageType::Quickplay => Ok(LauncherPage::Quickplay(cx.new(|cx| QuickplayPage::new(data, window, cx)))),
+            PageType::Instances => Ok(LauncherPage::Instances(cx.new(|cx| InstancesPage::new(data, window, cx)))),
+            PageType::Skins => Ok(LauncherPage::Skins(cx.new(|cx| SkinsPage::new(data, window, cx)))),
             PageType::Modrinth { installing_for } => {
-                let installing_for = installing_for.as_ref().map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
+                let installing_for = installing_for
+                    .as_ref()
+                    .map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
 
                 if let Some(None) = installing_for {
-                    return Err(PageType::Modrinth { installing_for: None })
+                    return Err(PageType::Modrinth { installing_for: None });
                 }
 
-                let page = cx.new(|cx| {
-                    ModrinthSearchPage::new(installing_for.flatten(), data, window, cx)
-                });
+                let page = cx.new(|cx| ModrinthSearchPage::new(installing_for.flatten(), data, window, cx));
                 Ok(LauncherPage::Modrinth(page))
             },
             PageType::Curseforge { installing_for } => {
-                let installing_for = installing_for.as_ref().map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
+                let installing_for = installing_for
+                    .as_ref()
+                    .map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
 
                 if let Some(None) = installing_for {
-                    return Err(PageType::Curseforge { installing_for: None })
+                    return Err(PageType::Curseforge { installing_for: None });
                 }
 
-                let page = cx.new(|cx| {
-                    CurseforgeSearchPage::new(installing_for.flatten(), data, window, cx)
-                });
+                let page = cx.new(|cx| CurseforgeSearchPage::new(installing_for.flatten(), data, window, cx));
                 Ok(LauncherPage::Curseforge(page))
             },
-            PageType::Import => {
-                Ok(LauncherPage::Import(cx.new(|cx| ImportPage::new(data, window, cx))))
-            },
-            PageType::Syncing => {
-                Ok(LauncherPage::Syncing(cx.new(|cx| SyncingPage::new(data, window, cx))))
-            },
-            PageType::Library => {
-                Ok(LauncherPage::Library(cx.new(|cx| LibraryPage::new(data, window, cx))))
-            },
-            PageType::SkinsMet => {
-                Ok(LauncherPage::SkinsMet(cx.new(|cx| SkinsMetPage::new(data, window, cx))))
-            },
-            PageType::SkinEditor => {
-                Ok(LauncherPage::SkinEditor(cx.new(|cx| SkinEditorPage::new(data, window, cx))))
-            },
-            PageType::Screenshots => {
-                Ok(LauncherPage::Screenshots(cx.new(|cx| ScreenshotsPage::new(data, window, cx))))
-            },
-            PageType::Bedrock => {
-                Ok(LauncherPage::Bedrock(cx.new(|cx| BedrockPage::new(data, window, cx))))
-            },
+            PageType::Import => Ok(LauncherPage::Import(cx.new(|cx| ImportPage::new(data, window, cx)))),
+            PageType::Syncing => Ok(LauncherPage::Syncing(cx.new(|cx| SyncingPage::new(data, window, cx)))),
+            PageType::Library => Ok(LauncherPage::Library(cx.new(|cx| LibraryPage::new(data, window, cx)))),
+            PageType::SkinsMet => Ok(LauncherPage::SkinsMet(cx.new(|cx| SkinsMetPage::new(data, window, cx)))),
+            PageType::SkinEditor => Ok(LauncherPage::SkinEditor(cx.new(|cx| SkinEditorPage::new(data, window, cx)))),
+            PageType::Screenshots => Ok(LauncherPage::Screenshots(cx.new(|cx| ScreenshotsPage::new(data, window, cx)))),
+            PageType::Bedrock => Ok(LauncherPage::Bedrock(cx.new(|cx| BedrockPage::new(data, window, cx)))),
             PageType::BedrockBrowse => {
                 Ok(LauncherPage::BedrockBrowse(cx.new(|cx| BedrockBrowsePage::new(data, window, cx))))
             },
-            PageType::Home => {
-                Ok(LauncherPage::Home(cx.new(|cx| HomePage::new(data, window, cx))))
-            },
-            PageType::ModrinthProject { project_id, install_for, project_title } => {
-                let install_for_id = install_for.as_ref().map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
+            PageType::Home => Ok(LauncherPage::Home(cx.new(|cx| HomePage::new(data, window, cx)))),
+            PageType::ModrinthProject {
+                project_id,
+                install_for,
+                project_title,
+            } => {
+                let install_for_id = install_for
+                    .as_ref()
+                    .map(|name| InstanceEntries::find_id_by_name(&data.instances, name, cx));
 
                 if let Some(None) = install_for_id {
-                    return Err(PageType::ModrinthProject { project_id, install_for: None, project_title })
+                    return Err(PageType::ModrinthProject {
+                        project_id,
+                        install_for: None,
+                        project_title,
+                    });
                 }
 
                 let project_id = project_id.clone();
-                let page = cx.new(|cx| {
-                    ModrinthProjectPage::new(project_id, install_for_id.flatten(), data, window, cx,)
-                });
+                let page =
+                    cx.new(|cx| ModrinthProjectPage::new(project_id, install_for_id.flatten(), data, window, cx));
                 Ok(LauncherPage::ModrinthProject(page))
             },
             PageType::InstancePage { ref name } => {
@@ -392,9 +420,7 @@ impl LauncherUI {
                     return Err(PageType::Instances);
                 };
 
-                Ok(LauncherPage::InstancePage(cx.new(|cx| {
-                    InstancePage::new(id, data, window, cx)
-                })))
+                Ok(LauncherPage::InstancePage(cx.new(|cx| InstancePage::new(id, data, window, cx))))
             },
         }
     }
@@ -411,12 +437,19 @@ impl LauncherUI {
         if self.page_history_backwards.len() >= 32 {
             self.page_history_backwards.pop_back();
         }
-        self.page_history_backwards.push_front((config.main_page.clone(), config.page_path.clone()));
+        self.page_history_backwards
+            .push_front((config.main_page.clone(), config.page_path.clone()));
 
         self.switch_page_without_history(page, page_path, window, cx);
     }
 
-    fn switch_page_without_history(&mut self, page: PageType, page_path: Arc<[PageType]>, window: &mut Window, cx: &mut Context<Self>) {
+    fn switch_page_without_history(
+        &mut self,
+        page: PageType,
+        page_path: Arc<[PageType]>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.pending_page = None;
 
         let config = InterfaceConfig::get_mut(cx);
@@ -469,7 +502,8 @@ impl LauncherUI {
         };
 
         let config = InterfaceConfig::get(cx);
-        self.page_history_backwards.push_front((config.main_page.clone(), config.page_path.clone()));
+        self.page_history_backwards
+            .push_front((config.main_page.clone(), config.page_path.clone()));
 
         self.switch_page_without_history(page, page_path, window, cx);
     }
@@ -494,7 +528,13 @@ impl Render for LauncherUI {
 
         let (page_type, show_skins, iconized_sidebar, show_sidebar_icons, show_quickplay_page) = {
             let config = InterfaceConfig::get(cx);
-            (config.main_page.clone(), !config.hide_skins, config.sidebar_width == ICONIZED_SIDEBAR_WIDTH, config.show_sidebar_icons, config.show_quickplay_page)
+            (
+                config.main_page.clone(),
+                !config.hide_skins,
+                config.sidebar_width == ICONIZED_SIDEBAR_WIDTH,
+                config.show_sidebar_icons,
+                config.show_quickplay_page,
+            )
         };
 
         if let Some(sidebar) = self.render_shell_sidebar(&page_type, iconized_sidebar, window, cx) {
@@ -502,19 +542,38 @@ impl Render for LauncherUI {
         }
 
         let page_groups: &[(&'static str, &[(bool, &'static str, PandoraIcon, PageType)])] = &[
-            ("Minecraft", &[
-                (show_quickplay_page, t::quickplay::title(), PandoraIcon::Rocket, PageType::Quickplay),
-                (true, t::instance::title(), PandoraIcon::Box, PageType::Instances),
-                (show_skins, t::skins::title(), PandoraIcon::FaceSlightlySmiling, PageType::Skins),
-            ]),
-            (t::instance::content::title(), &[
-                (true, t::modrinth::name(), PandoraIcon::CircleCheck, PageType::Modrinth { installing_for: None }),
-                (true, t::curseforge::name(), PandoraIcon::Anvil, PageType::Curseforge { installing_for: None }),
-            ]),
-            (t::instance::sync::files(), &[
-                (true, t::import::label(), PandoraIcon::Download, PageType::Import),
-                (true, t::instance::sync::label(), PandoraIcon::RefreshCcw, PageType::Syncing),
-            ]),
+            (
+                "Minecraft",
+                &[
+                    (show_quickplay_page, t::quickplay::title(), PandoraIcon::Rocket, PageType::Quickplay),
+                    (true, t::instance::title(), PandoraIcon::Box, PageType::Instances),
+                    (show_skins, t::skins::title(), PandoraIcon::FaceSlightlySmiling, PageType::Skins),
+                ],
+            ),
+            (
+                t::instance::content::title(),
+                &[
+                    (
+                        true,
+                        t::modrinth::name(),
+                        PandoraIcon::CircleCheck,
+                        PageType::Modrinth { installing_for: None },
+                    ),
+                    (
+                        true,
+                        t::curseforge::name(),
+                        PandoraIcon::Anvil,
+                        PageType::Curseforge { installing_for: None },
+                    ),
+                ],
+            ),
+            (
+                t::instance::sync::files(),
+                &[
+                    (true, t::import::label(), PandoraIcon::Download, PageType::Import),
+                    (true, t::instance::sync::label(), PandoraIcon::RefreshCcw, PageType::Syncing),
+                ],
+            ),
         ];
 
         let sidebar_pages = if !iconized_sidebar {
@@ -527,12 +586,14 @@ impl Render for LauncherUI {
                         continue;
                     }
                     let page = page.clone();
-                    group = group.child(MenuGroupItem::new(*title)
-                        .when(show_sidebar_icons, |this| this.icon(icon.clone()))
-                        .active(page_type == page)
-                        .on_click(cx.listener(move |launcher, _, window, cx| {
-                            launcher.switch_page(page.clone(), &[], window, cx);
-                        })));
+                    group = group.child(
+                        MenuGroupItem::new(*title)
+                            .when(show_sidebar_icons, |this| this.icon(icon.clone()))
+                            .active(page_type == page)
+                            .on_click(cx.listener(move |launcher, _, window, cx| {
+                                launcher.switch_page(page.clone(), &[], window, cx);
+                            })),
+                    );
                 }
                 let _ = groups.push(group);
             }
@@ -548,20 +609,39 @@ impl Render for LauncherUI {
                             let size = (window.rem_size().as_f32() * 0.875).round() as u32;
                             let size_px = px(size as f32);
                             let icon = if let Some(icon) = instance.icon.clone() {
-                                let transform = png_render_cache::ImageTransformation::Resize { width: size, height: size };
+                                let transform = png_render_cache::ImageTransformation::Resize {
+                                    width: size,
+                                    height: size,
+                                };
                                 png_render_cache::render_with_transform(icon, transform, cx)
-                                    .rounded(cx.theme().radius).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                                    .rounded(cx.theme().radius)
+                                    .size(size_px)
+                                    .min_w(size_px)
+                                    .min_h(size_px)
+                                    .into_any_element()
                             } else {
-                                let icon_path = instance.configuration.instance_fallback_icon
+                                let icon_path = instance
+                                    .configuration
+                                    .instance_fallback_icon
                                     .map(|s| s.as_str())
                                     .unwrap_or("icons/box.svg");
-                                Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                                Icon::default()
+                                    .path(crate::icon::themed_icon_path(icon_path))
+                                    .size(size_px)
+                                    .min_w(size_px)
+                                    .min_h(size_px)
+                                    .into_any_element()
                             };
                             this.icon(icon)
                         })
                         .active(active)
                         .on_click(cx.listener(move |launcher, _, window, cx| {
-                            launcher.switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx);
+                            launcher.switch_page(
+                                PageType::InstancePage { name: name.clone() },
+                                &[PageType::Instances],
+                                window,
+                                cx,
+                            );
                         }));
                     recent_instances_group = recent_instances_group.child(item);
                 }
@@ -581,45 +661,42 @@ impl Render for LauncherUI {
             let mut groups = Vec::new();
 
             for (_group_name, group_entries) in page_groups {
-                let mut group = v_flex()
-                    .items_center().min_w_full().max_w_full().w_full()
-                    .min_h_0()
-                    .gap_y_0p5();
+                let mut group = v_flex().items_center().min_w_full().max_w_full().w_full().min_h_0().gap_y_0p5();
                 for (show, title, icon, page) in *group_entries {
                     if !*show {
                         continue;
                     }
                     let title = *title;
                     let page = page.clone();
-                    group = group.child(div()
-                        .id(title)
-                        .p_2()
-                        .rounded(cx.theme().radius)
-                        .when_else(page_type == page, |this| {
-                            this.bg(cx.theme().sidebar_accent)
-                                .text_color(cx.theme().sidebar_accent_foreground)
-                        }, |this| {
-                            this.hover(|this| {
-                                this.bg(cx.theme().sidebar_accent)
-                                    .text_color(cx.theme().sidebar_accent_foreground)
-                            })
-                        })
-                        .child(icon.clone())
-                        .tooltip(move |window, cx| {
-                            Tooltip::new(title).build(window, cx)
-                        })
-                        .on_click(cx.listener(move |launcher, _, window, cx| {
-                            launcher.switch_page(page.clone(), &[], window, cx);
-                        })));
+                    group = group.child(
+                        div()
+                            .id(title)
+                            .p_2()
+                            .rounded(cx.theme().radius)
+                            .when_else(
+                                page_type == page,
+                                |this| {
+                                    this.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground)
+                                },
+                                |this| {
+                                    this.hover(|this| {
+                                        this.bg(cx.theme().sidebar_accent)
+                                            .text_color(cx.theme().sidebar_accent_foreground)
+                                    })
+                                },
+                            )
+                            .child(icon.clone())
+                            .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+                            .on_click(cx.listener(move |launcher, _, window, cx| {
+                                launcher.switch_page(page.clone(), &[], window, cx);
+                            })),
+                    );
                 }
                 groups.push(group.into_any_element());
             }
 
             if !self.recent_instances.is_empty() {
-                let mut group = v_flex()
-                    .items_center().min_w_full().max_w_full().w_full()
-                    .min_h_0()
-                    .gap_y_0p5();
+                let mut group = v_flex().items_center().min_w_full().max_w_full().w_full().min_h_0().gap_y_0p5();
 
                 for instance in &self.recent_instances {
                     let name = instance.name.clone();
@@ -628,45 +705,70 @@ impl Render for LauncherUI {
                     let size = window.rem_size().as_f32().round() as u32;
                     let size_px = px(size as f32);
                     let icon = if let Some(icon) = instance.icon.clone() {
-                        let transform = png_render_cache::ImageTransformation::Resize { width: size, height: size };
+                        let transform = png_render_cache::ImageTransformation::Resize {
+                            width: size,
+                            height: size,
+                        };
                         png_render_cache::render_with_transform(icon, transform, cx)
-                            .rounded(cx.theme().radius).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                            .rounded(cx.theme().radius)
+                            .size(size_px)
+                            .min_w(size_px)
+                            .min_h(size_px)
+                            .into_any_element()
                     } else {
-                        let icon_path = instance.configuration.instance_fallback_icon
+                        let icon_path = instance
+                            .configuration
+                            .instance_fallback_icon
                             .map(|s| s.as_str())
                             .unwrap_or("icons/box.svg");
-                        Icon::default().path(crate::icon::themed_icon_path(icon_path)).size(size_px).min_w(size_px).min_h(size_px).into_any_element()
+                        Icon::default()
+                            .path(crate::icon::themed_icon_path(icon_path))
+                            .size(size_px)
+                            .min_w(size_px)
+                            .min_h(size_px)
+                            .into_any_element()
                     };
 
-                    group = group.child(div()
-                        .id(name.clone())
-                        .p_2()
-                        .rounded(cx.theme().radius)
-                        .when_else(active, |this| {
-                            this.bg(cx.theme().sidebar_accent)
-                                .text_color(cx.theme().sidebar_accent_foreground)
-                        }, |this| {
-                            this.hover(|this| {
-                                this.bg(cx.theme().sidebar_accent)
-                                    .text_color(cx.theme().sidebar_accent_foreground)
+                    group = group.child(
+                        div()
+                            .id(name.clone())
+                            .p_2()
+                            .rounded(cx.theme().radius)
+                            .when_else(
+                                active,
+                                |this| {
+                                    this.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground)
+                                },
+                                |this| {
+                                    this.hover(|this| {
+                                        this.bg(cx.theme().sidebar_accent)
+                                            .text_color(cx.theme().sidebar_accent_foreground)
+                                    })
+                                },
+                            )
+                            .child(icon)
+                            .tooltip({
+                                let name = name.clone();
+                                move |window, cx| Tooltip::new(name.clone()).build(window, cx)
                             })
-                        })
-                        .child(icon)
-                        .tooltip({
-                            let name = name.clone();
-                            move |window, cx| {
-                                Tooltip::new(name.clone()).build(window, cx)
-                            }
-                        })
-                        .on_click(cx.listener(move |launcher, _, window, cx| {
-                            launcher.switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx);
-                        })));
+                            .on_click(cx.listener(move |launcher, _, window, cx| {
+                                launcher.switch_page(
+                                    PageType::InstancePage { name: name.clone() },
+                                    &[PageType::Instances],
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    );
                 }
                 groups.push(group.into_any_element());
             }
 
             v_flex()
-                .items_center().min_w_full().max_w_full().w_full()
+                .items_center()
+                .min_w_full()
+                .max_w_full()
+                .w_full()
                 .min_h_0()
                 .pt_1()
                 .px_2()
@@ -675,7 +777,6 @@ impl Render for LauncherUI {
                 .overflow_y_scrollbar()
                 .into_any_element()
         };
-
 
         let accounts = self.data.accounts.read(cx);
         let (account_head, account_name) = if let Some(account) = &accounts.selected_account {
@@ -708,10 +809,7 @@ impl Render for LauncherUI {
             .text_size(rems(0.9375))
             .line_height(rems(1.0))
             .rounded(cx.theme().radius)
-            .hover(|this| {
-                this.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-            })
+            .hover(|this| this.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground))
             .child(account_head.size_8().min_w_8().min_h_8())
             .when(!iconized_sidebar, |this| this.child(ShrinkingText::new(account_name)))
             .on_click({
@@ -731,10 +829,7 @@ impl Render for LauncherUI {
             .id("settings-button")
             .p_2()
             .rounded(cx.theme().radius)
-            .hover(|this| {
-                this.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-            })
+            .hover(|this| this.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground))
             .child(PandoraIcon::Settings)
             .on_click({
                 let data = self.data.clone();
@@ -746,14 +841,9 @@ impl Render for LauncherUI {
             .id("bug-report-button")
             .p_2()
             .rounded(cx.theme().radius)
-            .hover(|this| {
-                this.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-            })
+            .hover(|this| this.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground))
             .child(PandoraIcon::Bug)
-            .tooltip(move |window, cx| {
-                Tooltip::new(t::system::report_bug()).build(window, cx)
-            })
+            .tooltip(move |window, cx| Tooltip::new(t::system::report_bug()).build(window, cx))
             .on_click({
                 move |_, window, cx| {
                     open_bug_report_url(window, cx);
@@ -764,21 +854,17 @@ impl Render for LauncherUI {
             .id("discord-button")
             .p_2()
             .rounded(cx.theme().radius)
-            .hover(|this| {
-                this.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-            })
+            .hover(|this| this.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground))
             .child(PandoraIcon::Discord)
-            .tooltip(move |window, cx| {
-                Tooltip::new(t::system::join_discord()).build(window, cx)
-            })
+            .tooltip(move |window, cx| Tooltip::new(t::system::join_discord()).build(window, cx))
             .on_click({
                 move |_, _, cx| {
                     cx.open_url(discord_invite);
                 }
             });
 
-        let header_drag_state = window.use_keyed_state("sidebar-header-drag-state", cx, |_, _| TitleBarState::default());
+        let header_drag_state =
+            window.use_keyed_state("sidebar-header-drag-state", cx, |_, _| TitleBarState::default());
         let header = h_flex()
             .id("sidebar-header")
             .window_control_area(WindowControlArea::Drag)
@@ -823,7 +909,15 @@ impl Render for LauncherUI {
             .child(settings_button)
             .child(bug_report_button)
             .when(!discord_invite.is_empty(), |this| this.child(discord_button));
-        let footer = v_flex().pb_2().px_2().items_center().min_w_full().max_w_full().w_full().child(footer_buttons).child(account_button);
+        let footer = v_flex()
+            .pb_2()
+            .px_2()
+            .items_center()
+            .min_w_full()
+            .max_w_full()
+            .w_full()
+            .child(footer_buttons)
+            .child(account_button);
         let sidebar = v_flex()
             .size_full()
             .min_size_full()
@@ -839,7 +933,8 @@ impl Render for LauncherUI {
 }
 
 pub(crate) fn open_bug_report_url(window: &mut Window, cx: &mut App) {
-    let mut body = String::from(r#"## Description of bug
+    let mut body = String::from(
+        r#"## Description of bug
 (Write here)
 
 ## Steps to reproduce
@@ -849,7 +944,8 @@ pub(crate) fn open_bug_report_url(window: &mut Window, cx: &mut App) {
 - [ ] I've searched the other issues and didn't see an issue describing the same bug
 
 ## Environment
-"#);
+"#,
+    );
 
     use std::fmt::Write;
     _ = writeln!(&mut body, "Version: {:?}", option_env!("PANDORA_RELEASE_VERSION"));
@@ -882,7 +978,11 @@ pub(crate) fn open_bug_report_url(window: &mut Window, cx: &mut App) {
     }
 
     let Some(github) = option_env!("GITHUB_REPOSITORY_URL") else {
-        let mut notification: Notification = (NotificationType::Error, SharedString::from("Unable to report bug, GITHUB_REPOSITORY_URL was not set at compile time")).into();
+        let mut notification: Notification = (
+            NotificationType::Error,
+            SharedString::from("Unable to report bug, GITHUB_REPOSITORY_URL was not set at compile time"),
+        )
+            .into();
         notification = notification.autohide(false);
         window.push_notification(notification, cx);
         return;

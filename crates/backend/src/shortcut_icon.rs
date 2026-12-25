@@ -2,7 +2,10 @@
 
 use std::{io::Cursor, path::Path};
 
-use image::{DynamicImage, ImageFormat, RgbaImage, imageops::{self, FilterType}};
+use image::{
+    DynamicImage, ImageFormat, RgbaImage,
+    imageops::{self, FilterType},
+};
 
 /// The biggest size that an .ico can have, and one that macOS has a name for.
 const SIZE: u32 = 256;
@@ -11,7 +14,11 @@ const SIZE: u32 = 256;
 fn square(png: &Path) -> Option<DynamicImage> {
     let picture = image::load_from_memory(&std::fs::read(png).ok()?).ok()?;
     // Small icons are pixel art, which should stay sharp.
-    let filter = if picture.width().max(picture.height()) < SIZE { FilterType::Nearest } else { FilterType::Lanczos3 };
+    let filter = if picture.width().max(picture.height()) < SIZE {
+        FilterType::Nearest
+    } else {
+        FilterType::Lanczos3
+    };
     let picture = picture.resize(SIZE, SIZE, filter);
     let mut square = RgbaImage::new(SIZE, SIZE);
     let (x, y) = ((SIZE - picture.width()) / 2, (SIZE - picture.height()) / 2);
@@ -55,7 +62,9 @@ mod tests {
         let png = dir.join("icon.png");
         RgbaImage::from_pixel(32, 16, Rgba([0, 255, 0, 255])).save(&png).unwrap();
 
-        let ico = image::load_from_memory_with_format(&super::ico(&png).unwrap(), ImageFormat::Ico).unwrap().into_rgba8();
+        let ico = image::load_from_memory_with_format(&super::ico(&png).unwrap(), ImageFormat::Ico)
+            .unwrap()
+            .into_rgba8();
         assert_eq!(ico.dimensions(), (256, 256));
         assert_eq!(ico.get_pixel(128, 128).0, [0, 255, 0, 255]);
         assert_eq!(ico.get_pixel(128, 10).0[3], 0);

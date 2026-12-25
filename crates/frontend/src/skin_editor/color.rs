@@ -28,7 +28,11 @@ impl Hsv {
         } else {
             60.0 * ((r - g) / range + 4.0)
         };
-        Self { hue, saturation: if max == 0.0 { 0.0 } else { range / max }, value: max }
+        Self {
+            hue,
+            saturation: if max == 0.0 { 0.0 } else { range / max },
+            value: max,
+        }
     }
 
     pub fn color(self, alpha: u8) -> Color {
@@ -113,7 +117,11 @@ pub fn palette(image: &RgbaImage, count: usize) -> Vec<Color> {
     colors.sort_by_key(|color| {
         let hsv = Hsv::of(*color);
         // Greys first, then in steps of hue from dark to light.
-        let hue = if hsv.saturation < 0.12 { 0 } else { 1 + (hsv.hue / 20.0) as u32 };
+        let hue = if hsv.saturation < 0.12 {
+            0
+        } else {
+            1 + (hsv.hue / 20.0) as u32
+        };
         (hue, (hsv.value * 1000.0) as u32, *color)
     });
     colors
@@ -156,7 +164,12 @@ mod tests {
 
     #[test]
     fn shades_go_from_dark_to_light() {
-        for color in [[200, 40, 40, 255], [40, 90, 200, 255], [128, 128, 128, 255], [30, 160, 60, 255]] {
+        for color in [
+            [200, 40, 40, 255],
+            [40, 90, 200, 255],
+            [128, 128, 128, 255],
+            [30, 160, 60, 255],
+        ] {
             let values = shades(color).map(|shade| Hsv::of(shade).value);
             assert!(values.is_sorted(), "{values:?}");
             assert_eq!(shades(color)[2], color);

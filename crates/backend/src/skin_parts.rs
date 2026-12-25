@@ -6,19 +6,31 @@ use std::{io, path::Path, sync::Arc};
 use bridge::skin_parts::{SkinPart, SkinPartChange};
 use schema::unique_bytes::UniqueBytes;
 
-use crate::{directories::LauncherDirectories, fs::{unique_name, write_safe}, recently_deleted};
+use crate::{
+    directories::LauncherDirectories,
+    fs::{unique_name, write_safe},
+    recently_deleted,
+};
 
 pub const FOLDER: &str = "skin_parts";
 
 /// All parts, by name.
 pub fn list(folder: &Path) -> Vec<SkinPart> {
-    let mut parts: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|file| {
-        let name = file.file_name().into_string().ok()?;
-        let name = name.strip_suffix(".png")?;
-        let png = std::fs::read(file.path()).ok()?;
-        let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?;
-        crate::skin_manager::SkinManager::is_valid_size(&image).then(|| SkinPart { name: name.into(), png: UniqueBytes::new(&png) })
-    }).collect();
+    let mut parts: Vec<_> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|file| {
+            let name = file.file_name().into_string().ok()?;
+            let name = name.strip_suffix(".png")?;
+            let png = std::fs::read(file.path()).ok()?;
+            let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?;
+            crate::skin_manager::SkinManager::is_valid_size(&image).then(|| SkinPart {
+                name: name.into(),
+                png: UniqueBytes::new(&png),
+            })
+        })
+        .collect();
     parts.sort_by_cached_key(|part| (part.name.to_lowercase(), part.name.clone()));
     parts
 }
@@ -36,12 +48,20 @@ pub fn change(directories: &LauncherDirectories, change: SkinPartChange) -> io::
                 return Ok(());
             }
             // Only the case can be different, which is the same file on some computers.
-            let to = if from.to_lowercase() == to.to_lowercase() { to } else { unique_name(&folder, &to, false).into_owned() };
+            let to = if from.to_lowercase() == to.to_lowercase() {
+                to
+            } else {
+                unique_name(&folder, &to, false).into_owned()
+            };
             std::fs::rename(folder.join(from), folder.join(to))
         },
         SkinPartChange::Delete { name } => {
             let file = folder.join(file_name(&name));
-            if file.exists() { recently_deleted::move_in(directories, &file).map(|_| ()) } else { Ok(()) }
+            if file.exists() {
+                recently_deleted::move_in(directories, &file).map(|_| ())
+            } else {
+                Ok(())
+            }
         },
     }
 }
@@ -58,7 +78,10 @@ pub fn save_skin(library: &Path, name: &str, png: &[u8], replace: Option<&str>) 
 }
 
 fn file_name(name: &str) -> String {
-    let options = sanitize_filename::Options { windows: true, ..Default::default() };
+    let options = sanitize_filename::Options {
+        windows: true,
+        ..Default::default()
+    };
     let name = sanitize_filename::sanitize_with_options(name.trim(), options);
     // Files that start with a dot are hidden.
     let name = name.trim_start_matches('.').trim();
@@ -73,7 +96,8 @@ mod tests {
     fn png(shade: u8) -> Vec<u8> {
         let mut bytes = Vec::new();
         image::RgbaImage::from_pixel(64, 64, image::Rgba([shade, 0, 0, 255]))
-            .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+            .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
         bytes
     }
 
@@ -85,15 +109,43 @@ mod tests {
         let names = || list(&folder).into_iter().map(|part| part.name.to_string()).collect::<Vec<_>>();
         assert!(names().is_empty());
         for name in ["Hat", "Hat", "../a/b", " beard "] {
-            change(&directories, SkinPartChange::Add { name: name.into(), png: png(1).into() }).unwrap();
+            change(
+                &directories,
+                SkinPartChange::Add {
+                    name: name.into(),
+                    png: png(1).into(),
+                },
+            )
+            .unwrap();
         }
         std::fs::write(folder.join("notes.txt"), b"text").unwrap();
         std::fs::write(folder.join("broken.png"), b"text").unwrap();
         assert_eq!(names(), ["ab", "beard", "Hat", "Hat (1)"]);
 
-        change(&directories, SkinPartChange::Rename { from: "ab".into(), to: "Hat".into() }).unwrap();
-        change(&directories, SkinPartChange::Rename { from: "beard".into(), to: "Beard".into() }).unwrap();
-        change(&directories, SkinPartChange::Rename { from: "Beard".into(), to: "Beard".into() }).unwrap();
+        change(
+            &directories,
+            SkinPartChange::Rename {
+                from: "ab".into(),
+                to: "Hat".into(),
+            },
+        )
+        .unwrap();
+        change(
+            &directories,
+            SkinPartChange::Rename {
+                from: "beard".into(),
+                to: "Beard".into(),
+            },
+        )
+        .unwrap();
+        change(
+            &directories,
+            SkinPartChange::Rename {
+                from: "Beard".into(),
+                to: "Beard".into(),
+            },
+        )
+        .unwrap();
         assert_eq!(names(), ["Beard", "Hat", "Hat (1)", "Hat (2)"]);
 
         change(&directories, SkinPartChange::Delete { name: "Hat".into() }).unwrap();

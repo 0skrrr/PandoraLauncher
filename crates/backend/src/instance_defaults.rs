@@ -20,7 +20,11 @@ pub fn set_default(backend: &BackendState, id: InstanceID, value: bool) {
 
 /// Gives a new instance the settings and the game options of the default one.
 pub fn start_from_default(instances: &mut BackendStateInstances, new: &mut InstanceConfiguration, folder: &Path) {
-    let Some(default) = instances.instances.iter_mut().find_map(|instance| instance.configuration.get().default_for_new.then_some(instance)) else {
+    let Some(default) = instances
+        .instances
+        .iter_mut()
+        .find_map(|instance| instance.configuration.get().default_for_new.then_some(instance))
+    else {
         return;
     };
     copy_settings(default.configuration.get(), new);
@@ -83,13 +87,17 @@ pub fn set_sync(backend: &BackendState, id: InstanceID, target: Arc<str>, on: bo
         }
         // A link can only take the place of an empty folder.
         if on && is_folder && has_own_files(&instance.dot_minecraft_path, &target).unwrap_or(true) {
-            backend.send.send_error(format!("This instance has its own files in \"{target}\". Move them away first, then turn the sync on"));
+            backend.send.send_error(format!(
+                "This instance has its own files in \"{target}\". Move them away first, then turn the sync on"
+            ));
             return;
         }
-        instance.configuration.modify(|configuration| if on {
-            configuration.sync_off.remove(&target);
-        } else {
-            configuration.sync_off.insert(target);
+        instance.configuration.modify(|configuration| {
+            if on {
+                configuration.sync_off.remove(&target);
+            } else {
+                configuration.sync_off.insert(target);
+            }
         });
         backend.send.send(instance.create_modify_message());
     }
@@ -109,7 +117,11 @@ fn has_own_files(dot_minecraft: &Path, target: &str) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use schema::{backend_config::SyncTargets, instance::{InstanceConfiguration, InstanceMemoryConfiguration}, loader::Loader};
+    use schema::{
+        backend_config::SyncTargets,
+        instance::{InstanceConfiguration, InstanceMemoryConfiguration},
+        loader::Loader,
+    };
 
     use super::{clear_in_copy, copy_settings, has_own_files, without};
 
@@ -121,7 +133,11 @@ mod tests {
     fn a_new_instance_gets_the_settings_but_stays_itself() {
         let mut default = configuration("1.20.1");
         default.default_for_new = true;
-        default.memory = Some(InstanceMemoryConfiguration { enabled: true, min: 512, max: 6000 });
+        default.memory = Some(InstanceMemoryConfiguration {
+            enabled: true,
+            min: 512,
+            max: 6000,
+        });
         default.sync_off.insert("saves".into());
         default.group = Some("Friends".into());
 
@@ -135,7 +151,10 @@ mod tests {
 
     #[test]
     fn one_sync_is_off_for_one_instance() {
-        let targets = SyncTargets { files: ["options.txt".into()].into(), folders: ["saves".into(), "config".into()].into() };
+        let targets = SyncTargets {
+            files: ["options.txt".into()].into(),
+            folders: ["saves".into(), "config".into()].into(),
+        };
         let mut instance = configuration("1.21.11");
         instance.sync_off.insert("saves".into());
         let left = without(&targets, &instance);
@@ -146,7 +165,8 @@ mod tests {
         assert!(without(&targets, &instance).folders.is_empty());
 
         // An older Pandora wrote neither of the new settings.
-        let old: InstanceConfiguration = serde_json::from_str(r#"{"minecraft_version":"1.21.11","loader":"fabric"}"#).unwrap();
+        let old: InstanceConfiguration =
+            serde_json::from_str(r#"{"minecraft_version":"1.21.11","loader":"fabric"}"#).unwrap();
         assert!(old.syncs("saves") && !old.default_for_new);
     }
 

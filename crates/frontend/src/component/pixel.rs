@@ -22,7 +22,8 @@ pub fn token_color(key: &str, cx: &App) -> Option<Hsla> {
 
 /// A size from the theme file by token name, such as `control-h`.
 pub fn token_px(key: &str, fallback: f32, cx: &App) -> Pixels {
-    px(ThemeExtras::get(cx).token(key)
+    px(ThemeExtras::get(cx)
+        .token(key)
         .and_then(|v| v.trim().trim_end_matches("px").trim().parse().ok())
         .unwrap_or(fallback))
 }
@@ -38,11 +39,23 @@ pub fn token_shadow(key: &str, cx: &App) -> Option<(f32, f32, f32, Hsla)> {
 }
 
 pub fn parse_color_text(value: &str) -> Option<Hsla> {
-    if let Some(inner) = value.strip_prefix("rgba(").or_else(|| value.strip_prefix("rgb(")).and_then(|v| v.strip_suffix(')')) {
+    if let Some(inner) = value
+        .strip_prefix("rgba(")
+        .or_else(|| value.strip_prefix("rgb("))
+        .and_then(|v| v.strip_suffix(')'))
+    {
         let parts: Vec<f32> = inner.split(',').filter_map(|p| p.trim().parse().ok()).collect();
         if parts.len() >= 3 {
             let a = parts.get(3).copied().unwrap_or(1.0);
-            return Some(Rgba { r: parts[0] / 255.0, g: parts[1] / 255.0, b: parts[2] / 255.0, a }.into());
+            return Some(
+                Rgba {
+                    r: parts[0] / 255.0,
+                    g: parts[1] / 255.0,
+                    b: parts[2] / 255.0,
+                    a,
+                }
+                .into(),
+            );
         }
         return None;
     }
@@ -51,7 +64,10 @@ pub fn parse_color_text(value: &str) -> Option<Hsla> {
 
 /// The display font (titles, buttons, navigation, tabs, labels), falling back to the body font.
 pub fn display_font(cx: &App) -> SharedString {
-    ThemeExtras::get(cx).font_display.clone().unwrap_or_else(|| cx.theme().font_family.clone())
+    ThemeExtras::get(cx)
+        .font_display
+        .clone()
+        .unwrap_or_else(|| cx.theme().font_family.clone())
 }
 
 /// Whether the theme draws stepped pixel corners.
@@ -84,7 +100,13 @@ pub struct Frame {
 
 impl Frame {
     pub fn new(normal: FrameColors) -> Self {
-        Self { normal, hover: None, pressed: None, shadow: None, large: false }
+        Self {
+            normal,
+            hover: None,
+            pressed: None,
+            shadow: None,
+            large: false,
+        }
     }
 
     pub fn hover(mut self, colors: FrameColors) -> Self {
@@ -139,26 +161,56 @@ impl Frame {
         if let Some(border) = self.normal.border {
             let (hover, pressed) = (self.hover.and_then(|c| c.border), self.pressed.and_then(|c| c.border));
             let [a, b] = cross(step, px(0.0));
-            frame = frame.child(states(a.bg(border), "border-a", &group, hover, pressed)).child(states(b.bg(border), "border-b", &group, hover, pressed));
+            frame = frame.child(states(a.bg(border), "border-a", &group, hover, pressed)).child(states(
+                b.bg(border),
+                "border-b",
+                &group,
+                hover,
+                pressed,
+            ));
         }
         if let Some(fill) = self.normal.fill {
             let (hover, pressed) = (self.hover.and_then(|c| c.fill), self.pressed.and_then(|c| c.fill));
             let [a, b] = cross(step, inset);
-            frame = frame.child(states(a.bg(fill), "fill-a", &group, hover, pressed)).child(states(b.bg(fill), "fill-b", &group, hover, pressed));
+            frame = frame.child(states(a.bg(fill), "fill-a", &group, hover, pressed)).child(states(
+                b.bg(fill),
+                "fill-b",
+                &group,
+                hover,
+                pressed,
+            ));
         }
 
         // Bevels: a line along the top and a band along the bottom, kept inside the steps.
         let bevel = step;
         if let Some(top) = self.normal.bevel_top {
             let pressed = self.pressed.map(|c| c.bevel_top.unwrap_or(transparent_black()));
-            frame = frame.child(states(div().absolute().top(inset).left(inset + step).right(inset + step).h(bevel).bg(top), "bevel-top", &group, self.hover.and_then(|c| c.bevel_top), pressed));
+            frame = frame.child(states(
+                div().absolute().top(inset).left(inset + step).right(inset + step).h(bevel).bg(top),
+                "bevel-top",
+                &group,
+                self.hover.and_then(|c| c.bevel_top),
+                pressed,
+            ));
         }
         if let Some(bottom) = self.normal.bevel_bottom {
             let pressed = self.pressed.map(|c| c.bevel_bottom.unwrap_or(transparent_black()));
             let hover = self.hover.and_then(|c| c.bevel_bottom);
             frame = frame
-                .child(states(div().absolute().bottom(inset + step).left(inset).right(inset).h(bevel).bg(bottom), "bevel-bottom-a", &group, hover, pressed))
-                .child(states(div().absolute().bottom(inset).left(inset + step).right(inset + step).h(step).bg(bottom), "bevel-bottom-b", &group, hover, pressed));
+                .child(states(
+                    div().absolute().bottom(inset + step).left(inset).right(inset).h(bevel).bg(bottom),
+                    "bevel-bottom-a",
+                    &group,
+                    hover,
+                    pressed,
+                ))
+                .child(states(
+                    div().absolute().bottom(inset).left(inset + step).right(inset + step).h(step).bg(bottom),
+                    "bevel-bottom-b",
+                    &group,
+                    hover,
+                    pressed,
+                ));
         }
 
         frame
@@ -166,7 +218,11 @@ impl Frame {
 
     /// The same box for themes without pixel corners: rounded, thin border, soft shadow.
     fn render_smooth(self, group: SharedString, width: Pixels, content: impl IntoElement, cx: &App) -> Div {
-        let radius = if self.large { cx.theme().radius_lg } else { cx.theme().radius };
+        let radius = if self.large {
+            cx.theme().radius_lg
+        } else {
+            cx.theme().radius
+        };
         let mut frame = div().relative().rounded(radius);
         if let Some(fill) = self.normal.fill {
             frame = frame.bg(fill);
@@ -175,18 +231,41 @@ impl Frame {
             frame = frame.border(width).border_color(border);
         }
         if let Some((x, y, blur, color)) = self.shadow.and_then(|token| token_shadow(token, cx)) {
-            frame = frame.shadow(vec![BoxShadow { color, offset: point(px(x), px(y)), blur_radius: px(blur), spread_radius: px(0.0), inset: false }]);
+            frame = frame.shadow(vec![BoxShadow {
+                color,
+                offset: point(px(x), px(y)),
+                blur_radius: px(blur),
+                spread_radius: px(0.0),
+                inset: false,
+            }]);
         }
         let hover = self.hover;
         let pressed = self.pressed;
         frame
-            .when_some(hover, |this, colors| this.group_hover(group.clone(), move |style| {
-                let style = if let Some(fill) = colors.fill { style.bg(fill) } else { style };
-                if let Some(border) = colors.border { style.border_color(border) } else { style }
-            }))
-            .when_some(pressed.and_then(|colors| colors.fill), |this, fill| this.child(
-                div().id("pressed").absolute().inset_0().rounded(radius).group_active(group.clone(), move |style| style.bg(fill)),
-            ))
+            .when_some(hover, |this, colors| {
+                this.group_hover(group.clone(), move |style| {
+                    let style = if let Some(fill) = colors.fill {
+                        style.bg(fill)
+                    } else {
+                        style
+                    };
+                    if let Some(border) = colors.border {
+                        style.border_color(border)
+                    } else {
+                        style
+                    }
+                })
+            })
+            .when_some(pressed.and_then(|colors| colors.fill), |this, fill| {
+                this.child(
+                    div()
+                        .id("pressed")
+                        .absolute()
+                        .inset_0()
+                        .rounded(radius)
+                        .group_active(group.clone(), move |style| style.bg(fill)),
+                )
+            })
             .child(div().relative().size_full().child(content))
     }
 }
@@ -199,12 +278,28 @@ fn cross(step: Pixels, inset: Pixels) -> [Div; 2] {
 /// [`cross`], moved by `dx` and `dy`.
 fn cross_at(step: Pixels, inset: Pixels, dx: Pixels, dy: Pixels) -> [Div; 2] {
     [
-        div().absolute().top(inset + step + dy).bottom(inset + step - dy).left(inset + dx).right(inset - dx),
-        div().absolute().top(inset + dy).bottom(inset - dy).left(inset + step + dx).right(inset + step - dx),
+        div()
+            .absolute()
+            .top(inset + step + dy)
+            .bottom(inset + step - dy)
+            .left(inset + dx)
+            .right(inset - dx),
+        div()
+            .absolute()
+            .top(inset + dy)
+            .bottom(inset - dy)
+            .left(inset + step + dx)
+            .right(inset + step - dx),
     ]
 }
 
-fn states(layer: Div, id: &'static str, group: &SharedString, hover: Option<Hsla>, pressed: Option<Hsla>) -> Stateful<Div> {
+fn states(
+    layer: Div,
+    id: &'static str,
+    group: &SharedString,
+    hover: Option<Hsla>,
+    pressed: Option<Hsla>,
+) -> Stateful<Div> {
     layer
         .id(id)
         .when_some(hover, |this, color| this.group_hover(group.clone(), move |style| style.bg(color)))
@@ -219,7 +314,16 @@ pub fn keyboard_focus(element: Stateful<Div>, id: ElementId, window: &mut Window
     let ring = token_color("focus", cx).unwrap_or(cx.theme().ring);
     // An outline around the element: a shadow would show through see-through ones.
     element.relative().track_focus(&handle).when(ringed, |this| {
-        this.child(div().absolute().top(px(-2.0)).bottom(px(-2.0)).left(px(-2.0)).right(px(-2.0)).border_2().border_color(ring))
+        this.child(
+            div()
+                .absolute()
+                .top(px(-2.0))
+                .bottom(px(-2.0))
+                .left(px(-2.0))
+                .right(px(-2.0))
+                .border_2()
+                .border_color(ring),
+        )
     })
 }
 

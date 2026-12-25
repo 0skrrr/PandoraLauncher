@@ -13,11 +13,13 @@ use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use schema::{
     content::ContentSource,
-    curseforge::{CurseforgeClassId, CurseforgeFingerprintRequest, CurseforgeHit, CurseforgeSearchRequest, MINECRAFT_GAME_ID},
+    curseforge::{
+        CurseforgeClassId, CurseforgeFingerprintRequest, CurseforgeHit, CurseforgeSearchRequest, MINECRAFT_GAME_ID,
+    },
     instance::UpdateChannel,
     modrinth::{
-        ModrinthHit, ModrinthLoader, ModrinthProjectType, ModrinthProjectVersionsRequest, ModrinthProjectsRequest, ModrinthSearchIndex, ModrinthSearchRequest,
-        ModrinthVersionsFromHashesRequest,
+        ModrinthHit, ModrinthLoader, ModrinthProjectType, ModrinthProjectVersionsRequest, ModrinthProjectsRequest,
+        ModrinthSearchIndex, ModrinthSearchRequest, ModrinthVersionsFromHashesRequest,
     },
 };
 use strum::IntoEnumIterator;
@@ -29,8 +31,9 @@ use crate::{
     local_file::{normalise, words_in_filename},
     metadata::{
         items::{
-            CurseforgeFingerprintMetadataItem, CurseforgeProjectItem, CurseforgeSearchMetadataItem, MinecraftVersionManifestMetadataItem, ModrinthProjectVersionsMetadataItem,
-            ModrinthProjectsMetadataItem, ModrinthSearchMetadataItem, ModrinthVersionsFromHashesMetadataItem,
+            CurseforgeFingerprintMetadataItem, CurseforgeProjectItem, CurseforgeSearchMetadataItem,
+            MinecraftVersionManifestMetadataItem, ModrinthProjectVersionsMetadataItem, ModrinthProjectsMetadataItem,
+            ModrinthSearchMetadataItem, ModrinthVersionsFromHashesMetadataItem,
         },
         manager::{MetaLoadError, MetadataManager},
     },
@@ -47,7 +50,9 @@ const SIMILAR: f32 = 0.5;
 
 fn project_type(content: &InstanceContentSummary) -> (ModrinthProjectType, CurseforgeClassId) {
     match content.content_folder {
-        ContentFolder::Mods if content.content_summary.extra.modpack_files().is_some() => (ModrinthProjectType::Modpack, CurseforgeClassId::Modpack),
+        ContentFolder::Mods if content.content_summary.extra.modpack_files().is_some() => {
+            (ModrinthProjectType::Modpack, CurseforgeClassId::Modpack)
+        },
         ContentFolder::Mods => (ModrinthProjectType::Mod, CurseforgeClassId::Mod),
         ContentFolder::ResourcePacks => (ModrinthProjectType::Resourcepack, CurseforgeClassId::Resourcepack),
         ContentFolder::Shaders => (ModrinthProjectType::Shader, CurseforgeClassId::Shader),
@@ -66,11 +71,18 @@ fn likeness(a: &str, b: &str) -> f32 {
     let pairs = |name: &str| name.chars().zip(name.chars().skip(1)).collect::<Vec<_>>();
     let (a, mut b) = (pairs(&a), pairs(&b));
     let total = a.len() + b.len();
-    let shared = a.iter().filter(|pair| {
-        let found = b.iter().position(|other| other == *pair);
-        found.map(|index| b.swap_remove(index)).is_some()
-    }).count();
-    if total == 0 { 0.0 } else { (2 * shared) as f32 / total as f32 }
+    let shared = a
+        .iter()
+        .filter(|pair| {
+            let found = b.iter().position(|other| other == *pair);
+            found.map(|index| b.swap_remove(index)).is_some()
+        })
+        .count();
+    if total == 0 {
+        0.0
+    } else {
+        (2 * shared) as f32 / total as f32
+    }
 }
 
 /// What a file says about itself.
@@ -87,13 +99,22 @@ impl Names {
         let summary = &content.content_summary;
         let from_filename = words_in_filename(&content.filename).join(" ");
         let names = summary.name.iter().map(|name| name.to_string()).chain([from_filename]);
-        Self { id: summary.id.clone(), names: names.filter(|name| !normalise(name).is_empty()).collect(), authors: normalise(&summary.authors) }
+        Self {
+            id: summary.id.clone(),
+            names: names.filter(|name| !normalise(name).is_empty()).collect(),
+            authors: normalise(&summary.authors),
+        }
     }
 
     /// What to search for, best first.
     fn queries(&self) -> Vec<&str> {
         let mut seen = FxHashSet::default();
-        self.names.iter().map(String::as_str).chain(self.id.as_deref()).filter(|query| seen.insert(query.to_lowercase())).collect()
+        self.names
+            .iter()
+            .map(String::as_str)
+            .chain(self.id.as_deref())
+            .filter(|query| seen.insert(query.to_lowercase()))
+            .collect()
     }
 
     /// How sure it is that this is `name`, whose page has `slug` in its address, and how alike the names are.
@@ -124,11 +145,15 @@ struct Hit {
 
 /// Best first. What the names don't settle stays in the order of the sites.
 fn rank(names: &Names, hits: Vec<Hit>, keep_different: bool) -> Vec<OnlineMatch> {
-    let mut ranked: Vec<_> = hits.into_iter().map(|Hit { slug, mut online }| {
-        let (certainty, likeness) = names.compare(&online.name, &slug);
-        online.certainty = certainty;
-        ((certainty, names.is_by(&online.author), likeness), online)
-    }).filter(|((certainty, ..), _)| keep_different || *certainty > Certainty::Different).collect();
+    let mut ranked: Vec<_> = hits
+        .into_iter()
+        .map(|Hit { slug, mut online }| {
+            let (certainty, likeness) = names.compare(&online.name, &slug);
+            online.certainty = certainty;
+            ((certainty, names.is_by(&online.author), likeness), online)
+        })
+        .filter(|((certainty, ..), _)| keep_different || *certainty > Certainty::Different)
+        .collect();
     ranked.sort_by(|(a, _), (b, _)| b.partial_cmp(a).unwrap_or(Ordering::Equal));
     ranked.into_iter().map(|(_, online)| online).collect()
 }
@@ -137,7 +162,9 @@ fn from_modrinth(hit: &ModrinthHit) -> Hit {
     let slug = hit.slug.clone().unwrap_or_else(|| hit.project_id.clone());
     Hit {
         online: OnlineMatch {
-            source: ContentSource::ModrinthProject { project_id: hit.project_id.clone() },
+            source: ContentSource::ModrinthProject {
+                project_id: hit.project_id.clone(),
+            },
             certainty: Certainty::Different,
             name: hit.title.clone().unwrap_or_else(|| slug.clone()),
             author: hit.author.clone(),
@@ -162,7 +189,10 @@ fn from_curseforge(hit: &CurseforgeHit) -> Hit {
             author: hit.authors.first().map(|author| author.name.clone()).unwrap_or_default(),
             description: hit.summary.clone(),
             icon_url: hit.logo.as_ref().map(|logo| logo.thumbnail_url.clone()).filter(|url| !url.is_empty()),
-            url: hit.links.as_ref().map_or_else(|| curseforge_url(hit.id), |links| links.website_url.clone()),
+            url: hit
+                .links
+                .as_ref()
+                .map_or_else(|| curseforge_url(hit.id), |links| links.website_url.clone()),
         },
         slug: hit.slug.clone(),
     }
@@ -175,7 +205,12 @@ struct Finder {
 }
 
 /// Looks for what `content` is online. With a `query`, looks for that instead of its name.
-pub async fn find(backend: Arc<BackendState>, id: InstanceID, content: Vec<InstanceContentID>, query: Option<Arc<str>>) -> FoundMatches {
+pub async fn find(
+    backend: Arc<BackendState>,
+    id: InstanceID,
+    content: Vec<InstanceContentID>,
+    query: Option<Arc<str>>,
+) -> FoundMatches {
     let mut files = Vec::with_capacity(content.len());
     if let Some(instance) = backend.instance_state.write().instances.get_mut(id) {
         let directories = instance.get_active_content_directories();
@@ -186,7 +221,11 @@ pub async fn find(backend: Arc<BackendState>, id: InstanceID, content: Vec<Insta
         }
     }
 
-    let finder = Finder { meta: backend.meta.clone(), requests: Semaphore::new(4), failed: Default::default() };
+    let finder = Finder {
+        meta: backend.meta.clone(),
+        requests: Semaphore::new(4),
+        failed: Default::default(),
+    };
     let mut same = match query {
         Some(_) => FxHashMap::default(),
         None => finder.same_files(&files).await,
@@ -204,20 +243,26 @@ pub async fn find(backend: Arc<BackendState>, id: InstanceID, content: Vec<Insta
                 },
             }
         }
-    })).await;
-    FoundMatches { files, failed: finder.failed.into_inner() }
+    }))
+    .await;
+    FoundMatches {
+        files,
+        failed: finder.failed.into_inner(),
+    }
 }
 
 impl Finder {
     /// The answer of a site, or `None` if it didn't give one, which the user is told once.
     fn answer<T>(&self, site: &'static str, result: Result<T, MetaLoadError>) -> Option<T> {
-        result.map_err(|error| {
-            log::warn!("{site} didn't answer: {error}");
-            let mut failed = self.failed.lock();
-            if !failed.iter().any(|(other, _)| *other == site) {
-                failed.push((site, error.to_string()));
-            }
-        }).ok()
+        result
+            .map_err(|error| {
+                log::warn!("{site} didn't answer: {error}");
+                let mut failed = self.failed.lock();
+                if !failed.iter().any(|(other, _)| *other == site) {
+                    failed.push((site, error.to_string()));
+                }
+            })
+            .ok()
     }
 
     /// The files that a site has, by their hash.
@@ -230,11 +275,22 @@ impl Finder {
         same
     }
 
-    async fn same_on_modrinth(&self, files: &[(InstanceContentSummary, PathBuf)]) -> Option<Vec<([u8; 20], OnlineMatch)>> {
-        let versions = self.answer(MODRINTH, self.meta.fetch(ModrinthVersionsFromHashesMetadataItem(&ModrinthVersionsFromHashesRequest {
-            hashes: files.iter().map(|(content, _)| hex::encode(content.content_summary.hash).into()).collect(),
-            algorithm: "sha1".into(),
-        })).await)?;
+    async fn same_on_modrinth(
+        &self,
+        files: &[(InstanceContentSummary, PathBuf)],
+    ) -> Option<Vec<([u8; 20], OnlineMatch)>> {
+        let versions = self.answer(
+            MODRINTH,
+            self.meta
+                .fetch(ModrinthVersionsFromHashesMetadataItem(&ModrinthVersionsFromHashesRequest {
+                    hashes: files
+                        .iter()
+                        .map(|(content, _)| hex::encode(content.content_summary.hash).into())
+                        .collect(),
+                    algorithm: "sha1".into(),
+                }))
+                .await,
+        )?;
         let project_of = |content: &InstanceContentSummary| {
             Some(versions.0.get(&*hex::encode(content.content_summary.hash))?.as_ref()?.project_id.clone())
         };
@@ -242,34 +298,62 @@ impl Finder {
         if ids.is_empty() {
             return None;
         }
-        let projects = self.answer(MODRINTH, self.meta.fetch(ModrinthProjectsMetadataItem(&ModrinthProjectsRequest { ids: ids.into_iter().collect() })).await)?;
-        Some(files.iter().filter_map(|(content, _)| {
-            let id = project_of(content)?;
-            let project = projects.0.iter().find(|project| project.id == id)?;
-            let slug = project.slug.clone().unwrap_or_else(|| id.clone());
-            Some((content.content_summary.hash, OnlineMatch {
-                certainty: Certainty::SameFile,
-                name: project.title.clone().unwrap_or_else(|| slug.clone()),
-                author: Default::default(),
-                description: project.description.clone().unwrap_or_default(),
-                icon_url: project.icon_url.clone().filter(|url| !url.is_empty()),
-                url: format!("https://modrinth.com/{}/{slug}", project.project_type.as_str()).into(),
-                source: ContentSource::ModrinthProject { project_id: id },
-            }))
-        }).collect())
+        let projects = self.answer(
+            MODRINTH,
+            self.meta
+                .fetch(ModrinthProjectsMetadataItem(&ModrinthProjectsRequest {
+                    ids: ids.into_iter().collect(),
+                }))
+                .await,
+        )?;
+        Some(
+            files
+                .iter()
+                .filter_map(|(content, _)| {
+                    let id = project_of(content)?;
+                    let project = projects.0.iter().find(|project| project.id == id)?;
+                    let slug = project.slug.clone().unwrap_or_else(|| id.clone());
+                    Some((
+                        content.content_summary.hash,
+                        OnlineMatch {
+                            certainty: Certainty::SameFile,
+                            name: project.title.clone().unwrap_or_else(|| slug.clone()),
+                            author: Default::default(),
+                            description: project.description.clone().unwrap_or_default(),
+                            icon_url: project.icon_url.clone().filter(|url| !url.is_empty()),
+                            url: format!("https://modrinth.com/{}/{slug}", project.project_type.as_str()).into(),
+                            source: ContentSource::ModrinthProject { project_id: id },
+                        },
+                    ))
+                })
+                .collect(),
+        )
     }
 
-    async fn same_on_curseforge(&self, files: &[(InstanceContentSummary, PathBuf)]) -> Option<Vec<([u8; 20], OnlineMatch)>> {
+    async fn same_on_curseforge(
+        &self,
+        files: &[(InstanceContentSummary, PathBuf)],
+    ) -> Option<Vec<([u8; 20], OnlineMatch)>> {
         let paths: Vec<_> = files.iter().map(|(content, path)| (content.content_summary.hash, path.clone())).collect();
         let fingerprints: FxHashMap<u32, [u8; 20]> = tokio::task::spawn_blocking(move || {
-            paths.into_iter().filter_map(|(hash, path)| Some((crate::export::murmur2_32(&std::fs::read(path).ok()?), hash))).collect()
-        }).await.ok()?;
+            paths
+                .into_iter()
+                .filter_map(|(hash, path)| Some((crate::export::murmur2_32(&std::fs::read(path).ok()?), hash)))
+                .collect()
+        })
+        .await
+        .ok()?;
         if fingerprints.is_empty() {
             return None;
         }
-        let found = self.answer(CURSEFORGE, self.meta.fetch(CurseforgeFingerprintMetadataItem(&CurseforgeFingerprintRequest {
-            fingerprints: fingerprints.keys().copied().collect(),
-        })).await)?;
+        let found = self.answer(
+            CURSEFORGE,
+            self.meta
+                .fetch(CurseforgeFingerprintMetadataItem(&CurseforgeFingerprintRequest {
+                    fingerprints: fingerprints.keys().copied().collect(),
+                }))
+                .await,
+        )?;
         let matches = join_all(found.data.exact_matches.iter().map(async |found| {
             let hash = *fingerprints.get(&found.file.file_fingerprint)?;
             let id = found.file.mod_id;
@@ -277,16 +361,20 @@ impl Finder {
                 let _permit = self.requests.acquire().await;
                 self.answer(CURSEFORGE, self.meta.fetch(CurseforgeProjectItem { project_id: id }).await)?
             };
-            Some((hash, OnlineMatch {
-                source: ContentSource::CurseforgeProject { project_id: id },
-                certainty: Certainty::SameFile,
-                name: project.name.clone(),
-                author: Default::default(),
-                description: Default::default(),
-                icon_url: None,
-                url: project.links.website_url.clone(),
-            }))
-        })).await;
+            Some((
+                hash,
+                OnlineMatch {
+                    source: ContentSource::CurseforgeProject { project_id: id },
+                    certainty: Certainty::SameFile,
+                    name: project.name.clone(),
+                    author: Default::default(),
+                    description: Default::default(),
+                    icon_url: None,
+                    url: project.links.website_url.clone(),
+                },
+            ))
+        }))
+        .await;
         Some(matches.into_iter().flatten().collect())
     }
 
@@ -313,28 +401,38 @@ impl Finder {
         let (project_type, class) = project_type(content);
         let modrinth = async {
             let _permit = self.requests.acquire().await;
-            self.answer(MODRINTH, self.meta.fetch(ModrinthSearchMetadataItem(&ModrinthSearchRequest {
-                query: Some(query.into()),
-                facets: Some(format!("[[\"project_type={}\"]]", project_type.as_str()).into()),
-                index: ModrinthSearchIndex::Relevance,
-                offset: 0,
-                limit: RESULTS,
-            })).await)
+            self.answer(
+                MODRINTH,
+                self.meta
+                    .fetch(ModrinthSearchMetadataItem(&ModrinthSearchRequest {
+                        query: Some(query.into()),
+                        facets: Some(format!("[[\"project_type={}\"]]", project_type.as_str()).into()),
+                        index: ModrinthSearchIndex::Relevance,
+                        offset: 0,
+                        limit: RESULTS,
+                    }))
+                    .await,
+            )
         };
         let curseforge = async {
             let _permit = self.requests.acquire().await;
-            self.answer(CURSEFORGE, self.meta.fetch(CurseforgeSearchMetadataItem(&CurseforgeSearchRequest {
-                game_id: MINECRAFT_GAME_ID,
-                class_id: class as u32,
-                category_ids: None,
-                game_version: None,
-                search_filter: Some(query.into()),
-                mod_loader_types: None,
-                // Popularity.
-                sort_field: 2,
-                index: 0,
-                page_size: RESULTS as u32,
-            })).await)
+            self.answer(
+                CURSEFORGE,
+                self.meta
+                    .fetch(CurseforgeSearchMetadataItem(&CurseforgeSearchRequest {
+                        game_id: MINECRAFT_GAME_ID,
+                        class_id: class as u32,
+                        category_ids: None,
+                        game_version: None,
+                        search_filter: Some(query.into()),
+                        mod_loader_types: None,
+                        // Popularity.
+                        sort_field: 2,
+                        index: 0,
+                        page_size: RESULTS as u32,
+                    }))
+                    .await,
+            )
         };
         let (modrinth, curseforge) = futures::join!(modrinth, curseforge);
         let mut hits: Vec<Hit> = modrinth.iter().flat_map(|result| result.hits.iter().map(from_modrinth)).collect();
@@ -352,7 +450,9 @@ pub fn link(backend: &Arc<BackendState>, links: Vec<ContentLink>) {
     for ContentLink { hash, to } in links {
         match to {
             // The site has this file, so it's as good as downloaded from there.
-            Some(online) if online.certainty == Certainty::SameFile => backend.mod_metadata_manager.set_content_source(hash, online.source),
+            Some(online) if online.certainty == Certainty::SameFile => {
+                backend.mod_metadata_manager.set_content_source(hash, online.source)
+            },
             Some(online) => backend.mod_metadata_manager.link_content(hash, Some(online.source)),
             None => backend.mod_metadata_manager.link_content(hash, None),
         }
@@ -367,11 +467,14 @@ pub fn link(backend: &Arc<BackendState>, links: Vec<ContentLink>) {
 /// The version of the mod in a text such as `mc1.21.4-0.6.13-fabric`, without that of the game.
 fn mod_version(text: &str, is_game_version: &impl Fn(&str) -> bool) -> Option<Vec<u32>> {
     let text = text.to_lowercase();
-    let mut versions: Vec<(&str, Vec<u32>)> = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '.').filter_map(|part| {
-        let part = part.trim_matches('.');
-        let part = part.strip_prefix(['v', 'r']).unwrap_or(part);
-        Some((part, part.split('.').map(|number| number.parse().ok()).collect::<Option<_>>()?))
-    }).collect();
+    let mut versions: Vec<(&str, Vec<u32>)> = text
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+        .filter_map(|part| {
+            let part = part.trim_matches('.');
+            let part = part.strip_prefix(['v', 'r']).unwrap_or(part);
+            Some((part, part.split('.').map(|number| number.parse().ok()).collect::<Option<_>>()?))
+        })
+        .collect();
     if versions.iter().any(|(_, numbers)| numbers.len() > 1) {
         versions.retain(|(_, numbers)| numbers.len() > 1);
     }
@@ -406,7 +509,12 @@ fn without_extension(filename: &str) -> &str {
 }
 
 /// `update`, if the version it has is newer than a file that the site doesn't know.
-pub async fn if_newer(meta: &Arc<MetadataManager>, content: &InstanceContentSummary, online_version: &str, update: ContentUpdateAction) -> ContentUpdateAction {
+pub async fn if_newer(
+    meta: &Arc<MetadataManager>,
+    content: &InstanceContentSummary,
+    online_version: &str,
+    update: ContentUpdateAction,
+) -> ContentUpdateAction {
     // Without the versions of the game, one could be taken for the version of the mod.
     let Ok(manifest) = meta.fetch(MinecraftVersionManifestMetadataItem).await else {
         return ContentUpdateAction::ManualInstall;
@@ -424,7 +532,12 @@ pub async fn if_newer(meta: &Arc<MetadataManager>, content: &InstanceContentSumm
 }
 
 /// Like [`if_newer`], for a file of CurseForge.
-pub async fn if_newer_file(meta: &Arc<MetadataManager>, content: &InstanceContentSummary, filename: &str, update: ContentUpdateAction) -> ContentUpdateAction {
+pub async fn if_newer_file(
+    meta: &Arc<MetadataManager>,
+    content: &InstanceContentSummary,
+    filename: &str,
+    update: ContentUpdateAction,
+) -> ContentUpdateAction {
     if_newer(meta, content, without_extension(filename), update).await
 }
 
@@ -440,17 +553,23 @@ pub async fn modrinth_update(
     let ContentSource::ModrinthProject { project_id } = source else {
         return Ok(ContentUpdateAction::ErrorNotFound);
     };
-    let versions = match meta.fetch(ModrinthProjectVersionsMetadataItem(ModrinthProjectVersionsRequest {
-        project_id: project_id.clone(),
-        game_versions: Some([Arc::from(minecraft_version.as_str())].into()),
-        loaders: Some(content.content_summary.extra.modrinth_loaders(instance_loader)),
-    })).await {
+    let versions = match meta
+        .fetch(ModrinthProjectVersionsMetadataItem(ModrinthProjectVersionsRequest {
+            project_id: project_id.clone(),
+            game_versions: Some([Arc::from(minecraft_version.as_str())].into()),
+            loaders: Some(content.content_summary.extra.modrinth_loaders(instance_loader)),
+        }))
+        .await
+    {
         Err(MetaLoadError::NonOK(404)) => return Ok(ContentUpdateAction::ErrorNotFound),
         versions => versions?,
     };
     // The newest is first.
     let newest = update_channel.modrinth_version_types_with_fallback().iter().find_map(|types| {
-        versions.0.iter().find(|version| version.version_type.is_some_and(|version_type| types.contains(&version_type)))
+        versions
+            .0
+            .iter()
+            .find(|version| version.version_type.is_some_and(|version_type| types.contains(&version_type)))
     });
     let Some(newest) = newest else {
         return Ok(ContentUpdateAction::ErrorNotFound);
@@ -458,7 +577,10 @@ pub async fn modrinth_update(
     let Some(file) = newest.files.iter().find(|file| file.primary).or_else(|| newest.files.first()) else {
         return Ok(ContentUpdateAction::ErrorNotFound);
     };
-    let update = ContentUpdateAction::Modrinth { file: file.clone(), project_id: project_id.clone() };
+    let update = ContentUpdateAction::Modrinth {
+        file: file.clone(),
+        project_id: project_id.clone(),
+    };
     let version = newest.version_number.as_deref().unwrap_or_else(|| without_extension(&file.filename));
     Ok(if_newer(meta, content, version, update).await)
 }
@@ -468,7 +590,11 @@ mod tests {
     use super::*;
 
     fn names(id: Option<&str>, name: &str, authors: &str) -> Names {
-        Names { id: id.map(Into::into), names: vec![name.to_string()], authors: normalise(authors) }
+        Names {
+            id: id.map(Into::into),
+            names: vec![name.to_string()],
+            authors: normalise(authors),
+        }
     }
 
     fn hit(name: &str, slug: &str, author: &str) -> Hit {
@@ -493,8 +619,20 @@ mod tests {
             (Some("sodium"), "Sodium", "Sodium Extra", "sodium-extra", Certainty::SimilarName),
             (Some("sodium"), "Sodium", "Lithium", "lithium", Certainty::Different),
             (Some("jei"), "Just Enough Items", "Just Enough Items (JEI)", "jei", Certainty::SameName),
-            (Some("xaerominimap"), "Xaero's Minimap", "Xaero's Minimap (Fair-Play)", "xaeros-minimap-fair", Certainty::SimilarName),
-            (None, "Complementary Reimagined", "Complementary Shaders - Reimagined", "complementary-reimagined", Certainty::SimilarName),
+            (
+                Some("xaerominimap"),
+                "Xaero's Minimap",
+                "Xaero's Minimap (Fair-Play)",
+                "xaeros-minimap-fair",
+                Certainty::SimilarName,
+            ),
+            (
+                None,
+                "Complementary Reimagined",
+                "Complementary Shaders - Reimagined",
+                "complementary-reimagined",
+                Certainty::SimilarName,
+            ),
             // Many mods have an id like this, so it says little by itself.
             (Some("core"), "My Library", "Core", "core", Certainty::SimilarName),
             (None, "", "Sodium", "sodium", Certainty::Different),
@@ -505,15 +643,39 @@ mod tests {
 
     #[test]
     fn puts_the_same_name_and_author_first() {
-        let hits = || vec![hit("Mouse Tweaks Fix", "fix", "someone"), hit("Mouse Tweaks", "copy", "copycat"), hit("Mouse Tweaks", "mouse-tweaks", "YaLTeR"), hit("Lithium", "lithium", "someone")];
-        let order = |keep_different| rank(&names(None, "Mouse Tweaks", "By YaLTeR"), hits(), keep_different).iter().map(|online| format!("{} by {}", online.name, online.author)).collect::<Vec<_>>();
-        assert_eq!(order(false), ["Mouse Tweaks by YaLTeR", "Mouse Tweaks by copycat", "Mouse Tweaks Fix by someone"]);
+        let hits = || {
+            vec![
+                hit("Mouse Tweaks Fix", "fix", "someone"),
+                hit("Mouse Tweaks", "copy", "copycat"),
+                hit("Mouse Tweaks", "mouse-tweaks", "YaLTeR"),
+                hit("Lithium", "lithium", "someone"),
+            ]
+        };
+        let order = |keep_different| {
+            rank(&names(None, "Mouse Tweaks", "By YaLTeR"), hits(), keep_different)
+                .iter()
+                .map(|online| format!("{} by {}", online.name, online.author))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            order(false),
+            [
+                "Mouse Tweaks by YaLTeR",
+                "Mouse Tweaks by copycat",
+                "Mouse Tweaks Fix by someone"
+            ]
+        );
         assert_eq!(order(true).len(), 4);
     }
 
     #[test]
     fn tells_which_version_is_newer() {
-        let is_game_version = |version: &str| ["1.0", "1.1", "1.2.1", "1.21", "1.21.1", "1.21.4", "26.3", "26.4", "26.4.1"].contains(&version);
+        let is_game_version = |version: &str| {
+            [
+                "1.0", "1.1", "1.2.1", "1.21", "1.21.1", "1.21.4", "26.3", "26.4", "26.4.1",
+            ]
+            .contains(&version)
+        };
         for (online, local, order) in [
             ("mc1.21.4-0.6.13-fabric", "v0.6.9+mc1.21.4", Some(Ordering::Greater)),
             ("mc1.21.4-0.6.13-fabric", "v0.6.13+mc1.21.1", Some(Ordering::Equal)),

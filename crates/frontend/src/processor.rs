@@ -1,10 +1,26 @@
 use std::sync::{Arc, atomic::AtomicBool};
 
-use bridge::{instance::InstanceStatus, message::{BridgeNotificationType, MessageToFrontend}, quit::QuitCoordinator};
+use bridge::{
+    instance::InstanceStatus,
+    message::{BridgeNotificationType, MessageToFrontend},
+    quit::QuitCoordinator,
+};
 use gpui::{AnyWindowHandle, App, SharedString, Window};
-use gpui_component::{notification::{Notification, NotificationType}, Root, WindowExt};
+use gpui_component::{
+    Root, WindowExt,
+    notification::{Notification, NotificationType},
+};
 
-use crate::{entity::{DataEntities, account::AccountEntries, instance::{ContentStates, InstanceEntries}, metadata::FrontendMetadata}, interface_config::InterfaceConfig, root::LauncherRoot};
+use crate::{
+    entity::{
+        DataEntities,
+        account::AccountEntries,
+        instance::{ContentStates, InstanceEntries},
+        metadata::FrontendMetadata,
+    },
+    interface_config::InterfaceConfig,
+    root::LauncherRoot,
+};
 
 pub struct Processor {
     data: DataEntities,
@@ -37,7 +53,12 @@ impl Processor {
     }
 
     #[inline(always)]
-    pub fn with_main_window(&mut self, message: MessageToFrontend, cx: &mut App, func: impl FnOnce(&mut Processor, MessageToFrontend, &mut Window, &mut App)) {
+    pub fn with_main_window(
+        &mut self,
+        message: MessageToFrontend,
+        cx: &mut App,
+        func: impl FnOnce(&mut Processor, MessageToFrontend, &mut Window, &mut App),
+    ) {
         let Some(handle) = self.main_window_handle else {
             self.waiting_for_window.push(message);
             return;
@@ -66,7 +87,7 @@ impl Processor {
                 playtime,
                 worlds_state,
                 servers_state,
-                content_states
+                content_states,
             } => {
                 InstanceEntries::add(
                     &self.data.instances,
@@ -106,7 +127,9 @@ impl Processor {
                         }
                     }
                 } else if status == InstanceStatus::NotRunning {
-                    if self.main_window_handle.is_none() && self.main_window_hidden.load(std::sync::atomic::Ordering::SeqCst) {
+                    if self.main_window_handle.is_none()
+                        && self.main_window_hidden.load(std::sync::atomic::Ordering::SeqCst)
+                    {
                         self.quit_coordinator.set_can_quit(false);
                         self.main_window_handle = Some(crate::open_main_window(&self.data, cx));
                         self.main_window_hidden.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -129,7 +152,9 @@ impl Processor {
             },
             MessageToFrontend::InstanceCrashed { .. } => {
                 self.with_main_window(message, cx, |processor, message, window, cx| {
-                    let MessageToFrontend::InstanceCrashed { id, report } = message else { unreachable!() };
+                    let MessageToFrontend::InstanceCrashed { id, report } = message else {
+                        unreachable!()
+                    };
                     crate::modals::crash::open(id, report, processor.data.clone(), window, cx);
                 });
             },
@@ -141,14 +166,24 @@ impl Processor {
             },
             MessageToFrontend::UnusedModsFound { .. } => {
                 self.with_main_window(message, cx, |processor, message, window, cx| {
-                    let MessageToFrontend::UnusedModsFound { id, mods } = message else { unreachable!() };
+                    let MessageToFrontend::UnusedModsFound { id, mods } = message else {
+                        unreachable!()
+                    };
                     crate::modals::unused_mods::open(id, mods, processor.data.backend_handle.clone(), window, cx);
                 });
             },
             MessageToFrontend::OldVersionsFound { .. } => {
                 self.with_main_window(message, cx, |processor, message, window, cx| {
-                    let MessageToFrontend::OldVersionsFound { content, old_versions } = message else { unreachable!() };
-                    crate::modals::local_file::open(content, old_versions, processor.data.backend_handle.clone(), window, cx);
+                    let MessageToFrontend::OldVersionsFound { content, old_versions } = message else {
+                        unreachable!()
+                    };
+                    crate::modals::local_file::open(
+                        content,
+                        old_versions,
+                        processor.data.backend_handle.clone(),
+                        window,
+                        cx,
+                    );
                 });
             },
             MessageToFrontend::LastUpdateChanged { id, last_update } => {
@@ -163,12 +198,20 @@ impl Processor {
             MessageToFrontend::InstanceServersUpdated { id, servers } => {
                 InstanceEntries::set_servers(&self.data.instances, id, servers, cx);
             },
-            MessageToFrontend::InstanceContentUpdated { id, content_folder, content } => {
+            MessageToFrontend::InstanceContentUpdated {
+                id,
+                content_folder,
+                content,
+            } => {
                 InstanceEntries::set_content(&self.data.instances, id, content_folder, content, cx);
             },
             MessageToFrontend::AddNotification { .. } => {
                 self.with_main_window(message, cx, |_, message, window, cx| {
-                    let MessageToFrontend::AddNotification { notification_type, message } = message else {
+                    let MessageToFrontend::AddNotification {
+                        notification_type,
+                        message,
+                    } = message
+                    else {
                         unreachable!();
                     };
 
@@ -207,7 +250,11 @@ impl Processor {
             MessageToFrontend::MoveInstanceToTop { id } => {
                 InstanceEntries::move_to_top(&self.data.instances, id, cx);
             },
-            MessageToFrontend::MetadataResult { request, result, keep_alive_handle } => {
+            MessageToFrontend::MetadataResult {
+                request,
+                result,
+                keep_alive_handle,
+            } => {
                 FrontendMetadata::set(&self.data.metadata, request, result, keep_alive_handle, cx);
             },
             MessageToFrontend::SkinLibraryUpdated { skin_library } => {
@@ -233,7 +280,9 @@ impl Processor {
             },
             MessageToFrontend::ManualCurseforgeDownloadsRequired { request: _ } => {
                 self.with_main_window(message, cx, |_processor, message, window, cx| {
-                    let MessageToFrontend::ManualCurseforgeDownloadsRequired { request } = message else { unreachable!() };
+                    let MessageToFrontend::ManualCurseforgeDownloadsRequired { request } = message else {
+                        unreachable!()
+                    };
                     crate::modals::manual_curseforge_downloads::open(request, window, cx);
                 });
             },
@@ -256,7 +305,7 @@ impl Processor {
             MessageToFrontend::RootFolderChanged { new_path } => {
                 crate::init_launcher_dir(cx, new_path);
                 cx.refresh_windows();
-            }
+            },
         }
     }
 }

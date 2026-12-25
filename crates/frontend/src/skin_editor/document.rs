@@ -1,6 +1,9 @@
 //! The skin that's being edited: its layers, what the tools do to them, and undo.
 
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use image::{Rgba, RgbaImage};
 use rand::Rng;
@@ -9,7 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::skin_renderer::edit::{Layout, Limb, Side, TEXELS, Texel, blend, position, texel};
 
-use super::{color::{Adjustment, Color, shade}, texture::{self, EMPTY, get, set}};
+use super::{
+    color::{Adjustment, Color, shade},
+    texture::{self, EMPTY, get, set},
+};
 
 /// Every step only keeps the layers that changed.
 const MAX_UNDO: usize = 200;
@@ -28,8 +34,16 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Self; 8] =
-        [Self::Pencil, Self::Eraser, Self::AutoTone, Self::Fill, Self::Darken, Self::Lighten, Self::Picker, Self::Select];
+    pub const ALL: [Self; 8] = [
+        Self::Pencil,
+        Self::Eraser,
+        Self::AutoTone,
+        Self::Fill,
+        Self::Darken,
+        Self::Lighten,
+        Self::Picker,
+        Self::Select,
+    ];
 
     /// Whether it follows the pointer with a brush.
     pub fn has_brush(self) -> bool {
@@ -75,7 +89,12 @@ pub struct Layer {
 
 impl Layer {
     pub fn new(name: Arc<str>, image: RgbaImage) -> Self {
-        Self { name, image: Arc::new(image), visible: true, clears_below: false }
+        Self {
+            name,
+            image: Arc::new(image),
+            visible: true,
+            clears_below: false,
+        }
     }
 }
 
@@ -116,7 +135,12 @@ impl Document {
 
     fn with_layers(layers: Vec<Layer>, active: usize, slim: bool) -> Self {
         Self {
-            state: State { slim, layers, active, selection: None },
+            state: State {
+                slim,
+                layers,
+                active,
+                selection: None,
+            },
             undo: Vec::new(),
             redo: Vec::new(),
             stroke: None,
@@ -234,7 +258,9 @@ impl Document {
 
     /// The pixels a brush covers, on the side its middle is on.
     pub fn brush_texels(&self, middle: Texel, brush: &Brush) -> Vec<Texel> {
-        let Some(face) = self.layout.face(middle) else { return Vec::new() };
+        let Some(face) = self.layout.face(middle) else {
+            return Vec::new();
+        };
         let (x, y) = position(middle);
         let before = (brush.size - 1) / 2;
         let left = x.saturating_sub(before).max(face.x);
@@ -248,7 +274,9 @@ impl Document {
     fn with_mirrored(&self, mut texels: Vec<Texel>, mirror: bool) -> Vec<Texel> {
         if mirror {
             for index in 0..texels.len() {
-                if let Some(other) = self.layout.mirrored(texels[index]) && !texels.contains(&other) {
+                if let Some(other) = self.layout.mirrored(texels[index])
+                    && !texels.contains(&other)
+                {
                     texels.push(other);
                 }
             }
@@ -291,7 +319,9 @@ impl Document {
 
     /// The pixels around `start` that belong together.
     pub fn scope_texels(&self, scope: Scope, start: Texel, brush: &Brush) -> Vec<Texel> {
-        let Some(face) = self.layout.face(start) else { return Vec::new() };
+        let Some(face) = self.layout.face(start) else {
+            return Vec::new();
+        };
         let image = &self.active_layer().image;
         let same = |a: Rgba<u8>, b: Rgba<u8>| a == b || (a[3] == 0 && b[3] == 0);
         let color = get(image, start);
@@ -310,8 +340,13 @@ impl Document {
                 found.into_iter().collect()
             },
             Scope::Side => face.texels().collect(),
-            Scope::Limb => self.layout.faces.iter().filter(|other| (other.limb, other.outer) == (face.limb, face.outer))
-                .flat_map(|face| face.texels()).collect(),
+            Scope::Limb => self
+                .layout
+                .faces
+                .iter()
+                .filter(|other| (other.limb, other.outer) == (face.limb, face.outer))
+                .flat_map(|face| face.texels())
+                .collect(),
             Scope::Color => self.layout.used().filter(|texel| same(get(image, *texel), color)).collect(),
         };
         self.with_mirrored(texels, brush.mirror)
@@ -322,7 +357,10 @@ impl Document {
             let texels = document.scope_texels(scope, start, brush);
             let selection = document.state.selection.clone();
             let image = document.image_mut();
-            for texel in texels.into_iter().filter(|texel| selection.as_ref().is_none_or(|selection| selection[*texel as usize])) {
+            for texel in texels
+                .into_iter()
+                .filter(|texel| selection.as_ref().is_none_or(|selection| selection[*texel as usize]))
+            {
                 set(image, texel, Rgba(brush.color));
             }
         });
@@ -343,7 +381,11 @@ impl Document {
     }
 
     fn change_selection(&mut self, texels: &[Texel], add: bool) {
-        let mut selection = self.state.selection.as_ref().map_or_else(|| vec![false; TEXELS], |selection| selection.to_vec());
+        let mut selection = self
+            .state
+            .selection
+            .as_ref()
+            .map_or_else(|| vec![false; TEXELS], |selection| selection.to_vec());
         texels.iter().for_each(|texel| selection[*texel as usize] = add);
         self.state.selection = selection.contains(&true).then(|| selection.into());
     }
@@ -364,7 +406,9 @@ impl Document {
     /// Empties the selected pixels of the active layer.
     pub fn erase_selected(&mut self) {
         self.step(|document| {
-            let Some(selection) = document.state.selection.clone() else { return };
+            let Some(selection) = document.state.selection.clone() else {
+                return;
+            };
             let image = document.image_mut();
             for texel in (0..TEXELS as Texel).filter(|texel| selection[*texel as usize]) {
                 set(image, texel, EMPTY);
@@ -375,7 +419,9 @@ impl Document {
     /// Moves the selected pixels to a layer of their own.
     pub fn selection_to_layer(&mut self, name: Arc<str>) {
         self.step(|document| {
-            let Some(selection) = document.state.selection.take() else { return };
+            let Some(selection) = document.state.selection.take() else {
+                return;
+            };
             let mut moved = texture::empty();
             let image = document.image_mut();
             for texel in (0..TEXELS as Texel).filter(|texel| selection[*texel as usize]) {
@@ -400,10 +446,17 @@ impl Document {
 
     /// Puts a skin part on top of everything. Its arms have to fit those of `slim`.
     pub fn add_part(&mut self, name: Arc<str>, image: &RgbaImage, slim: bool, clears_below: bool) {
-        let image = if slim == self.state.slim { image.clone() } else { texture::convert_arms(image, self.state.slim) };
+        let image = if slim == self.state.slim {
+            image.clone()
+        } else {
+            texture::convert_arms(image, self.state.slim)
+        };
         self.step(|document| {
             document.state.active = document.state.layers.len() - 1;
-            document.insert_layer(Layer { clears_below, ..Layer::new(name, image) });
+            document.insert_layer(Layer {
+                clears_below,
+                ..Layer::new(name, image)
+            });
             document.state.selection = None;
         });
     }
@@ -455,7 +508,13 @@ impl Document {
             let pair = document.state.active - 1..document.state.active + 1;
             let mut below = document.state.layers[pair.start].clone();
             // A hidden one still has its pixels.
-            let shown: Vec<_> = document.state.layers[pair].iter().map(|layer| Layer { visible: true, ..layer.clone() }).collect();
+            let shown: Vec<_> = document.state.layers[pair]
+                .iter()
+                .map(|layer| Layer {
+                    visible: true,
+                    ..layer.clone()
+                })
+                .collect();
             below.image = Arc::new(document.flatten(&shown));
             document.state.layers.remove(document.state.active);
             document.state.active -= 1;
@@ -474,9 +533,17 @@ impl Document {
             for limb in Limb::ALL {
                 for outer in [false, true] {
                     // Next to each other in the texture, in the order right, front, left, back.
-                    let around: Vec<_> = layout.faces.iter()
-                        .filter(|face| face.limb == limb && face.outer == outer && !matches!(face.side, Side::Top | Side::Bottom)).collect();
-                    let (Some(x), Some(width)) = (around.iter().map(|face| face.x).min(), Some(around.iter().map(|face| face.width).sum::<u32>())) else {
+                    let around: Vec<_> = layout
+                        .faces
+                        .iter()
+                        .filter(|face| {
+                            face.limb == limb && face.outer == outer && !matches!(face.side, Side::Top | Side::Bottom)
+                        })
+                        .collect();
+                    let (Some(x), Some(width)) = (
+                        around.iter().map(|face| face.x).min(),
+                        Some(around.iter().map(|face| face.width).sum::<u32>()),
+                    ) else {
                         continue;
                     };
                     let (y, height) = (around[0].y, around[0].height);
@@ -484,7 +551,11 @@ impl Document {
                         for column in 0..width {
                             let from_x = (column as i32 - right).rem_euclid(width as i32) as u32;
                             let from_y = row as i32 - down;
-                            let color = if (0..height as i32).contains(&from_y) { *old.get_pixel(x + from_x, y + from_y as u32) } else { EMPTY };
+                            let color = if (0..height as i32).contains(&from_y) {
+                                *old.get_pixel(x + from_x, y + from_y as u32)
+                            } else {
+                                EMPTY
+                            };
                             image.put_pixel(x + column, y + row, color);
                         }
                     }
@@ -567,7 +638,10 @@ impl Document {
         for layer in layers.iter().filter(|layer| layer.visible) {
             if layer.clears_below {
                 let is_used = |limb: Limb| {
-                    self.layout.faces.iter().any(|face| face.limb == limb && face.texels().any(|texel| get(&layer.image, texel)[3] > 0))
+                    self.layout
+                        .faces
+                        .iter()
+                        .any(|face| face.limb == limb && face.texels().any(|texel| get(&layer.image, texel)[3] > 0))
                 };
                 for limb in Limb::ALL.into_iter().filter(|limb| is_used(*limb)) {
                     for face in self.layout.faces.iter().filter(|face| face.limb == limb && face.outer) {
@@ -615,28 +689,46 @@ impl Document {
 
     /// How many body pixels the game will show black.
     pub fn missing(&self, composite: &RgbaImage) -> usize {
-        self.layout.faces.iter().filter(|face| !face.outer).flat_map(|face| face.texels())
-            .filter(|texel| get(composite, *texel)[3] == 0).count()
+        self.layout
+            .faces
+            .iter()
+            .filter(|face| !face.outer)
+            .flat_map(|face| face.texels())
+            .filter(|texel| get(composite, *texel)[3] == 0)
+            .count()
     }
 
     pub fn save_draft(&self) -> DraftDocument {
         DraftDocument {
             slim: self.state.slim,
             active: self.state.active,
-            layers: self.state.layers.iter().map(|layer| DraftLayer {
-                name: layer.name.clone(),
-                png: hex::encode(texture::write(&layer.image)),
-                visible: layer.visible,
-                clears_below: layer.clears_below,
-            }).collect(),
+            layers: self
+                .state
+                .layers
+                .iter()
+                .map(|layer| DraftLayer {
+                    name: layer.name.clone(),
+                    png: hex::encode(texture::write(&layer.image)),
+                    visible: layer.visible,
+                    clears_below: layer.clears_below,
+                })
+                .collect(),
         }
     }
 
     pub fn from_draft(draft: &DraftDocument) -> Option<Self> {
-        let layers = draft.layers.iter().map(|layer| {
-            let image = texture::read(&hex::decode(&layer.png).ok()?)?;
-            Some(Layer { visible: layer.visible, clears_below: layer.clears_below, ..Layer::new(layer.name.clone(), image) })
-        }).collect::<Option<Vec<_>>>()?;
+        let layers = draft
+            .layers
+            .iter()
+            .map(|layer| {
+                let image = texture::read(&hex::decode(&layer.png).ok()?)?;
+                Some(Layer {
+                    visible: layer.visible,
+                    clears_below: layer.clears_below,
+                    ..Layer::new(layer.name.clone(), image)
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
         (draft.active < layers.len()).then(|| Self::with_layers(layers, draft.active, draft.slim))
     }
 }
@@ -668,7 +760,13 @@ mod tests {
     const HAT: Texel = 8 * 64 + 40;
 
     fn brush(size: u32) -> Brush {
-        Brush { color: RED, size, mirror: false, strength: 5.0, shift_hue: false }
+        Brush {
+            color: RED,
+            size,
+            mirror: false,
+            strength: 5.0,
+            shift_hue: false,
+        }
     }
 
     fn document() -> Document {
@@ -707,7 +805,10 @@ mod tests {
         let mut document = document();
         stroke(&mut document, Tool::Pencil, &[FACE], &brush(3));
         assert_eq!(count(&document.composite(), RED), 4);
-        let mirrored = Brush { mirror: true, ..brush(3) };
+        let mirrored = Brush {
+            mirror: true,
+            ..brush(3)
+        };
         stroke(&mut document, Tool::Pencil, &[FACE], &mirrored);
         assert_eq!(count(&document.composite(), RED), 8);
         assert_eq!(document.composite().get_pixel(15, 8).0, RED);
@@ -767,7 +868,10 @@ mod tests {
     #[test]
     fn a_hat_goes_on_a_skin() {
         let mut document = document();
-        let hair = Brush { color: [90, 60, 30, 255], ..brush(1) };
+        let hair = Brush {
+            color: [90, 60, 30, 255],
+            ..brush(1)
+        };
         document.fill(Scope::Limb, HAT, &hair);
         let jacket = texel(20, 36);
         document.fill(Scope::Limb, jacket, &hair);
@@ -822,12 +926,21 @@ mod tests {
     fn colors_are_changed_when_they_are_applied() {
         let mut document = document();
         document.add_part("Hat".into(), &hat(HAT), false, false);
-        document.set_adjustment(Adjustment { hue: 120.0, ..Default::default() });
+        document.set_adjustment(Adjustment {
+            hue: 120.0,
+            ..Default::default()
+        });
         let green = [0, 200, 0, 255];
-        assert_eq!((count(&document.composite(), green), count(&document.active_layer().image, green)), (1, 0));
+        assert_eq!(
+            (count(&document.composite(), green), count(&document.active_layer().image, green)),
+            (1, 0)
+        );
         document.undo();
         assert_eq!(count(&document.composite(), RED), 1);
-        document.set_adjustment(Adjustment { hue: 120.0, ..Default::default() });
+        document.set_adjustment(Adjustment {
+            hue: 120.0,
+            ..Default::default()
+        });
         // Any other step applies them.
         document.nudge(1, 0);
         assert_eq!(get(&document.composite(), HAT + 1).0, green);
@@ -840,16 +953,29 @@ mod tests {
     fn the_game_gets_a_complete_skin() {
         let mut document = Document::new("Skin".into(), texture::empty(), false);
         assert_eq!(document.missing(&document.composite()), 1632);
-        document.fill(Scope::Limb, HAT, &Brush { color: [0, 0, 255, 100], ..brush(1) });
+        document.fill(
+            Scope::Limb,
+            HAT,
+            &Brush {
+                color: [0, 0, 255, 100],
+                ..brush(1)
+            },
+        );
         let skin = document.export();
         assert_eq!(get(&skin, FACE).0, [0, 0, 0, 255]);
         assert_eq!(get(&skin, HAT).0, [0, 0, 255, 100]);
         assert_eq!(*skin.get_pixel(0, 0), EMPTY);
         let png = texture::write(&skin);
-        assert_eq!(crate::skin_renderer::determine_skin_variant(&png), Some(schema::minecraft_profile::SkinVariant::Classic));
+        assert_eq!(
+            crate::skin_renderer::determine_skin_variant(&png),
+            Some(schema::minecraft_profile::SkinVariant::Classic)
+        );
         document.set_slim(true);
         let png = texture::write(&document.export());
-        assert_eq!(crate::skin_renderer::determine_skin_variant(&png), Some(schema::minecraft_profile::SkinVariant::Slim));
+        assert_eq!(
+            crate::skin_renderer::determine_skin_variant(&png),
+            Some(schema::minecraft_profile::SkinVariant::Slim)
+        );
     }
 
     #[test]

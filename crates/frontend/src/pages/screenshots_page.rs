@@ -1,11 +1,23 @@
 //! The screenshots of every instance, newest first.
 
-use std::{ops::Range, path::{Path, PathBuf}, sync::Arc, time::SystemTime};
+use std::{
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
+};
 
 use bridge::instance::InstanceID;
 use chrono::{DateTime, Local};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, button::Button, h_flex, menu::{DropdownMenu, PopupMenuItem}, scroll::Scrollbar, v_flex};
+use gpui_component::{
+    ActiveTheme as _,
+    button::Button,
+    h_flex,
+    menu::{DropdownMenu, PopupMenuItem},
+    scroll::Scrollbar,
+    v_flex,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
@@ -53,7 +65,9 @@ impl Screenshot {
 fn find(instances: Vec<(InstanceID, SharedString, Arc<Path>)>) -> Vec<Screenshot> {
     let mut folders: Vec<(PathBuf, InstanceID, Option<SharedString>)> = Vec::new();
     for (id, name, dot_minecraft) in instances {
-        let Ok(folder) = dot_minecraft.join("screenshots").canonicalize() else { continue };
+        let Ok(folder) = dot_minecraft.join("screenshots").canonicalize() else {
+            continue;
+        };
         match folders.iter_mut().find(|(other, ..)| *other == folder) {
             Some((_, _, shared)) => *shared = None,
             None => folders.push((folder, id, Some(name))),
@@ -63,7 +77,9 @@ fn find(instances: Vec<(InstanceID, SharedString, Arc<Path>)>) -> Vec<Screenshot
     for (folder, instance, instance_name) in folders {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            let (Ok(filename), Ok(metadata)) = (entry.file_name().into_string(), entry.metadata()) else { continue };
+            let (Ok(filename), Ok(metadata)) = (entry.file_name().into_string(), entry.metadata()) else {
+                continue;
+            };
             if !metadata.is_file() || path.extension().is_none_or(|extension| extension != "png") {
                 continue;
             }
@@ -116,12 +132,14 @@ pub struct ScreenshotsPage {
 impl ScreenshotsPage {
     pub fn new(data: &DataEntities, _: &mut Window, cx: &mut Context<Self>) -> Self {
         // While Pandora starts, instances are still being loaded.
-        cx.subscribe(&data.instances, |page, _, _: &InstanceAddedEvent, cx| page.find(cx)).detach();
+        cx.subscribe(&data.instances, |page, _, _: &InstanceAddedEvent, cx| page.find(cx))
+            .detach();
         cx.on_release(|page, cx| {
             for image in page.thumbnails.drain().filter_map(|(_, image)| image) {
                 cx.drop_image(image, None);
             }
-        }).detach();
+        })
+        .detach();
         let mut page = Self {
             data: data.clone(),
             all: None,
@@ -139,10 +157,17 @@ impl ScreenshotsPage {
     }
 
     fn find(&mut self, cx: &mut Context<Self>) {
-        let instances: Vec<_> = self.data.instances.read(cx).entries.values().map(|instance| {
-            let instance = instance.read(cx);
-            (instance.id, instance.name.clone(), instance.dot_minecraft_folder.clone())
-        }).collect();
+        let instances: Vec<_> = self
+            .data
+            .instances
+            .read(cx)
+            .entries
+            .values()
+            .map(|instance| {
+                let instance = instance.read(cx);
+                (instance.id, instance.name.clone(), instance.dot_minecraft_folder.clone())
+            })
+            .collect();
         let found = cx.background_spawn(async move { find(instances) });
         self.find_task = cx.spawn(async move |page, cx| {
             let found = found.await;
@@ -154,7 +179,13 @@ impl ScreenshotsPage {
     }
 
     fn filter(&mut self, only: Option<SharedString>, cx: &mut Context<Self>) {
-        self.shown = self.all.iter().flatten().filter(|shot| only.is_none() || only == Some(shot.instance_name())).cloned().collect();
+        self.shown = self
+            .all
+            .iter()
+            .flatten()
+            .filter(|shot| only.is_none() || only == Some(shot.instance_name()))
+            .cloned()
+            .collect();
         self.only = only;
         cx.notify();
     }
@@ -162,7 +193,10 @@ impl ScreenshotsPage {
     /// Takes a deleted screenshot out of the page.
     pub fn remove(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.all.iter_mut().for_each(|all| all.retain(|shot| &*shot.path != path));
-        let only = self.only.take().filter(|only| self.all.iter().flatten().any(|shot| shot.instance_name() == *only));
+        let only = self
+            .only
+            .take()
+            .filter(|only| self.all.iter().flatten().any(|shot| shot.instance_name() == *only));
         self.filter(only, cx);
     }
 
@@ -176,20 +210,33 @@ impl ScreenshotsPage {
             return;
         }
         let visible = self.shown.get(self.visible.clone()).unwrap_or_default();
-        let paths: Vec<_> = visible.iter().map(|shot| shot.path.clone()).filter(|path| !self.thumbnails.contains_key(path)).take(LOAD_AT_ONCE).collect();
+        let paths: Vec<_> = visible
+            .iter()
+            .map(|shot| shot.path.clone())
+            .filter(|path| !self.thumbnails.contains_key(path))
+            .take(LOAD_AT_ONCE)
+            .collect();
         if paths.is_empty() {
             return;
         }
         if self.thumbnails.len() > KEEP_THUMBNAILS + visible.len() {
             let visible: FxHashSet<_> = visible.iter().map(|shot| shot.path.clone()).collect();
-            let gone = self.thumbnails.extract_if(|path, _| !visible.contains(path)).filter_map(|(_, image)| image).collect::<Vec<_>>();
+            let gone = self
+                .thumbnails
+                .extract_if(|path, _| !visible.contains(path))
+                .filter_map(|(_, image)| image)
+                .collect::<Vec<_>>();
             gone.into_iter().for_each(|image| cx.drop_image(image, Some(window)));
         }
         self.loading = true;
-        let images = futures::future::join_all(paths.into_iter().map(|path| cx.background_spawn(async move {
-            let image = load_image(&path, THUMBNAIL_WIDTH).inspect_err(|err| log::warn!("Can't show {}: {err}", path.display())).ok();
-            (path, image)
-        })));
+        let images = futures::future::join_all(paths.into_iter().map(|path| {
+            cx.background_spawn(async move {
+                let image = load_image(&path, THUMBNAIL_WIDTH)
+                    .inspect_err(|err| log::warn!("Can't show {}: {err}", path.display()))
+                    .ok();
+                (path, image)
+            })
+        }));
         cx.spawn(async move |page, cx| {
             let images = images.await;
             _ = page.update(cx, |page, cx| {
@@ -197,7 +244,8 @@ impl ScreenshotsPage {
                 page.loading = false;
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn render_rows(&mut self, rows: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
@@ -207,11 +255,21 @@ impl ScreenshotsPage {
 
         let width = (self.width - GAP * (columns - 1) as f32) / columns as f32;
         rows.map(|row| {
-            h_flex().items_start().gap(GAP).pb(GAP).children((row * columns..(row + 1) * columns).filter_map(|index| self.render_screenshot(index, width, window, cx)))
-        }).collect()
+            h_flex().items_start().gap(GAP).pb(GAP).children(
+                (row * columns..(row + 1) * columns)
+                    .filter_map(|index| self.render_screenshot(index, width, window, cx)),
+            )
+        })
+        .collect()
     }
 
-    fn render_screenshot(&self, index: usize, width: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn render_screenshot(
+        &self,
+        index: usize,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let shot = self.shown.get(index)?;
         let theme = cx.theme();
         let muted = token_color("text-muted", cx).unwrap_or(theme.muted_foreground);
@@ -224,22 +282,57 @@ impl ScreenshotsPage {
         // Inside the border of the frame, and the space next to it.
         let radius = (theme.radius - border_width * 2.0).max(px(0.0));
 
-        let picture = div().w_full().h(height).flex().items_center().justify_center().text_color(muted).map(|this| match self.thumbnails.get(&shot.path) {
-            Some(Some(image)) => this.child(img(image.clone()).size_full().rounded(radius).object_fit(ObjectFit::Cover)),
-            Some(None) => this.child(t::screenshots::unreadable()),
-            None => this,
-        });
+        let picture = div()
+            .w_full()
+            .h(height)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(muted)
+            .map(|this| match self.thumbnails.get(&shot.path) {
+                Some(Some(image)) => {
+                    this.child(img(image.clone()).size_full().rounded(radius).object_fit(ObjectFit::Cover))
+                },
+                Some(None) => this.child(t::screenshots::unreadable()),
+                None => this,
+            });
         let id = ElementId::from(("screenshot", index));
         let group: SharedString = format!("screenshot-{index}").into();
-        let colors = |border| FrameColors { fill: Some(fill), border: Some(border), ..Default::default() };
-        let frame = Frame::new(colors(border)).hover(colors(hover)).render(group.clone(), div().w_full().p(border_width).child(picture), cx);
-        let caption = h_flex().w_full().h(CAPTION_HEIGHT - GAP).gap_2().text_sm()
+        let colors = |border| FrameColors {
+            fill: Some(fill),
+            border: Some(border),
+            ..Default::default()
+        };
+        let frame = Frame::new(colors(border)).hover(colors(hover)).render(
+            group.clone(),
+            div().w_full().p(border_width).child(picture),
+            cx,
+        );
+        let caption = h_flex()
+            .w_full()
+            .h(CAPTION_HEIGHT - GAP)
+            .gap_2()
+            .text_sm()
             .child(div().flex_1().min_w_0().truncate().child(shot.instance_name()))
             .child(div().flex_none().text_color(muted).child(shot.date()));
 
-        let cell = div().id(id.clone()).group(group).w(width).flex_none().cursor_pointer().child(frame).child(caption)
+        let cell = div()
+            .id(id.clone())
+            .group(group)
+            .w(width)
+            .flex_none()
+            .cursor_pointer()
+            .child(frame)
+            .child(caption)
             .on_click(cx.listener(move |page, _, window, cx| {
-                modals::screenshot::open(page.shown.clone(), index, cx.weak_entity(), page.data.backend_handle.clone(), window, cx);
+                modals::screenshot::open(
+                    page.shown.clone(),
+                    index,
+                    cx.weak_entity(),
+                    page.data.backend_handle.clone(),
+                    window,
+                    cx,
+                );
             }));
         Some(keyboard_focus(cell, id, window, cx))
     }
@@ -255,7 +348,8 @@ impl ScreenshotsPage {
             .pixel(PxButtonKind::Secondary)
             .dropdown_menu(move |menu, window, _| {
                 let item = |label: SharedString, only: Option<SharedString>| {
-                    PopupMenuItem::new(label).on_click(window.listener_for(&page, move |page, _, _, cx| page.filter(only.clone(), cx)))
+                    PopupMenuItem::new(label)
+                        .on_click(window.listener_for(&page, move |page, _, _, cx| page.filter(only.clone(), cx)))
                 };
                 let menu = menu.item(item(t::screenshots::all_instances().into(), None));
                 names.iter().fold(menu, |menu, name| menu.item(item(name.clone(), Some(name.clone()))))
@@ -284,26 +378,48 @@ impl Render for ScreenshotsPage {
         }
 
         let page = cx.weak_entity();
-        let measure = canvas(move |bounds, _, cx| {
-            _ = page.update(cx, |page, cx| {
-                let width = bounds.size.width - SCROLLBAR_WIDTH;
-                if page.width != width {
-                    page.width = width;
-                    cx.notify();
-                }
-            });
-        }, |_, _, _, _| {}).absolute().size_full();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                _ = page.update(cx, |page, cx| {
+                    let width = bounds.size.width - SCROLLBAR_WIDTH;
+                    if page.width != width {
+                        page.width = width;
+                        cx.notify();
+                    }
+                });
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         let rows = self.shown.len().div_ceil(self.columns());
-        v_flex().size_full().p_6().pr_2().gap_4()
-            .child(h_flex().gap_3()
-                .child(self.render_filter(cx))
-                .child(div().text_color(muted).child(t::screenshots::count(self.shown.len()))))
-            .child(div().relative().flex_1().min_h_0().w_full()
-                .child(measure)
-                .when(self.width > px(0.0), |this| this.child(
-                    uniform_list("screenshots", rows, cx.processor(Self::render_rows)).size_full().track_scroll(&self.scroll_handle),
-                ))
-                .child(Scrollbar::vertical(&self.scroll_handle)))
+        v_flex()
+            .size_full()
+            .p_6()
+            .pr_2()
+            .gap_4()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(self.render_filter(cx))
+                    .child(div().text_color(muted).child(t::screenshots::count(self.shown.len()))),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(measure)
+                    .when(self.width > px(0.0), |this| {
+                        this.child(
+                            uniform_list("screenshots", rows, cx.processor(Self::render_rows))
+                                .size_full()
+                                .track_scroll(&self.scroll_handle),
+                        )
+                    })
+                    .child(Scrollbar::vertical(&self.scroll_handle)),
+            )
     }
 }
 
@@ -319,9 +435,16 @@ mod tests {
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join(file), "").unwrap();
         }
-        let instance = |index, name: &'static str, folder: &str| (InstanceID { index, generation: 0 }, name.into(), root.join(folder).into());
+        let instance = |index, name: &'static str, folder: &str| {
+            (InstanceID { index, generation: 0 }, name.into(), root.join(folder).into())
+        };
         // C uses the same folder as A, and D has no screenshots.
-        let found = find(vec![instance(0, "A", "a"), instance(1, "B", "b"), instance(2, "C", "a"), instance(3, "D", "d")]);
+        let found = find(vec![
+            instance(0, "A", "a"),
+            instance(1, "B", "b"),
+            instance(2, "C", "a"),
+            instance(3, "D", "d"),
+        ]);
         std::fs::remove_dir_all(&root).unwrap();
         let mut found: Vec<_> = found.iter().map(|shot| (&*shot.filename, shot.instance_name.as_deref())).collect();
         found.sort();

@@ -9,7 +9,10 @@ use bridge::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{ActiveTheme, WindowExt, h_flex, input::InputState, v_flex};
-use schema::{instance::{InstanceJvmBinaryConfiguration, InstanceMemoryConfiguration}, modrinth::ModrinthProjectType};
+use schema::{
+    instance::{InstanceJvmBinaryConfiguration, InstanceMemoryConfiguration},
+    modrinth::ModrinthProjectType,
+};
 
 use crate::{
     component::{pixel_button::PxButton, pixel_dialog::PixelDialog},
@@ -62,26 +65,44 @@ impl CrashedInstance {
         if let Some(name) = &crash_mod.name {
             return name.clone().into();
         }
-        self.find(&crash_mod.id).and_then(|summary| summary.content_summary.name.clone()).unwrap_or_else(|| crash_mod.id.clone()).into()
+        self.find(&crash_mod.id)
+            .and_then(|summary| summary.content_summary.name.clone())
+            .unwrap_or_else(|| crash_mod.id.clone())
+            .into()
     }
 
     fn find(&self, id: &str) -> Option<&InstanceContentSummary> {
-        self.mods.as_ref()?.iter().find(|summary| summary.content_summary.id.as_deref() == Some(id))
+        self.mods
+            .as_ref()?
+            .iter()
+            .find(|summary| summary.content_summary.id.as_deref() == Some(id))
     }
 
     fn find_file(&self, file: &str) -> Option<&InstanceContentSummary> {
-        self.mods.as_ref()?.iter().find(|summary| summary.filename.trim_end_matches(".disabled") == file)
+        self.mods
+            .as_ref()?
+            .iter()
+            .find(|summary| summary.filename.trim_end_matches(".disabled") == file)
     }
 
     /// A button that turns off an installed mod. Mods inside another mod's file don't have one.
-    fn turn_off(&self, id: impl Into<ElementId>, summary: Option<&InstanceContentSummary>, name: SharedString) -> Option<PxButton> {
+    fn turn_off(
+        &self,
+        id: impl Into<ElementId>,
+        summary: Option<&InstanceContentSummary>,
+        name: SharedString,
+    ) -> Option<PxButton> {
         let summary = summary.filter(|summary| summary.can_toggle)?;
         if !summary.enabled {
             return Some(PxButton::new(id).label(t::crash::turned_off(&name)).disabled(true));
         }
         let (instance, content_id, backend_handle) = (self.id, summary.id, self.data.backend_handle.clone());
         Some(PxButton::new(id).label(t::crash::turn_off(&name)).on_click(move |_, _, _| {
-            backend_handle.send(MessageToBackend::SetContentEnabled { id: instance, content_ids: vec![content_id], enabled: false });
+            backend_handle.send(MessageToBackend::SetContentEnabled {
+                id: instance,
+                content_ids: vec![content_id],
+                enabled: false,
+            });
         }))
     }
 
@@ -98,7 +119,11 @@ impl CrashedInstance {
         }
         let (instance, content_id, backend_handle) = (self.id, summary.id, self.data.backend_handle.clone());
         Some(PxButton::new(id).label(t::crash::turn_on(&name)).on_click(move |_, _, _| {
-            backend_handle.send(MessageToBackend::SetContentEnabled { id: instance, content_ids: vec![content_id], enabled: true });
+            backend_handle.send(MessageToBackend::SetContentEnabled {
+                id: instance,
+                content_ids: vec![content_id],
+                enabled: true,
+            });
         }))
     }
 
@@ -106,28 +131,53 @@ impl CrashedInstance {
         if special_name(&crash_mod.id).is_some() {
             return None;
         }
-        let search = SharedString::from(crash_mod.name.clone().unwrap_or_else(|| crash_mod.id.replace(['-', '_'], " ").into()));
+        let search =
+            SharedString::from(crash_mod.name.clone().unwrap_or_else(|| crash_mod.id.replace(['-', '_'], " ").into()));
         let installing_for = Some(self.entry.read(cx).name.clone());
-        Some(PxButton::new(id).label(t::crash::get_mod(&self.name_of(crash_mod))).on_click(move |_, window, cx| {
-            cx.set_global(ModSearch(search.clone()));
-            InterfaceConfig::get_mut(cx).modrinth_page_project_type = ModrinthProjectType::Mod;
-            window.close_dialog(cx);
-            crate::root::switch_page(PageType::Modrinth { installing_for: installing_for.clone() }, &[], window, cx);
-        }))
+        Some(
+            PxButton::new(id)
+                .label(t::crash::get_mod(&self.name_of(crash_mod)))
+                .on_click(move |_, window, cx| {
+                    cx.set_global(ModSearch(search.clone()));
+                    InterfaceConfig::get_mut(cx).modrinth_page_project_type = ModrinthProjectType::Mod;
+                    window.close_dialog(cx);
+                    crate::root::switch_page(
+                        PageType::Modrinth {
+                            installing_for: installing_for.clone(),
+                        },
+                        &[],
+                        window,
+                        cx,
+                    );
+                }),
+        )
     }
 
     /// The text for a cause, and the buttons that can fix it.
-    fn explain(&self, index: usize, cause: &CrashCause, report: &CrashReport, cx: &App) -> (SharedString, Vec<PxButton>) {
+    fn explain(
+        &self,
+        index: usize,
+        cause: &CrashCause,
+        report: &CrashReport,
+        cx: &App,
+    ) -> (SharedString, Vec<PxButton>) {
         let first = ("crash-fix", index * 2);
         let second = ("crash-fix", index * 2 + 1);
         match cause {
-            CrashCause::OutOfMemory => (t::crash::out_of_memory().into(), vec![self.more_memory(first, report.memory_max, cx)]),
+            CrashCause::OutOfMemory => {
+                (t::crash::out_of_memory().into(), vec![self.more_memory(first, report.memory_max, cx)])
+            },
             CrashCause::JavaTooOld { needs, has } => {
                 let own_java = self.entry.read(cx).configuration.jvm_binary.as_ref().is_some_and(|java| java.enabled);
                 let (id, backend_handle) = (self.id, self.data.backend_handle.clone());
-                let button = own_java.then(|| PxButton::new(first).label(t::crash::use_pandora_java()).on_click(move |_, _, _| {
-                    backend_handle.send(MessageToBackend::SetInstanceJvmBinary { id, jvm_binary: InstanceJvmBinaryConfiguration::default() });
-                }));
+                let button = own_java.then(|| {
+                    PxButton::new(first).label(t::crash::use_pandora_java()).on_click(move |_, _, _| {
+                        backend_handle.send(MessageToBackend::SetInstanceJvmBinary {
+                            id,
+                            jvm_binary: InstanceJvmBinaryConfiguration::default(),
+                        });
+                    })
+                });
                 (t::crash::java_too_old(*needs, *has).into(), button.into_iter().collect())
             },
             CrashCause::MissingMod { by, needs } if let Some(turn_on) = self.turn_on_mod(first, needs) => (
@@ -147,11 +197,24 @@ impl CrashedInstance {
                 self.turn_off_mod(first, a).into_iter().chain(self.turn_off_mod(second, b)).collect(),
             ),
             CrashCause::Duplicate { id, files } => {
-                let name = self.name_of(&CrashMod { id: id.clone(), name: None });
+                let name = self.name_of(&CrashMod {
+                    id: id.clone(),
+                    name: None,
+                });
                 // Keeps the last file, which is the newer one when only the version in the name differs.
-                let buttons = files.iter().rev().skip(1).enumerate().filter_map(|(n, file)| {
-                    self.turn_off(SharedString::from(format!("crash-duplicate-{index}-{n}")), self.find_file(file), file.clone().into())
-                }).collect();
+                let buttons = files
+                    .iter()
+                    .rev()
+                    .skip(1)
+                    .enumerate()
+                    .filter_map(|(n, file)| {
+                        self.turn_off(
+                            SharedString::from(format!("crash-duplicate-{index}-{n}")),
+                            self.find_file(file),
+                            file.clone().into(),
+                        )
+                    })
+                    .collect();
                 (t::crash::duplicate(&name, &files.join(", ")).into(), buttons)
             },
             CrashCause::BrokenFile { file } => (
@@ -162,10 +225,9 @@ impl CrashedInstance {
                 t::crash::mod_failed(&self.name_of(failed)).into(),
                 self.turn_off_mod(first, failed).into_iter().collect(),
             ),
-            CrashCause::ModInvolved(involved) => (
-                self.name_of(involved),
-                self.turn_off_mod(first, involved).into_iter().collect(),
-            ),
+            CrashCause::ModInvolved(involved) => {
+                (self.name_of(involved), self.turn_off_mod(first, involved).into_iter().collect())
+            },
             CrashCause::GraphicsDriver => (t::crash::graphics_driver().into(), Vec::new()),
         }
     }
@@ -178,7 +240,12 @@ impl CrashedInstance {
             return PxButton::new(button).label(t::crash::open_settings()).on_click(move |_, window, cx| {
                 InterfaceConfig::get_mut(cx).instance_subpage = InstanceSubpageType::Settings;
                 window.close_dialog(cx);
-                crate::root::switch_page(PageType::InstancePage { name: name.clone() }, &[PageType::Instances], window, cx);
+                crate::root::switch_page(
+                    PageType::InstancePage { name: name.clone() },
+                    &[PageType::Instances],
+                    window,
+                    cx,
+                );
             });
         };
         let gb = max / 1024 + 2;
@@ -187,11 +254,17 @@ impl CrashedInstance {
             max: gb * 1024,
             ..entry.configuration.memory.unwrap_or_default()
         };
-        let done = entry.configuration.memory.is_some_and(|current| current.enabled && current.max >= memory.max);
+        let done = entry
+            .configuration
+            .memory
+            .is_some_and(|current| current.enabled && current.max >= memory.max);
         let (id, backend_handle) = (self.id, self.data.backend_handle.clone());
-        PxButton::new(button).label(t::crash::use_memory(gb)).disabled(done).on_click(move |_, _, _| {
-            backend_handle.send(MessageToBackend::SetInstanceMemory { id, memory });
-        })
+        PxButton::new(button)
+            .label(t::crash::use_memory(gb))
+            .disabled(done)
+            .on_click(move |_, _, _| {
+                backend_handle.send(MessageToBackend::SetInstanceMemory { id, memory });
+            })
     }
 }
 
@@ -222,14 +295,17 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
         };
         let causes = report.causes.iter().enumerate().map(|(index, cause)| {
             let (text, buttons) = crashed.explain(index, cause, &report, cx);
-            v_flex().gap_2().child(text).when(!buttons.is_empty(), |this| this.child(h_flex().flex_wrap().gap_2().children(buttons)))
+            v_flex()
+                .gap_2()
+                .child(text)
+                .when(!buttons.is_empty(), |this| this.child(h_flex().flex_wrap().gap_2().children(buttons)))
         });
 
         let (name, data) = (instance.name.clone(), data.clone());
-        dialog
-            .pixel_title(title.clone(), cx)
-            .line_height(rems(1.25))
-            .child(v_flex().w_full().gap_4()
+        dialog.pixel_title(title.clone(), cx).line_height(rems(1.25)).child(
+            v_flex()
+                .w_full()
+                .gap_4()
                 .child(div().text_color(muted).child(subtitle))
                 .children(causes)
                 .when_some(report.description.clone(), |this, description| {
@@ -249,31 +325,50 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
                 // Turning off half of the mods at a time finds what the log doesn't tell.
                 .when(matches!(report.causes.first(), None | Some(CrashCause::ModInvolved(_))), |this| {
                     let data = data.clone();
-                    this.child(h_flex().child(PxButton::new("crash-find-mod").label(t::mod_search::title()).on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        crate::modals::find_broken_mod::open(id, data.clone(), window, cx);
-                    })))
+                    this.child(h_flex().child(PxButton::new("crash-find-mod").label(t::mod_search::title()).on_click(
+                        move |_, window, cx| {
+                            window.close_dialog(cx);
+                            crate::modals::find_broken_mod::open(id, data.clone(), window, cx);
+                        },
+                    )))
                 })
-                .child(h_flex().w_full().flex_wrap().gap_2().justify_end()
-                    .when_some(report.file.clone(), |this, file| {
-                        let backend_handle = data.backend_handle.clone();
-                        this.child(PxButton::new("crash-upload").label(t::crash::upload()).on_click(move |_, window, cx| {
-                            crate::root::upload_log_file(file.clone(), &backend_handle, window, cx);
-                        }))
-                    })
-                    .when_some(report.file.clone(), |this, file| this.child(open_report(file)))
-                    .child(PxButton::new("crash-play-again").primary().label(t::crash::play_again()).on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        crate::root::start_instance(id, name.clone(), None, &data, window, cx);
-                    }))))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .gap_2()
+                        .justify_end()
+                        .when_some(report.file.clone(), |this, file| {
+                            let backend_handle = data.backend_handle.clone();
+                            this.child(PxButton::new("crash-upload").label(t::crash::upload()).on_click(
+                                move |_, window, cx| {
+                                    crate::root::upload_log_file(file.clone(), &backend_handle, window, cx);
+                                },
+                            ))
+                        })
+                        .when_some(report.file.clone(), |this, file| this.child(open_report(file)))
+                        .child(PxButton::new("crash-play-again").primary().label(t::crash::play_again()).on_click(
+                            move |_, window, cx| {
+                                window.close_dialog(cx);
+                                crate::root::start_instance(id, name.clone(), None, &data, window, cx);
+                            },
+                        )),
+                ),
+        )
     });
 }
 
 fn open_report(file: Arc<Path>) -> PxButton {
     let is_report = file.extension().is_some_and(|extension| extension == "txt");
-    PxButton::new("crash-open-report").label(if is_report { t::crash::open_report() } else { t::crash::open_log() }).on_click(move |_, _, _| {
-        if let Err(err) = open::that_detached(&*file) {
-            log::error!("Unable to open {file:?}: {err}");
-        }
-    })
+    PxButton::new("crash-open-report")
+        .label(if is_report {
+            t::crash::open_report()
+        } else {
+            t::crash::open_log()
+        })
+        .on_click(move |_, _, _| {
+            if let Err(err) = open::that_detached(&*file) {
+                log::error!("Unable to open {file:?}: {err}");
+            }
+        })
 }

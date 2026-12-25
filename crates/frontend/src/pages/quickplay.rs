@@ -1,15 +1,33 @@
-use crate::component::{pixel::{display_font, token_color}, pixel_button::PxButton};
-use crate::pages::home_page::card_frame;
 use crate::component::pixel_field::PixelField;
+use crate::component::{
+    pixel::{display_font, token_color},
+    pixel_button::PxButton,
+};
+use crate::pages::home_page::card_frame;
 
 use bridge::{handle::BackendHandle, meta::MetadataRequest};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Icon, checkbox::Checkbox, h_flex, select::{Select, SelectEvent, SelectState}, v_flex
+    ActiveTheme as _, Icon,
+    checkbox::Checkbox,
+    h_flex,
+    select::{Select, SelectEvent, SelectState},
+    v_flex,
 };
-use schema::{quickplay::QuickplayPreset, version_manifest::{MinecraftVersionManifest, MinecraftVersionType}};
+use schema::{
+    quickplay::QuickplayPreset,
+    version_manifest::{MinecraftVersionManifest, MinecraftVersionType},
+};
 
-use crate::{entity::{DataEntities, metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState}}, icon::PandoraIcon, interface_config::InterfaceConfig, pages::{instances_page::VersionList, page::Page}};
+use crate::{
+    entity::{
+        DataEntities,
+        metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState},
+    },
+    icon::PandoraIcon,
+    interface_config::InterfaceConfig,
+    pages::{instances_page::VersionList, page::Page},
+};
 
 pub struct QuickplayPage {
     backend_handle: BackendHandle,
@@ -26,9 +44,7 @@ impl QuickplayPage {
         let versions = FrontendMetadata::request(&data.metadata, MetadataRequest::MinecraftVersionManifest, cx);
 
         let minecraft_version_dropdown =
-            cx.new(|cx| {
-                SelectState::new(VersionList::default(), None, window, cx).searchable(true)
-            });
+            cx.new(|cx| SelectState::new(VersionList::default(), None, window, cx).searchable(true));
 
         cx.subscribe(&minecraft_version_dropdown, Self::on_minecraft_version_selected).detach();
 
@@ -43,7 +59,7 @@ impl QuickplayPage {
             latest_version: None,
             loaded_versions: false,
             error_loading_versions: None,
-            _versions_updated_subscription
+            _versions_updated_subscription,
         };
 
         this.reload_version_dropdown(window, cx);
@@ -250,9 +266,16 @@ impl RenderOnce for Preset {
             .justify_center()
             .text_center()
             .child(Icon::new(icon).size(px(48.0)))
-            .child(div().font_family(display_font(cx)).text_size(px(18.0)).font_weight(FontWeight::MEDIUM).child(title))
+            .child(
+                div()
+                    .font_family(display_font(cx))
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title),
+            )
             .child(div().text_sm().text_color(cx.theme().muted_foreground).child(description));
-        frame.render(id, content, cx)
+        frame
+            .render(id, content, cx)
             .id(id)
             .group(id)
             .cursor_pointer()

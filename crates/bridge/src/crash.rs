@@ -14,15 +14,34 @@ pub struct CrashMod {
 pub enum CrashCause {
     OutOfMemory,
     /// The game or a mod needs a newer Java than the one it ran with.
-    JavaTooOld { needs: u32, has: u32 },
-    MissingMod { by: CrashMod, needs: CrashMod },
+    JavaTooOld {
+        needs: u32,
+        has: u32,
+    },
+    MissingMod {
+        by: CrashMod,
+        needs: CrashMod,
+    },
     /// `by` needs another version of `needs`, which can also be Minecraft, Java or the mod loader.
     /// `range` is the version it needs, in the mod loader's words.
-    WrongVersion { by: CrashMod, needs: CrashMod, range: Arc<str>, has: Arc<str> },
-    Incompatible { a: CrashMod, b: CrashMod },
+    WrongVersion {
+        by: CrashMod,
+        needs: CrashMod,
+        range: Arc<str>,
+        has: Arc<str>,
+    },
+    Incompatible {
+        a: CrashMod,
+        b: CrashMod,
+    },
     /// The same mod is in more than one file.
-    Duplicate { id: Arc<str>, files: Vec<Arc<str>> },
-    BrokenFile { file: Arc<str> },
+    Duplicate {
+        id: Arc<str>,
+        files: Vec<Arc<str>>,
+    },
+    BrokenFile {
+        file: Arc<str>,
+    },
     /// The mod crashed while it was starting.
     ModFailed(CrashMod),
     /// The mod shows up in the crash, which doesn't prove it caused it.
