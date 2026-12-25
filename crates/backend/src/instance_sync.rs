@@ -12,6 +12,8 @@
 //! - `info_v1.json` is merged setting by setting, and settings that only make sense on one
 //!   computer (see [`COMPUTER_SETTINGS`]) stay there.
 //! - Playtime from all computers is added up.
+//! - Where mods and other content came from is shared too, in one file for all instances
+//!   ([`SOURCES_FILE`]), because Pandora keeps that by the hash of the file and not in the instance.
 //!
 //! What was last synced is kept per instance in the `instance_sync` folder in the launcher folder.
 
@@ -23,7 +25,10 @@ use std::{
     time::Duration,
 };
 
-use bridge::handle::FrontendHandle;
+use bridge::{
+    handle::{BackendHandle, FrontendHandle},
+    message::MessageToBackend,
+};
 use parking_lot::{Mutex, RwLock};
 use schema::backend_config::BackendConfig;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -33,6 +38,7 @@ use crate::{
     cloud_sync::{PendingSync, SYNC_LOCK, SyncState, SyncSummary, are_nested, is_protected, scan, two_way_sync},
     directories::LauncherDirectories,
     instance::{Instance, InstanceStats},
+    mod_metadata::{ModMetadataManager, SyncedSources},
     persistent::Persistent,
     recently_deleted::{self, FileBatch},
 };
@@ -45,6 +51,9 @@ const TIMER: Duration = Duration::from_secs(5 * 60);
 pub(crate) const ID_FILE: &str = ".pandora_sync_id";
 const INFO_FILE: &str = "info_v1.json";
 const STATS_FILE: &str = "stats_v1.json";
+
+/// The file in the sync folder with the sources of all content.
+const SOURCES_FILE: &str = ".pandora_content_sources.json";
 
 /// Settings in `info_v1.json` that point at files on this computer or only fit this computer.
 const COMPUTER_SETTINGS: &[&str] = &["jvm_binary", "system_libraries", "wrapper_command", "linux_wrapper"];
@@ -440,6 +449,36 @@ impl InstanceSync<'_> {
         }
     }
 
+    /// Syncs where content came from both ways, for all instances at once. Returns whether
+    /// anything changed on this computer.
+    fn sync_sources(&self, mod_metadata_manager: &ModMetadataManager) -> io::Result<bool> {
+        let path = self.cloud.join(SOURCES_FILE);
+        // Not an instance, which would be a .json file.
+        let state_path = state_dir(self.directories).join("content_sources");
+
+        let there: Option<SyncedSources> = match fs::read(&path) {
+            // Every computer adds what it knows again, so a broken file can be replaced.
+            Ok(data) => serde_json::from_slice(&data)
+                .inspect_err(|err| log::error!("Replacing the content sources in the sync folder: {err}"))
+                .ok(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound && self.cloud.is_dir() => None,
+            Err(err) => return Err(err),
+        };
+        let before: Option<SyncedSources> = read_json(&state_path);
+
+        let (merged, changed) = mod_metadata_manager.sync_content_sources(
+            there.as_ref().unwrap_or(&Default::default()),
+            before.as_ref().unwrap_or(&Default::default()),
+        );
+        if there.as_ref() != Some(&merged) {
+            write_json(&path, &merged)?;
+        }
+        if before.as_ref() != Some(&merged) {
+            write_json(&state_path, &merged)?;
+        }
+        Ok(changed)
+    }
+
     /// Syncs the files, settings and stats of one instance both ways.
     fn sync_instance(&self, name: &str, followed: &mut Followed) -> io::Result<()> {
         if is_quick_play(name) {
@@ -618,6 +657,8 @@ pub struct InstanceSyncContext {
     /// Windows can't rename a folder that has watched folders in it.
     #[cfg_attr(not(windows), allow(dead_code))]
     file_watching: Arc<RwLock<BackendStateFileWatching>>,
+    mod_metadata_manager: Arc<ModMetadataManager>,
+    backend: BackendHandle,
     send: FrontendHandle,
 }
 
@@ -628,6 +669,8 @@ impl InstanceSyncContext {
             config: backend.config.clone(),
             instance_state: backend.instance_state.clone(),
             file_watching: backend.file_watching.clone(),
+            mod_metadata_manager: backend.mod_metadata_manager.clone(),
+            backend: backend.self_handle.clone(),
             send: backend.send.clone(),
         }
     }
@@ -702,6 +745,15 @@ impl InstanceSyncContext {
         .map_err(io::Error::other)?
     }
 
+    async fn sync_sources(&self) -> io::Result<()> {
+        let mod_metadata_manager = self.mod_metadata_manager.clone();
+        if self.run(true, move |sync| sync.sync_sources(&mod_metadata_manager)).await? == Some(true) {
+            // The sources are already set, but this also loads the content of all instances again.
+            self.backend.send(MessageToBackend::LinkContent { links: Vec::new() });
+        }
+        Ok(())
+    }
+
     fn rename_local(&self, old: &str, new: &str) -> io::Result<()> {
         #[cfg(windows)]
         if let Some(id) = self
@@ -739,6 +791,9 @@ impl InstanceSyncContext {
                     self.config
                         .lock()
                         .modify(|config| config.deleted_instances.retain(|name| !dealt_with.contains(name)));
+                }
+                if let Err(err) = self.sync_sources().await {
+                    errors.push(format!("Unable to sync where mods were installed from: {err}"));
                 }
                 // One at a time, so that a launch never waits for more than one instance.
                 for name in names {
@@ -805,6 +860,9 @@ impl InstanceSyncContext {
         let Some(name) = instance_dir.file_name().map(|name| name.to_string_lossy().into_owned()) else {
             return;
         };
+        if let Err(err) = self.sync_sources().await {
+            log::error!("Unable to sync where mods were installed from: {err}");
+        }
         let result = self
             .run(true, {
                 let name = name.clone();

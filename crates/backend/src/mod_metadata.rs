@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     hash::Hash,
     io::{BufRead, Cursor, Read, Write},
@@ -284,6 +285,17 @@ impl ModMetadataManager {
             Some(source) => sources.link(&hash, source),
             None => sources.unlink(&hash),
         }
+    }
+
+    /// Combines the sources with those of the other computers. Returns the result, and whether
+    /// anything changed here. `before` is the result of the last time.
+    pub fn sync_content_sources(&self, there: &SyncedSources, before: &SyncedSources) -> (SyncedSources, bool) {
+        let (merged, changed) = self.content_sources.write().sync(there, before);
+        if !changed.is_empty() {
+            self.updates.write().retain(|key, _| !changed.contains(&key.hash));
+            self.write_changes();
+        }
+        (merged, !changed.is_empty())
     }
 
     pub fn set_cached_curseforge_info(&self, file_id: u32, info: CachedCurseforgeFileInfo) {
@@ -1241,7 +1253,8 @@ fn create_authors_string(authors: &[Person]) -> Option<String> {
 #[derive(Debug)]
 pub struct ContentSources {
     by_first_byte: Box<[Vec<([u8; 19], ContentSource)>; 256]>,
-    /// The files whose source the user picked.
+    /// The files whose source the user picked, or removed again. Those have no source, but are
+    /// remembered so that the link is also removed on other computers.
     linked: FxHashSet<[u8; 20]>,
     dirty: [u32; 8],
 }
@@ -1249,6 +1262,29 @@ pub struct ContentSources {
 /// Added to the type of source in the file for those that the user picked. Versions of Pandora
 /// that don't know it skip these sources.
 const LINKED: u8 = 0x80;
+
+/// The sources of files as they are in the instance sync folder, by SHA-1.
+pub type SyncedSources = BTreeMap<String, SyncedSource>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncedSource {
+    source: ContentSource,
+    /// Whether the user picked the source, or removed it if that's `Manual`.
+    #[serde(default)]
+    linked: bool,
+}
+
+impl SyncedSource {
+    /// How much is known: a source that is certain is better than one that the user picked.
+    fn certainty(this: Option<&Self>) -> u8 {
+        match this {
+            None => 0,
+            Some(this) if this.linked => 2,
+            Some(this) if this.source == ContentSource::ModrinthUnknown => 1,
+            Some(_) => 3,
+        }
+    }
+}
 
 impl Default for ContentSources {
     fn default() -> Self {
@@ -1273,7 +1309,7 @@ impl ContentSources {
     }
 
     pub fn is_linked(&self, hash: &[u8; 20]) -> bool {
-        self.linked.contains(hash)
+        self.linked.contains(hash) && self.get(hash) != ContentSource::Manual
     }
 
     pub fn link(&mut self, hash: &[u8; 20], source: ContentSource) {
@@ -1286,12 +1322,60 @@ impl ContentSources {
     }
 
     pub fn unlink(&mut self, hash: &[u8; 20]) {
-        if !self.linked.remove(hash) {
-            return;
+        if self.is_linked(hash) {
+            self.replace(hash, ContentSource::Manual, true);
         }
+    }
+
+    fn replace(&mut self, hash: &[u8; 20], source: ContentSource, linked: bool) {
         let first_byte = hash[0];
-        self.by_first_byte[first_byte as usize].retain(|(key, _)| key != &hash[1..]);
+        let values = &mut self.by_first_byte[first_byte as usize];
+        match values.binary_search_by_key(&&hash[1..], |v| &v.0) {
+            Ok(existing) => values[existing].1 = source,
+            Err(new) => values.insert(new, (hash[1..].try_into().unwrap(), source)),
+        }
+        if linked {
+            self.linked.insert(*hash);
+        } else {
+            self.linked.remove(hash);
+        }
         self.dirty[(first_byte >> 5) as usize] |= 1 << (first_byte & 0b11111);
+    }
+
+    /// Takes over what other computers know better or changed since `before`. Returns all sources
+    /// together, and the files whose source changed here.
+    fn sync(&mut self, there: &SyncedSources, before: &SyncedSources) -> (SyncedSources, FxHashSet<[u8; 20]>) {
+        let mut merged = SyncedSources::new();
+        for (first_byte, values) in self.by_first_byte.iter().enumerate() {
+            for (key, source) in values {
+                let hash = full_hash(first_byte as u8, key);
+                let linked = self.linked.contains(&hash);
+                if linked || *source != ContentSource::Manual {
+                    let source = source.clone();
+                    merged.insert(hex::encode(hash), SyncedSource { source, linked });
+                }
+            }
+        }
+
+        let mut changed = FxHashSet::default();
+        for (key, there) in there {
+            let mut hash = [0_u8; 20];
+            if hex::decode_to_slice(key, &mut hash).is_err() {
+                continue;
+            }
+            let here = merged.get(key);
+            let take = match SyncedSource::certainty(Some(there)).cmp(&SyncedSource::certainty(here)) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Equal => here != Some(there) && here == before.get(key),
+                std::cmp::Ordering::Less => false,
+            };
+            if take {
+                self.replace(&hash, there.source.clone(), there.linked);
+                merged.insert(key.clone(), there.clone());
+                changed.insert(hash);
+            }
+        }
+        (merged, changed)
     }
 
     pub fn set(&mut self, hash: &[u8; 20], value: ContentSource) {
@@ -1312,7 +1396,8 @@ impl ContentSources {
                     _ => old_source == &value,
                 };
                 // Knowing only that it's from Modrinth doesn't make a link certain.
-                let was_linked = value != ContentSource::ModrinthUnknown && self.linked.remove(hash);
+                let keep_link = value == ContentSource::ModrinthUnknown && *old_source != ContentSource::Manual;
+                let was_linked = !keep_link && self.linked.remove(hash);
                 if !skip || was_linked {
                     values[existing].1 = value;
                     self.dirty[(first_byte >> 5) as usize] |= 1 << (first_byte & 0b11111);
@@ -1610,5 +1695,103 @@ mod tests {
         assert_eq!((sources.get(&hash), sources.is_linked(&hash)), (MODRINTH("sodium"), true));
         sources.set(&hash, MODRINTH("sodium"));
         assert_eq!((sources.get(&hash), sources.is_linked(&hash)), (MODRINTH("sodium"), false));
+    }
+
+    /// Two computers that sync through a cloud drive.
+    #[derive(Default)]
+    struct Synced {
+        cloud: SyncedSources,
+        computers: [(ContentSources, SyncedSources); 2],
+    }
+
+    impl Synced {
+        fn sync(&mut self, computer: usize) -> usize {
+            let (sources, before) = &mut self.computers[computer];
+            let (merged, changed) = sources.sync(&self.cloud, before);
+            // As it's in the file.
+            self.cloud = serde_json::from_slice(&serde_json::to_vec(&merged).unwrap()).unwrap();
+            *before = merged;
+            changed.len()
+        }
+
+        fn get(&self, computer: usize, hash: &[u8; 20]) -> (ContentSource, bool) {
+            let sources = &self.computers[computer].0;
+            (sources.get(hash), sources.is_linked(hash))
+        }
+    }
+
+    #[test]
+    fn sources_are_the_same_on_all_computers() {
+        let (downloaded, linked, only_pc) = ([1; 20], [2; 20], [3; 20]);
+        let mut synced = Synced::default();
+        synced.computers[0].0.set(&downloaded, MODRINTH("sodium"));
+        synced.computers[0].0.link(&linked, CURSEFORGE);
+        synced.computers[1].0.set(&only_pc, MODRINTH("lithium"));
+        assert_eq!(synced.sync(0), 0);
+        assert_eq!(synced.sync(1), 2);
+        assert_eq!(synced.sync(0), 1);
+        for computer in [0, 1] {
+            assert_eq!(synced.get(computer, &downloaded), (MODRINTH("sodium"), false));
+            assert_eq!(synced.get(computer, &linked), (CURSEFORGE, true));
+            assert_eq!(synced.get(computer, &only_pc), (MODRINTH("lithium"), false));
+            assert_eq!(synced.sync(computer), 0);
+        }
+    }
+
+    #[test]
+    fn changed_and_removed_links_are_followed() {
+        let hash = [1; 20];
+        let mut synced = Synced::default();
+        synced.computers[0].0.link(&hash, CURSEFORGE);
+        synced.sync(0);
+        synced.sync(1);
+
+        synced.computers[1].0.link(&hash, MODRINTH("sodium"));
+        synced.sync(0);
+        synced.sync(1);
+        synced.sync(0);
+        assert_eq!(synced.get(0, &hash), (MODRINTH("sodium"), true));
+
+        synced.computers[0].0.unlink(&hash);
+        synced.sync(1);
+        synced.sync(0);
+        synced.sync(1);
+        assert_eq!(synced.get(1, &hash), (ContentSource::Manual, false));
+
+        synced.computers[1].0.link(&hash, CURSEFORGE);
+        synced.sync(1);
+        synced.sync(0);
+        assert_eq!(synced.get(0, &hash), (CURSEFORGE, true));
+    }
+
+    #[test]
+    fn a_link_never_replaces_a_download_of_another_computer() {
+        let hash = [1; 20];
+        let mut synced = Synced::default();
+        synced.computers[0].0.set(&hash, MODRINTH("sodium"));
+        synced.computers[1].0.link(&hash, CURSEFORGE);
+        synced.sync(0);
+        synced.sync(1);
+        synced.sync(0);
+        for computer in [0, 1] {
+            assert_eq!(synced.get(computer, &hash), (MODRINTH("sodium"), false));
+        }
+    }
+
+    #[test]
+    fn sources_missing_in_the_cloud_or_here_are_not_lost() {
+        let hash = [1; 20];
+        let mut synced = Synced::default();
+        synced.computers[0].0.link(&hash, CURSEFORGE);
+        synced.sync(0);
+        synced.sync(1);
+
+        synced.cloud.clear();
+        synced.sync(1);
+        synced.computers[0].0 = ContentSources::default();
+        synced.sync(0);
+        for computer in [0, 1] {
+            assert_eq!(synced.get(computer, &hash), (CURSEFORGE, true));
+        }
     }
 }
