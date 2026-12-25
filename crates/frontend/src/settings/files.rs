@@ -1,5 +1,5 @@
 use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
-use std::{cell::RefCell, ffi::OsStr, path::{Path, PathBuf}, rc::Rc, sync::Arc};
+use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::Arc};
 
 use bridge::message::MessageToBackend;
 use gpui::*;
@@ -17,13 +17,13 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                     SettingItem {
                         title: t::settings::files::root_folder,
                         description: t::settings::files::root_folder_desc,
-                        widget: create_folder_widget("root-folder", root_folder, MessageToBackend::SetLauncherRootFolder, false, window, cx),
+                        widget: create_folder_widget("root-folder", root_folder, MessageToBackend::SetLauncherRootFolder, window, cx),
                         ..Default::default()
                     },
                     SettingItem {
                         title: t::settings::files::synced_folder,
                         description: t::settings::files::synced_folder_desc,
-                        widget: create_folder_widget("synced-folder", synced_folder, MessageToBackend::SetSyncedFolder, true, window, cx),
+                        widget: create_folder_widget("synced-folder", synced_folder, MessageToBackend::SetSyncedFolder, window, cx),
                         ..Default::default()
                     },
                     SettingItem {
@@ -75,7 +75,6 @@ fn create_folder_widget(
     id: &'static str,
     get_path: fn(&App) -> Arc<Path>,
     message: fn(PathBuf) -> MessageToBackend,
-    pick_existing: bool,
     _window: &mut Window,
     cx: &mut App,
 ) -> SettingItemWidget {
@@ -90,25 +89,19 @@ fn create_folder_widget(
         }
 
         path_label.button(id).on_click(cx.listener(move |root, _, window, cx| {
-            let new_path_receiver = (!pick_existing).then(|| cx.prompt_for_new_path(
-                current_path.parent().unwrap_or(Path::new(".")),
-                current_path.file_name().and_then(OsStr::to_str)
-            ));
-            let existing_path_receiver = pick_existing.then(|| cx.prompt_for_paths(PathPromptOptions {
+            let receiver = cx.prompt_for_paths(PathPromptOptions {
                 files: false,
                 directories: true,
                 multiple: false,
                 prompt: None,
-            }));
+            });
 
             let handle = root.backend_handle.clone();
             window.spawn(cx, async move |_| {
-                let path = match (new_path_receiver, existing_path_receiver) {
-                    (Some(receiver), _) => receiver.await.ok().and_then(Result::ok).flatten(),
-                    (_, Some(receiver)) => receiver.await.ok().and_then(Result::ok).flatten().and_then(|paths| paths.into_iter().next()),
-                    _ => None,
+                let Ok(Ok(Some(paths))) = receiver.await else {
+                    return;
                 };
-                let Some(path) = path else {
+                let Some(path) = paths.into_iter().next() else {
                     return;
                 };
                 handle.send(message(path));

@@ -231,6 +231,7 @@ pub enum WatchTarget {
     InstanceDotMinecraftDir { id: InstanceID },
     InstanceWorldDir { id: InstanceID },
     InstanceSavesDir { id: InstanceID },
+    InstanceScreenshotsDir { id: InstanceID },
     InstanceContentDir { id: InstanceID, folder: ContentFolder },
     SkinLibraryDir,
     ManualCurseForgeDownloadDirectory { session_id: usize },
@@ -452,6 +453,7 @@ impl BackendState {
                 playtime: instance.playtime(),
                 worlds_state: instance.worlds_state.clone(),
                 servers_state: instance.servers_state.clone(),
+                screenshots_state: instance.screenshots_state.clone(),
                 content_states: enum_map::EnumMap::from_fn(|folder| {
                     instance.content_state[folder].load_state.clone()
                 }),
@@ -1530,8 +1532,16 @@ impl BackendState {
         if canonical_from == to {
             return;
         }
+        if from.starts_with(to) {
+            self.send.send_warning("Unable to relocate to parent of source folder");
+            return;
+        }
         if to.starts_with(&canonical_from) {
             self.send.send_warning("Unable to relocate to child of source folder");
+            return;
+        }
+        if to != from && to.starts_with(&from) {
+            self.send.send_warning("Unable to relocate to child of default folder");
             return;
         }
 
@@ -1548,7 +1558,7 @@ impl BackendState {
             return;
         }
 
-        if let Err(err) = std::fs::remove_dir(&to) && err.kind() != std::io::ErrorKind::NotFound {
+        if to != from && let Err(err) = std::fs::remove_dir(&to) && err.kind() != std::io::ErrorKind::NotFound {
             self.send.send_warning(format!("Cannot relocate folder: {err}"));
             return;
         }
@@ -1558,6 +1568,10 @@ impl BackendState {
 
         #[cfg(windows)]
         if let Ok(target) = junction::get_target(from) {
+            if to == from {
+                _ = junction::delete(to);
+            }
+
             if let Err(err) = crate::fs::rename_with_fallback_across_devices(&target, to) {
                 log::error!("Unable to move files from {target:?} to {to:?}: {err:?}");
                 self.send.send_error(format!("Unable to move files: {err}"));
@@ -1575,6 +1589,10 @@ impl BackendState {
         };
 
         if let Ok(target) = std::fs::read_link(from) {
+            if to == from {
+                _ = std::fs::remove_file(from);
+            }
+
             if let Err(err) = crate::fs::rename_with_fallback_across_devices(&target, to) {
                 log::error!("Unable to move folder from {target:?} to {to:?}: {err:?}");
                 self.send.send_error(format!("Unable to move folder: {err}"));
@@ -1789,6 +1807,7 @@ impl BackendStateFileWatching {
             WatchTarget::InstanceDotMinecraftDir { id },
             WatchTarget::InstanceWorldDir { id },
             WatchTarget::InstanceSavesDir { id },
+            WatchTarget::InstanceScreenshotsDir { id },
         ];
         let content_folder_targets = ContentFolder::iter().map(|folder| {
             WatchTarget::InstanceContentDir { id, folder }

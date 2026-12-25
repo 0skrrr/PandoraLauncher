@@ -10,7 +10,7 @@ use gpui_component::{
     button::{Button, ButtonVariants}, h_flex, select::{Select, SelectEvent, SelectState}, spinner::Spinner, v_flex, ActiveTheme as _, Sizable
 };
 
-use crate::{component::{named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem}, readonly_text_field::{ReadonlyTextField, ReadonlyTextFieldWithControls}}, entity::instance::InstanceEntry, icon::PandoraIcon, root};
+use crate::{component::{named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem}, readonly_text_field::{ReadonlyTextField, ReadonlyTextFieldWithControls}}, entity::instance::InstanceEntry, icon::PandoraIcon, interface_config::InterfaceConfig, root};
 
 pub struct InstanceLogsSubpage {
     instance: InstanceID,
@@ -159,6 +159,7 @@ impl InstanceLogsSubpage {
 impl Render for InstanceLogsSubpage {
     fn render(&mut self, _window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         let theme = cx.theme();
+        let bg_opacity = InterfaceConfig::get(cx).bg_opacity();
 
         let mut header = h_flex()
             .gap_3()
@@ -169,7 +170,7 @@ impl Render for InstanceLogsSubpage {
             .border_1()
             .rounded(theme.radius)
             .border_color(theme.border)
-            .bg(crate::component::pixel::token_color("bg-sunken", cx).unwrap_or(theme.background));
+            .bg(crate::component::pixel::token_color("bg-sunken", cx).unwrap_or(theme.background).opacity(bg_opacity));
 
         if self.no_available_logs {
             content = content.child(h_flex().justify_center().size_full().text_lg().child(t::instance::logs::none()));

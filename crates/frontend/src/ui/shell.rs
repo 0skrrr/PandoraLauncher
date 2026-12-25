@@ -165,7 +165,7 @@ impl LauncherUI {
             .child(pinned)
             .overflow_y_scrollbar();
 
-        let sidebar_bg = token_color("sidebar", cx).unwrap_or(cx.theme().sidebar);
+        let sidebar_bg = token_color("sidebar", cx).unwrap_or(cx.theme().sidebar).opacity(InterfaceConfig::get(cx).bg_opacity());
         let border = token_color("border", cx).unwrap_or(cx.theme().border);
         let border_width = px(crate::theme_file::ThemeExtras::get(cx).border_width);
 

@@ -37,7 +37,7 @@ const SETTINGS: usize = 3;
 
 fn tab_of(page: InstanceSubpageType) -> usize {
     match page {
-        InstanceSubpageType::Mods | InstanceSubpageType::ResourcePacks | InstanceSubpageType::Shaders | InstanceSubpageType::Files => CONTENT,
+        InstanceSubpageType::Mods | InstanceSubpageType::ResourcePacks | InstanceSubpageType::Shaders | InstanceSubpageType::Screenshots | InstanceSubpageType::Files => CONTENT,
         InstanceSubpageType::Quickplay => WORLDS,
         InstanceSubpageType::Logs | InstanceSubpageType::LiveGameOutput => LOGS,
         InstanceSubpageType::Settings => SETTINGS,
@@ -99,6 +99,7 @@ impl InstancePage {
                 if show_shaders {
                     pages.push((t::instance::content::shaders(), count(ContentFolder::Shaders), InstanceSubpageType::Shaders));
                 }
+                pages.push((t::instance::screenshots(), entry.screenshots.read(cx).as_ref().map(|items| items.len()), InstanceSubpageType::Screenshots));
                 pages.push((t::files::title(), None, InstanceSubpageType::Files));
                 Some(Self::segmented("content-views", pages, page_type))
             },

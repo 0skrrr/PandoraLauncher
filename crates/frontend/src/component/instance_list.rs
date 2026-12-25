@@ -90,12 +90,13 @@ impl InstanceList {
 
     pub fn render_cards(&self, window: &mut Window, cx: &mut App) -> AnyElement {
         let mut by_group = IndexMap::<Option<Arc<str>>, Vec<Div>>::default();
+        let bg_opacity = InterfaceConfig::get(cx).bg_opacity();
 
         let items = crate::instance_menu::in_order(&self.items, cx);
         let order: Rc<[Arc<str>]> = items.iter().map(|item| Arc::from(item.name.as_str())).collect();
         for item in items {
             let group = item.configuration.group.clone();
-            let rendered = self.render_card(item, &order, window, cx);
+            let rendered = self.render_card(item, &order, window, cx, bg_opacity);
             by_group.entry(group).or_default().push(rendered);
         }
 
@@ -231,7 +232,7 @@ impl InstanceList {
             .into_any_element()
     }
 
-    fn render_card(&self, item: &InstanceEntry, order: &Rc<[Arc<str>]>, window: &mut Window, cx: &mut App) -> Div {
+    fn render_card(&self, item: &InstanceEntry, order: &Rc<[Arc<str>]>, window: &mut Window, cx: &mut App, bg_opacity: f32) -> Div {
         if let Some(card) = crate::pages::instance_card::render(item, &self.data, order, window, cx) {
             return card;
         }
@@ -286,6 +287,7 @@ impl InstanceList {
             .min_w_64()
             .border_1()
             .border_color(theme.border)
+            .bg(theme.group_box.opacity(bg_opacity * 0.4))
             .rounded(theme.radius_lg)
             .child(div().absolute().right_2().top_2().child(menu))
             .child(h_flex()
