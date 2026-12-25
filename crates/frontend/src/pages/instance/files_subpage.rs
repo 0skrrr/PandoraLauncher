@@ -1,10 +1,19 @@
 //! The files of an instance: a list of the folder you're in, and an editor for text files.
 
-use std::{ops::Range, path::{Path, PathBuf}, sync::Arc};
+use std::{
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use bridge::{handle::BackendHandle, instance::InstanceID, message::MessageToBackend, safe_path::SafePath};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, Icon, h_flex, input::{Editor, EditorState, Input, InputEvent, InputState}, scroll::Scrollbar, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Icon, h_flex,
+    input::{Editor, EditorState, Input, InputEvent, InputState},
+    scroll::Scrollbar,
+    v_flex,
+};
 use rustc_hash::FxHashMap;
 
 use crate::{
@@ -66,20 +75,30 @@ pub struct InstanceFilesSubpage {
 }
 
 impl InstanceFilesSubpage {
-    pub fn new(instance: &Entity<InstanceEntry>, backend_handle: BackendHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        instance: &Entity<InstanceEntry>,
+        backend_handle: BackendHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t::common::search()));
         cx.subscribe(&search, |page, _, event: &InputEvent, cx| {
             if let InputEvent::Change = event {
                 page.list(cx);
             }
-        }).detach();
+        })
+        .detach();
         let editor = cx.new(|cx| EditorState::new(window, cx));
         cx.subscribe(&editor, |page, editor, event: &InputEvent, cx| {
-            if let InputEvent::Change = event && let Some(open) = &mut page.open && let Some(saved) = &open.saved {
+            if let InputEvent::Change = event
+                && let Some(open) = &mut page.open
+                && let Some(saved) = &open.saved
+            {
                 open.changed = is_changed(saved, &editor.read(cx).value());
                 cx.notify();
             }
-        }).detach();
+        })
+        .detach();
         cx.on_release(|page, cx| page.keep_draft(cx)).detach();
 
         let instance = instance.read(cx);
@@ -105,7 +124,13 @@ impl InstanceFilesSubpage {
     fn list(&mut self, cx: &mut Context<Self>) {
         let (root, folder) = (self.root.clone(), self.folder.clone());
         let search = self.search.read(cx).value().trim().to_lowercase();
-        let entries = cx.background_spawn(async move { if search.is_empty() { list(&root, &folder) } else { find(&root, folder, &search) } });
+        let entries = cx.background_spawn(async move {
+            if search.is_empty() {
+                list(&root, &folder)
+            } else {
+                find(&root, folder, &search)
+            }
+        });
         self.list_task = cx.spawn(async move |page, cx| {
             let entries = entries.await;
             _ = page.update(cx, |page, cx| {
@@ -123,9 +148,20 @@ impl InstanceFilesSubpage {
     }
 
     fn keep_draft(&mut self, cx: &mut App) {
-        let Some(OpenFile { path, saved: Some(saved), changed, .. }) = &self.open else { return };
+        let Some(OpenFile {
+            path,
+            saved: Some(saved),
+            changed,
+            ..
+        }) = &self.open
+        else {
+            return;
+        };
         let path = self.root.join(path);
-        let draft = changed.then(|| Text { saved: saved.clone(), edited: self.editor.read(cx).value().to_string() });
+        let draft = changed.then(|| Text {
+            saved: saved.clone(),
+            edited: self.editor.read(cx).value().to_string(),
+        });
         let drafts = &mut cx.default_global::<Drafts>().0;
         match draft {
             Some(draft) => drafts.insert(path, draft),
@@ -140,7 +176,14 @@ impl InstanceFilesSubpage {
         self.keep_draft(cx);
         let full_path = self.root.join(&path);
         let draft = cx.default_global::<Drafts>().0.get(&full_path).cloned();
-        let text = cx.background_spawn(async move { draft.or_else(|| read_text(&full_path).map(|saved| Text { edited: saved.replace("\r\n", "\n"), saved })) });
+        let text = cx.background_spawn(async move {
+            draft.or_else(|| {
+                read_text(&full_path).map(|saved| Text {
+                    edited: saved.replace("\r\n", "\n"),
+                    saved,
+                })
+            })
+        });
         self.open_task = cx.spawn_in(window, async move |page, cx| {
             let text = text.await;
             _ = page.update_in(cx, |page, window, cx| {
@@ -148,8 +191,17 @@ impl InstanceFilesSubpage {
                 page.keep_draft(cx);
                 page.error = None;
                 let (saved, edited) = text.map(|text| (text.saved, text.edited)).unzip();
-                let changed = saved.as_ref().zip(edited.as_ref()).is_some_and(|(saved, edited)| is_changed(saved, edited));
-                page.open = Some(OpenFile { path, saved, changed, kept_old: false, saving: false });
+                let changed = saved
+                    .as_ref()
+                    .zip(edited.as_ref())
+                    .is_some_and(|(saved, edited)| is_changed(saved, edited));
+                page.open = Some(OpenFile {
+                    path,
+                    saved,
+                    changed,
+                    kept_old: false,
+                    saving: false,
+                });
                 page.editor.update(cx, |editor, cx| {
                     editor.set_value(edited.unwrap_or_default(), window, cx);
                     editor.set_scroll_offset(Point::default(), cx);
@@ -168,7 +220,16 @@ impl InstanceFilesSubpage {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(OpenFile { path, saved: Some(old), changed: true, kept_old, saving }) = &mut self.open else { return };
+        let Some(OpenFile {
+            path,
+            saved: Some(old),
+            changed: true,
+            kept_old,
+            saving,
+        }) = &mut self.open
+        else {
+            return;
+        };
         // Until the first save is done, a second one would find a file that has changed.
         if *saving {
             return;
@@ -181,7 +242,14 @@ impl InstanceFilesSubpage {
         let (path, old, full_path) = (path.clone(), old.clone(), self.root.join(&*path));
         let new = with_line_ends_of(&old, &self.editor.read(cx).value());
         let (channel, result) = tokio::sync::oneshot::channel();
-        self.backend_handle.send(MessageToBackend::SaveInstanceFile { id: self.instance, path: safe_path, old, new: new.clone(), keep_old: !*kept_old, channel });
+        self.backend_handle.send(MessageToBackend::SaveInstanceFile {
+            id: self.instance,
+            path: safe_path,
+            old,
+            new: new.clone(),
+            keep_old: !*kept_old,
+            channel,
+        });
         cx.spawn(async move |page, cx| {
             let Ok(result) = result.await else { return };
             if result.is_ok() {
@@ -197,7 +265,9 @@ impl InstanceFilesSubpage {
                 });
             }
             _ = page.update(cx, |page, cx| {
-                let Some(open) = page.open.as_mut().filter(|open| open.path == path) else { return };
+                let Some(open) = page.open.as_mut().filter(|open| open.path == path) else {
+                    return;
+                };
                 open.saving = false;
                 match result {
                     Ok(()) => {
@@ -210,17 +280,24 @@ impl InstanceFilesSubpage {
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn delete(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.open.as_ref().map(|open| open.path.clone()) else { return };
+        let Some(path) = self.open.as_ref().map(|open| open.path.clone()) else {
+            return;
+        };
         let Some(safe_path) = SafePath::from_std_path(&path) else {
             self.error = Some(t::files::bad_name().into());
             return cx.notify();
         };
         let (channel, result) = tokio::sync::oneshot::channel();
-        self.backend_handle.send(MessageToBackend::DeleteInstanceFile { id: self.instance, path: safe_path, channel });
+        self.backend_handle.send(MessageToBackend::DeleteInstanceFile {
+            id: self.instance,
+            path: safe_path,
+            channel,
+        });
         cx.spawn(async move |page, cx| {
             let Ok(result) = result.await else { return };
             _ = page.update(cx, |page, cx| {
@@ -234,7 +311,8 @@ impl InstanceFilesSubpage {
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn render_rows(&mut self, rows: Range<usize>, _: &mut Window, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
@@ -246,38 +324,105 @@ impl InstanceFilesSubpage {
             let entry = self.entries.get(index)?;
             let is_open = self.open.as_ref().is_some_and(|open| open.path == entry.path);
             // Found files are shown with the folder they're in.
-            let name = entry.path.strip_prefix(&self.folder).unwrap_or(&entry.path).to_string_lossy().into_owned();
+            let name = entry
+                .path
+                .strip_prefix(&self.folder)
+                .unwrap_or(&entry.path)
+                .to_string_lossy()
+                .into_owned();
             let (path, is_folder) = (entry.path.clone(), entry.is_folder);
-            Some(h_flex().id(index).w_full().h_8().px_2().gap_2().cursor_pointer()
-                .when(is_open, |this| this.bg(active))
-                .hover(move |this| this.bg(hover))
-                .child(Icon::new(if is_folder { PandoraIcon::Folder } else { PandoraIcon::File }).flex_none().text_color(muted))
-                .child(div().flex_1().min_w_0().truncate().child(name))
-                .when(!is_folder, |this| this.child(div().flex_none().text_sm().text_color(muted).child(crate::modals::world::format_size(entry.size))))
-                .on_click(cx.listener(move |page, _, window, cx| {
-                    if is_folder { page.go_to(path.clone(), window, cx) } else { page.open(path.clone(), window, cx) }
-                })))
-        }).collect()
+            Some(
+                h_flex()
+                    .id(index)
+                    .w_full()
+                    .h_8()
+                    .px_2()
+                    .gap_2()
+                    .cursor_pointer()
+                    .when(is_open, |this| this.bg(active))
+                    .hover(move |this| this.bg(hover))
+                    .child(
+                        Icon::new(if is_folder {
+                            PandoraIcon::Folder
+                        } else {
+                            PandoraIcon::File
+                        })
+                        .flex_none()
+                        .text_color(muted),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .when(!is_folder, |this| {
+                        this.child(
+                            div()
+                                .flex_none()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(crate::modals::world::format_size(entry.size)),
+                        )
+                    })
+                    .on_click(cx.listener(move |page, _, window, cx| {
+                        if is_folder {
+                            page.go_to(path.clone(), window, cx)
+                        } else {
+                            page.open(path.clone(), window, cx)
+                        }
+                    })),
+            )
+        })
+        .collect()
     }
 
     fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let muted = cx.theme().muted_foreground;
-        let folder = Path::new(".minecraft").join(&self.folder).components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join(" / ");
+        let folder = Path::new(".minecraft")
+            .join(&self.folder)
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" / ");
         let full_path = self.root.join(&self.folder);
-        v_flex().w(relative(0.36)).flex_none().h_full().gap_2()
+        v_flex()
+            .w(relative(0.36))
+            .flex_none()
+            .h_full()
+            .gap_2()
             .child(Input::new(&self.search).pixel_field(cx))
-            .child(h_flex().w_full().gap_1()
-                .child(PxButton::new("folder-up").ghost().icon(PandoraIcon::ArrowUp).disabled(self.folder.as_os_str().is_empty())
-                    .on_click(cx.listener(|page, _, window, cx| {
-                        let parent = page.folder.parent().map(Path::to_path_buf).unwrap_or_default();
-                        page.go_to(parent, window, cx);
-                    })))
-                .child(div().flex_1().min_w_0().truncate().text_color(muted).child(folder))
-                .child(PxButton::new("open-folder").ghost().icon(PandoraIcon::FolderOpen).on_click(move |_, window, cx| crate::open_folder(&full_path, window, cx))))
-            .child(framed(cx).flex_1().min_h_0()
-                .when(self.entries.is_empty(), |this| this.child(div().p_3().text_color(muted).child(t::files::nothing())))
-                .child(uniform_list("files", self.entries.len(), cx.processor(Self::render_rows)).size_full().track_scroll(&self.scroll_handle))
-                .child(Scrollbar::vertical(&self.scroll_handle)))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        PxButton::new("folder-up")
+                            .ghost()
+                            .icon(PandoraIcon::ArrowUp)
+                            .disabled(self.folder.as_os_str().is_empty())
+                            .on_click(cx.listener(|page, _, window, cx| {
+                                let parent = page.folder.parent().map(Path::to_path_buf).unwrap_or_default();
+                                page.go_to(parent, window, cx);
+                            })),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().text_color(muted).child(folder))
+                    .child(
+                        PxButton::new("open-folder")
+                            .ghost()
+                            .icon(PandoraIcon::FolderOpen)
+                            .on_click(move |_, window, cx| crate::open_folder(&full_path, window, cx)),
+                    ),
+            )
+            .child(
+                framed(cx)
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.entries.is_empty(), |this| {
+                        this.child(div().p_3().text_color(muted).child(t::files::nothing()))
+                    })
+                    .child(
+                        uniform_list("files", self.entries.len(), cx.processor(Self::render_rows))
+                            .size_full()
+                            .track_scroll(&self.scroll_handle),
+                    )
+                    .child(Scrollbar::vertical(&self.scroll_handle)),
+            )
     }
 
     fn render_open(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -288,18 +433,43 @@ impl InstanceFilesSubpage {
             return side.child(framed(cx).size_full().p_3().text_color(muted).child(t::files::choose()));
         };
         let full_path = self.root.join(&open.path);
-        let buttons = h_flex().w_full().gap_2()
-            .child(div().flex_1().min_w_0().truncate().child(open.path.file_name().unwrap_or_default().to_string_lossy().into_owned()))
-            .when(open.changed, |this| this
-                .child(PxButton::new("discard-changes").ghost().label(t::files::discard()).on_click(cx.listener(|page, _, window, cx| page.discard(window, cx))))
-                .child(PxButton::new("save-file").label(t::files::save()).on_click(cx.listener(|page, _, _, cx| page.save(cx)))))
-            .child(PxButton::new("open-in-app").ghost().icon(PandoraIcon::ExternalLink).on_click(cx.listener(move |page, _, _, cx| {
-                if let Err(error) = open::that_detached(&full_path) {
-                    page.error = Some(error.to_string().into());
-                    cx.notify();
-                }
-            })))
-            .child(PxButton::new("delete-file").ghost().icon(PandoraIcon::Trash2).on_click(cx.listener(|page, _, _, cx| page.delete(cx))));
+        let buttons = h_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(open.path.file_name().unwrap_or_default().to_string_lossy().into_owned()),
+            )
+            .when(open.changed, |this| {
+                this.child(
+                    PxButton::new("discard-changes")
+                        .ghost()
+                        .label(t::files::discard())
+                        .on_click(cx.listener(|page, _, window, cx| page.discard(window, cx))),
+                )
+                .child(
+                    PxButton::new("save-file")
+                        .label(t::files::save())
+                        .on_click(cx.listener(|page, _, _, cx| page.save(cx))),
+                )
+            })
+            .child(PxButton::new("open-in-app").ghost().icon(PandoraIcon::ExternalLink).on_click(cx.listener(
+                move |page, _, _, cx| {
+                    if let Err(error) = open::that_detached(&full_path) {
+                        page.error = Some(error.to_string().into());
+                        cx.notify();
+                    }
+                },
+            )))
+            .child(
+                PxButton::new("delete-file")
+                    .ghost()
+                    .icon(PandoraIcon::Trash2)
+                    .on_click(cx.listener(|page, _, _, cx| page.delete(cx))),
+            );
         let content = framed(cx).flex_1().min_h_0();
         side.child(buttons)
             .children(self.error.clone().map(|error| div().text_color(danger).child(error)))
@@ -313,7 +483,11 @@ impl InstanceFilesSubpage {
 
 impl Render for InstanceFilesSubpage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex().size_full().p_4().gap_4().items_start()
+        h_flex()
+            .size_full()
+            .p_4()
+            .gap_4()
+            .items_start()
             .on_key_down(cx.listener(|page, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.modifiers.secondary() && event.keystroke.key == "s" {
                     page.save(cx);
@@ -326,15 +500,28 @@ impl Render for InstanceFilesSubpage {
 
 fn framed(cx: &App) -> Div {
     let theme = cx.theme();
-    div().relative().overflow_hidden().border(px(ThemeExtras::get(cx).border_width)).rounded(theme.radius)
+    div()
+        .relative()
+        .overflow_hidden()
+        .border(px(ThemeExtras::get(cx).border_width))
+        .rounded(theme.radius)
         .border_color(token_color("border", cx).unwrap_or(theme.border))
 }
 
 fn entries_of(root: &Path, folder: &Path) -> Vec<Entry> {
-    std::fs::read_dir(root.join(folder)).into_iter().flatten().flatten().filter_map(|entry| {
-        let metadata = std::fs::metadata(entry.path()).ok()?;
-        Some(Entry { path: folder.join(entry.file_name()), is_folder: metadata.is_dir(), size: metadata.len() })
-    }).collect()
+    std::fs::read_dir(root.join(folder))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let metadata = std::fs::metadata(entry.path()).ok()?;
+            Some(Entry {
+                path: folder.join(entry.file_name()),
+                is_folder: metadata.is_dir(),
+                size: metadata.len(),
+            })
+        })
+        .collect()
 }
 
 fn list(root: &Path, folder: &Path) -> Vec<Entry> {
@@ -353,7 +540,11 @@ fn find(root: &Path, folder: PathBuf, search: &str) -> Vec<Entry> {
             if entry.is_folder && !root.join(&entry.path).is_symlink() {
                 folders.push_back(entry.path.clone());
             }
-            if entry.path.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase().contains(search)) {
+            if entry
+                .path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().to_lowercase().contains(search))
+            {
                 found.push(entry);
                 if found.len() == MAX_FOUND {
                     return found;
@@ -381,7 +572,11 @@ fn is_changed(saved: &str, edited: &str) -> bool {
 /// `text` with the line ends that `original` has.
 fn with_line_ends_of(original: &str, text: &str) -> String {
     let text = text.replace("\r\n", "\n");
-    if original.contains("\r\n") { text.replace('\n', "\r\n") } else { text }
+    if original.contains("\r\n") {
+        text.replace('\n', "\r\n")
+    } else {
+        text
+    }
 }
 
 #[cfg(test)]
@@ -400,11 +595,21 @@ mod tests {
     fn lists_and_finds() {
         let root = std::env::temp_dir().join(format!("pandora-files-{}", std::process::id()));
         std::fs::create_dir_all(root.join("config/sodium")).unwrap();
-        for file in ["options.txt", "Servers.dat", "config/sodium.json", "config/sodium/mixins.txt"] {
+        for file in [
+            "options.txt",
+            "Servers.dat",
+            "config/sodium.json",
+            "config/sodium/mixins.txt",
+        ] {
             std::fs::write(root.join(file), "x").unwrap();
         }
         std::fs::write(root.join("binary"), [0, 1, 255]).unwrap();
-        let paths = |entries: Vec<super::Entry>| entries.into_iter().map(|entry| entry.path.to_string_lossy().replace('\\', "/")).collect::<Vec<_>>();
+        let paths = |entries: Vec<super::Entry>| {
+            entries
+                .into_iter()
+                .map(|entry| entry.path.to_string_lossy().replace('\\', "/"))
+                .collect::<Vec<_>>()
+        };
         let listed = paths(list(&root, Path::new("")));
         let found = paths(find(&root, PathBuf::new(), "sodium"));
         let texts = (read_text(&root.join("options.txt")), read_text(&root.join("binary")));

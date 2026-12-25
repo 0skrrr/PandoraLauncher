@@ -1,14 +1,28 @@
-use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
-use bridge::{message::{SyncState, SyncTargetState}, safe_path::SafePath};
+use bridge::{
+    message::{SyncState, SyncTargetState},
+    safe_path::SafePath,
+};
 use once_cell::sync::Lazy;
 use relative_path::PathExt;
 use rustc_hash::FxHashMap;
 use schema::backend_config::SyncTargets;
 
-use crate::{directories::LauncherDirectories, BackendStateInstances};
+use crate::{BackendStateInstances, directories::LauncherDirectories};
 
-pub fn apply_to_instance(sync_targets: &SyncTargets, sizing_preset: u8, directories: &LauncherDirectories, dot_minecraft: Arc<Path>, instances: &mut BackendStateInstances) {
+pub fn apply_to_instance(
+    sync_targets: &SyncTargets,
+    sizing_preset: u8,
+    directories: &LauncherDirectories,
+    dot_minecraft: Arc<Path>,
+    instances: &mut BackendStateInstances,
+) {
     _ = std::fs::create_dir_all(&dot_minecraft);
 
     let mut dir_iterator = walkdir::WalkDir::new(&dot_minecraft).into_iter();
@@ -128,7 +142,11 @@ fn find_latest(filename: &SafePath, instances: &mut BackendStateInstances) -> Op
     latest_path
 }
 
-fn create_combined_options_txt(fallback: &Path, current: &Path, instances: &mut BackendStateInstances) -> FxHashMap<String, String> {
+fn create_combined_options_txt(
+    fallback: &Path,
+    current: &Path,
+    instances: &mut BackendStateInstances,
+) -> FxHashMap<String, String> {
     let mut values = read_options_txt(fallback);
 
     let mut paths = Vec::new();
@@ -187,7 +205,9 @@ fn apply_sizing_preset(preset: u8, directories: &LauncherDirectories, values: &m
         let preset_key = format!("{preset}.{key}");
         let current = values.get(*key);
         let changed_in_game = current.is_some() && last_applied.get(*key).is_some_and(|last| Some(last) != current);
-        if let Some(current) = current && (changed_in_game || !presets.contains_key(&preset_key)) {
+        if let Some(current) = current
+            && (changed_in_game || !presets.contains_key(&preset_key))
+        {
             presets.insert(preset_key.clone(), current.clone());
         }
         if let Some(value) = presets.get(&preset_key) {
@@ -253,24 +273,37 @@ fn read_options_txt(path: &Path) -> FxHashMap<String, String> {
     values
 }
 
-pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateInstances, directories: &LauncherDirectories) -> std::io::Result<SyncState> {
+pub fn get_sync_state(
+    sync_targets: &SyncTargets,
+    instances: &mut BackendStateInstances,
+    directories: &LauncherDirectories,
+) -> std::io::Result<SyncState> {
     let mut all_instances = Vec::new();
 
     for instance in instances.instances.iter_mut() {
         let configuration = instance.configuration.get();
         if !configuration.disable_file_syncing {
-            all_instances.push((Arc::<str>::from(instance.name.as_str()), instance.dot_minecraft_path.clone(), configuration.sync_off.clone()));
+            all_instances.push((
+                Arc::<str>::from(instance.name.as_str()),
+                instance.dot_minecraft_path.clone(),
+                configuration.sync_off.clone(),
+            ));
         }
     }
 
     let total = all_instances.len();
     let syncable = |target: &Arc<str>| -> Vec<(Arc<str>, Arc<Path>)> {
-        all_instances.iter().filter(|(_, _, off)| !off.contains(target)).map(|(name, path, _)| (name.clone(), path.clone())).collect()
+        all_instances
+            .iter()
+            .filter(|(_, _, off)| !off.contains(target))
+            .map(|(name, path, _)| (name.clone(), path.clone()))
+            .collect()
     };
     let mut entries = BTreeMap::default();
 
     // Those that are off here, but are or were on, maybe on another computer.
-    let (custom_files, custom_folders): (Vec<_>, Vec<_>) = known_custom(directories).into_iter()
+    let (custom_files, custom_folders): (Vec<_>, Vec<_>) = known_custom(directories)
+        .into_iter()
         .filter(|(name, _)| !sync_targets.files.contains(name) && !sync_targets.folders.contains(name))
         .partition(|(_, is_file)| *is_file);
 
@@ -291,21 +324,27 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
             cannot_sync_instances.sort_by_key(|name| name.to_ascii_lowercase());
             let cannot_sync_count = cannot_sync_instances.len();
 
-            entries.insert(file_target.clone(), SyncTargetState {
-                enabled,
-                is_file: true,
-                sync_count: syncable_instances.len().saturating_sub(cannot_sync_count),
-                cannot_sync_count,
-                cannot_sync_instances,
-            });
+            entries.insert(
+                file_target.clone(),
+                SyncTargetState {
+                    enabled,
+                    is_file: true,
+                    sync_count: syncable_instances.len().saturating_sub(cannot_sync_count),
+                    cannot_sync_count,
+                    cannot_sync_instances,
+                },
+            );
         } else {
-            entries.insert(file_target.clone(), SyncTargetState {
-                enabled,
-                is_file: true,
-                sync_count: 0,
-                cannot_sync_count: total,
-                cannot_sync_instances: syncable_instances.iter().map(|(name, _)| name.clone()).collect(),
-            });
+            entries.insert(
+                file_target.clone(),
+                SyncTargetState {
+                    enabled,
+                    is_file: true,
+                    sync_count: 0,
+                    cannot_sync_count: total,
+                    cannot_sync_instances: syncable_instances.iter().map(|(name, _)| name.clone()).collect(),
+                },
+            );
         }
     }
 
@@ -322,13 +361,16 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
     for (folder_target, enabled) in enabled_iter.chain(disabled_iter) {
         let syncable_instances = syncable(folder_target);
         let Some(safe_path) = SafePath::new(folder_target) else {
-            entries.insert(folder_target.clone(), SyncTargetState {
-                enabled,
-                is_file: false,
-                sync_count: 0,
-                cannot_sync_count: total,
-                cannot_sync_instances: syncable_instances.iter().map(|(name, _)| name.clone()).collect(),
-            });
+            entries.insert(
+                folder_target.clone(),
+                SyncTargetState {
+                    enabled,
+                    is_file: false,
+                    sync_count: 0,
+                    cannot_sync_count: total,
+                    cannot_sync_instances: syncable_instances.iter().map(|(name, _)| name.clone()).collect(),
+                },
+            );
             continue;
         };
 
@@ -349,13 +391,16 @@ pub fn get_sync_state(sync_targets: &SyncTargets, instances: &mut BackendStateIn
         cannot_sync_instances.sort_by_key(|name| name.to_ascii_lowercase());
         let cannot_sync_count = cannot_sync_instances.len();
 
-        entries.insert(folder_target.clone(), SyncTargetState {
-            enabled,
-            is_file: false,
-            sync_count,
-            cannot_sync_count,
-            cannot_sync_instances,
-        });
+        entries.insert(
+            folder_target.clone(),
+            SyncTargetState {
+                enabled,
+                is_file: false,
+                sync_count,
+                cannot_sync_count,
+                cannot_sync_instances,
+            },
+        );
     }
 
     Ok(SyncState {
@@ -399,13 +444,20 @@ static DEFAULT_FOLDERS: Lazy<Vec<Arc<str>>> = Lazy::new(|| {
         "journeymap",
         ".bobby",
         "schematics",
-    ].into_iter().map(Arc::from).collect()
+    ]
+    .into_iter()
+    .map(Arc::from)
+    .collect()
 });
 
 /// The user typed in the name of a custom file or folder. Each has its own small file in the synced
 /// folder, so the other computers of the user show it too. Whether it's on is up to each computer.
 pub fn is_custom(name: &str, is_file: bool) -> bool {
-    if is_file { !DEFAULT_FILES.contains(&name) } else { !DEFAULT_FOLDERS.iter().any(|folder| &**folder == name) }
+    if is_file {
+        !DEFAULT_FILES.contains(&name)
+    } else {
+        !DEFAULT_FOLDERS.iter().any(|folder| &**folder == name)
+    }
 }
 
 const FILE: &str = ".file";
@@ -413,18 +465,29 @@ const FOLDER: &str = ".folder";
 
 fn custom_path(name: &str, is_file: bool, directories: &LauncherDirectories) -> PathBuf {
     let kind = if is_file { FILE } else { FOLDER };
-    directories.own_synced_dir.join("custom").join(format!("{}{kind}", urlencoding::encode(name)))
+    directories
+        .own_synced_dir
+        .join("custom")
+        .join(format!("{}{kind}", urlencoding::encode(name)))
 }
 
 /// Every custom file and folder, and whether it's a file.
 fn known_custom(directories: &LauncherDirectories) -> Vec<(Arc<str>, bool)> {
-    let entries = std::fs::read_dir(directories.own_synced_dir.join("custom")).into_iter().flatten().flatten();
-    entries.filter_map(|entry| {
-        let entry = entry.file_name().into_string().ok()?;
-        let (name, is_file) = entry.strip_suffix(FILE).map(|name| (name, true)).or_else(|| Some((entry.strip_suffix(FOLDER)?, false)))?;
-        let name = urlencoding::decode(name).ok()?;
-        (SafePath::new(&name).is_some() && is_custom(&name, is_file)).then(|| (Arc::from(&*name), is_file))
-    }).collect()
+    let entries = std::fs::read_dir(directories.own_synced_dir.join("custom"))
+        .into_iter()
+        .flatten()
+        .flatten();
+    entries
+        .filter_map(|entry| {
+            let entry = entry.file_name().into_string().ok()?;
+            let (name, is_file) = entry
+                .strip_suffix(FILE)
+                .map(|name| (name, true))
+                .or_else(|| Some((entry.strip_suffix(FOLDER)?, false)))?;
+            let name = urlencoding::decode(name).ok()?;
+            (SafePath::new(&name).is_some() && is_custom(&name, is_file)).then(|| (Arc::from(&*name), is_file))
+        })
+        .collect()
 }
 
 /// Makes sure that the custom ones that are on here are known.
@@ -436,8 +499,14 @@ pub fn remember_custom(sync_targets: &SyncTargets, directories: &LauncherDirecto
             continue;
         }
         // Always the same time, so it's the same file on every computer.
-        let written = std::fs::create_dir_all(directories.own_synced_dir.join("custom")).and_then(|()| std::fs::write(&path, "on"))
-            .and_then(|()| std::fs::File::options().write(true).open(&path)?.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)));
+        let written = std::fs::create_dir_all(directories.own_synced_dir.join("custom"))
+            .and_then(|()| std::fs::write(&path, "on"))
+            .and_then(|()| {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&path)?
+                    .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000))
+            });
         if let Err(err) = written {
             log::error!("Can't remember the custom sync {name:?}: {err}");
         }
@@ -445,12 +514,19 @@ pub fn remember_custom(sync_targets: &SyncTargets, directories: &LauncherDirecto
 }
 
 pub fn forget_custom(name: &str, is_file: bool, directories: &LauncherDirectories) {
-    if let Err(err) = std::fs::remove_file(custom_path(name, is_file, directories)) && err.kind() != std::io::ErrorKind::NotFound {
+    if let Err(err) = std::fs::remove_file(custom_path(name, is_file, directories))
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
         log::error!("Can't forget the custom sync {name:?}: {err}");
     }
 }
 
-pub fn enable_all(name: &str, is_file: bool, instances: &mut BackendStateInstances, directories: &LauncherDirectories) -> std::io::Result<bool> {
+pub fn enable_all(
+    name: &str,
+    is_file: bool,
+    instances: &mut BackendStateInstances,
+    directories: &LauncherDirectories,
+) -> std::io::Result<bool> {
     if is_file {
         return Ok(true);
     }
@@ -470,9 +546,7 @@ pub fn enable_all(name: &str, is_file: bool, instances: &mut BackendStateInstanc
     let target_dir = safe_path.to_path(&directories.synced_dir);
 
     // Exclude links that already point to target_dir
-    paths.retain(|path| {
-        !linking::is_targeting(&target_dir, &path)
-    });
+    paths.retain(|path| !linking::is_targeting(&target_dir, &path));
 
     for path in &paths {
         if path.exists() && std::fs::remove_dir(&path).is_err() {
@@ -595,9 +669,15 @@ mod tests {
         _ = std::fs::remove_dir_all(&root);
         let directories = LauncherDirectories::new(root.clone().into());
         let dot_minecraft = directories.instances_dir.join("One/.minecraft");
-        let mut instances = BackendStateInstances { instances: Default::default(), instances_generation: 0 };
+        let mut instances = BackendStateInstances {
+            instances: Default::default(),
+            instances_generation: 0,
+        };
         let mut apply = |folders: &[&str]| {
-            let targets = SyncTargets { files: Default::default(), folders: folders.iter().map(|folder| Arc::from(*folder)).collect() };
+            let targets = SyncTargets {
+                files: Default::default(),
+                folders: folders.iter().map(|folder| Arc::from(*folder)).collect(),
+            };
             apply_to_instance(&targets, 0, &directories, dot_minecraft.clone().into(), &mut instances);
         };
         apply(&["saves", "config"]);
@@ -607,7 +687,10 @@ mod tests {
         apply(&["config"]);
         assert!(!dot_minecraft.join("saves").exists());
         assert!(dot_minecraft.join("config").is_symlink());
-        assert_eq!(std::fs::read_to_string(directories.synced_dir.join("saves/World/level.dat")).unwrap(), "world");
+        assert_eq!(
+            std::fs::read_to_string(directories.synced_dir.join("saves/World/level.dat")).unwrap(),
+            "world"
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

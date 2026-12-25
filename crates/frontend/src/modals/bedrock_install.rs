@@ -2,12 +2,25 @@
 
 use bridge::{bedrock::BedrockInstalled, message::MessageToBackend, meta::MetadataRequest, modal_action::ModalAction};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, IndexPath, WindowExt, dialog::Dialog, h_flex, notification::NotificationType, select::{SearchableVec, Select, SelectItem, SelectState}, v_flex};
-use schema::curseforge::{CurseforgeBedrockClassId, CurseforgeFile, CurseforgeGetModFilesRequest, CurseforgeGetModFilesResult, CurseforgeHit, CurseforgeReleaseType};
+use gpui_component::{
+    ActiveTheme as _, IndexPath, WindowExt,
+    dialog::Dialog,
+    h_flex,
+    notification::NotificationType,
+    select::{SearchableVec, Select, SelectItem, SelectState},
+    v_flex,
+};
+use schema::curseforge::{
+    CurseforgeBedrockClassId, CurseforgeFile, CurseforgeGetModFilesRequest, CurseforgeGetModFilesResult, CurseforgeHit,
+    CurseforgeReleaseType,
+};
 
 use crate::{
     component::{pixel::token_color, pixel_button::PxButton, pixel_dialog::PixelDialog, pixel_field::PixelField},
-    entity::{DataEntities, metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState}},
+    entity::{
+        DataEntities,
+        metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState},
+    },
     icon::PandoraIcon,
 };
 
@@ -23,13 +36,27 @@ struct InstallBedrock {
 pub fn open(hit: CurseforgeHit, data: &DataEntities, window: &mut Window, cx: &mut App) {
     let dialog = cx.new(|cx| {
         let files = request_files(hit.id, data, cx);
-        InstallBedrock { data: data.clone(), hit, files, select: None, _retry: Task::ready(()) }
+        InstallBedrock {
+            data: data.clone(),
+            hit,
+            files,
+            select: None,
+            _retry: Task::ready(()),
+        }
     });
-    window.open_dialog(cx, move |modal, window, cx| dialog.update(cx, |dialog, cx| dialog.render(modal, window, cx)));
+    window.open_dialog(cx, move |modal, window, cx| {
+        dialog.update(cx, |dialog, cx| dialog.render(modal, window, cx))
+    });
 }
 
 fn request_files(mod_id: u32, data: &DataEntities, cx: &mut Context<InstallBedrock>) -> Entity<FrontendMetadataState> {
-    let request = CurseforgeGetModFilesRequest { mod_id, game_version: None, mod_loader_type: None, release_types: None, page_size: None };
+    let request = CurseforgeGetModFilesRequest {
+        mod_id,
+        game_version: None,
+        mod_loader_type: None,
+        release_types: None,
+        page_size: None,
+    };
     let files = FrontendMetadata::request(&data.metadata, MetadataRequest::CurseforgeGetModFiles(request), cx);
     cx.observe(&files, |_, _, cx| cx.notify()).detach();
     files
@@ -64,53 +91,105 @@ impl InstallBedrock {
             let is_release = |item: &FileItem| item.0.release_type == CurseforgeReleaseType::Release as u32;
             // Some maps also have a file with only the add-ons for it.
             let is_map = self.hit.class_id == Some(CurseforgeBedrockClassId::Maps as u32);
-            let is_world = |item: &FileItem| [".mcworld", ".mctemplate", ".zip"].iter().any(|end| item.0.file_name.to_lowercase().ends_with(end));
-            let newest = items.iter().position(|item| is_release(item) && (!is_map || is_world(item)))
-                .or_else(|| items.iter().position(is_release)).unwrap_or(0);
+            let is_world = |item: &FileItem| {
+                [".mcworld", ".mctemplate", ".zip"]
+                    .iter()
+                    .any(|end| item.0.file_name.to_lowercase().ends_with(end))
+            };
+            let newest = items
+                .iter()
+                .position(|item| is_release(item) && (!is_map || is_world(item)))
+                .or_else(|| items.iter().position(is_release))
+                .unwrap_or(0);
             self.select = Some(cx.new(|cx| {
-                SelectState::new(SearchableVec::new(items), Some(IndexPath::default().row(newest)), window, cx).searchable(true)
+                SelectState::new(SearchableVec::new(items), Some(IndexPath::default().row(newest)), window, cx)
+                    .searchable(true)
             }));
         }
         let Some(select) = &self.select else { return modal };
-        let content = v_flex().gap_3().child(Select::new(select).title_prefix(t::instance::content::filename_prefix()).search_placeholder(t::common::search()).pixel_field(cx));
-        let Some(FileItem(file)) = select.read(cx).selected_value().cloned() else { return modal.child(content) };
+        let content = v_flex().gap_3().child(
+            Select::new(select)
+                .title_prefix(t::instance::content::filename_prefix())
+                .search_placeholder(t::common::search())
+                .pixel_field(cx),
+        );
+        let Some(FileItem(file)) = select.read(cx).selected_value().cloned() else {
+            return modal.child(content);
+        };
 
-        let versions = file.game_versions.as_ref().map(|versions| versions.iter().map(|version| version.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
-        let content = content.when(!versions.is_empty(), |this| this.child(div().text_sm().text_color(muted).child(SharedString::from(t::bedrock::for_versions(&versions)))));
+        let versions = file
+            .game_versions
+            .as_ref()
+            .map(|versions| versions.iter().map(|version| version.as_str()).collect::<Vec<_>>().join(", "))
+            .unwrap_or_default();
+        let content = content.when(!versions.is_empty(), |this| {
+            this.child(
+                div()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(SharedString::from(t::bedrock::for_versions(&versions))),
+            )
+        });
 
         if file.download_url.is_none() {
-            let page = self.hit.links.as_ref().map(|links| format!("{}/download/{}", links.website_url.trim_end_matches('/'), file.id));
+            let page = self
+                .hit
+                .links
+                .as_ref()
+                .map(|links| format!("{}/download/{}", links.website_url.trim_end_matches('/'), file.id));
             return modal.child(content.child(t::bedrock::blocked()).when_some(page, |this, page| {
-                this.child(h_flex().child(PxButton::new("bedrock-open-curseforge").primary().icon(PandoraIcon::ExternalLink).label(t::bedrock::open_curseforge())
-                    .on_click(move |_, _, cx| cx.open_url(&page))))
+                this.child(
+                    h_flex().child(
+                        PxButton::new("bedrock-open-curseforge")
+                            .primary()
+                            .icon(PandoraIcon::ExternalLink)
+                            .label(t::bedrock::open_curseforge())
+                            .on_click(move |_, _, cx| cx.open_url(&page)),
+                    ),
+                )
             }));
         }
 
         let (data, name) = (self.data.clone(), SharedString::new(self.hit.name.clone()));
-        modal.child(content.child(h_flex().child(PxButton::new("bedrock-install").primary().icon(PandoraIcon::Download).label(t::instance::content::install::label())
-            .on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                install(file.clone(), name.clone(), &data, window, cx);
-            }))))
+        modal.child(
+            content.child(
+                h_flex().child(
+                    PxButton::new("bedrock-install")
+                        .primary()
+                        .icon(PandoraIcon::Download)
+                        .label(t::instance::content::install::label())
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            install(file.clone(), name.clone(), &data, window, cx);
+                        }),
+                ),
+            ),
+        )
     }
 }
 
 fn install(file: CurseforgeFile, name: SharedString, data: &DataEntities, window: &mut Window, cx: &mut App) {
     let modal_action = ModalAction::default();
     let (channel, installed) = tokio::sync::oneshot::channel();
-    data.backend_handle.send(MessageToBackend::InstallBedrockFile { file: Box::new(file), modal_action: modal_action.clone(), channel });
+    data.backend_handle.send(MessageToBackend::InstallBedrockFile {
+        file: Box::new(file),
+        modal_action: modal_action.clone(),
+        channel,
+    });
     // Only shows the progress. The answer below says how it went.
     crate::modals::generic::show_notification(window, cx, t::bedrock::install_error().into(), modal_action);
-    window.spawn(cx, async move |cx| {
-        let Ok(installed) = installed.await else { return };
-        _ = cx.update(|window, cx| {
-            let (kind, text) = match installed.and_then(|installed| open_files(installed, &name)) {
-                Ok(text) => (NotificationType::Success, text),
-                Err(err) => (NotificationType::Error, format!("{}: {err}", t::bedrock::install_error())),
-            };
-            window.push_notification((kind, SharedString::from(text)), cx);
-        });
-    }).detach();
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(installed) = installed.await else { return };
+            _ = cx.update(|window, cx| {
+                let (kind, text) = match installed.and_then(|installed| open_files(installed, &name)) {
+                    Ok(text) => (NotificationType::Success, text),
+                    Err(err) => (NotificationType::Error, format!("{}: {err}", t::bedrock::install_error())),
+                };
+                window.push_notification((kind, SharedString::from(text)), cx);
+            });
+        })
+        .detach();
 }
 
 /// Opens what the game has to add itself. Answers what to tell the user.

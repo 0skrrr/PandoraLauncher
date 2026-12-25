@@ -31,7 +31,14 @@ pub enum Limb {
 }
 
 impl Limb {
-    pub const ALL: [Self; 6] = [Self::Head, Self::Body, Self::RightArm, Self::LeftArm, Self::RightLeg, Self::LeftLeg];
+    pub const ALL: [Self; 6] = [
+        Self::Head,
+        Self::Body,
+        Self::RightArm,
+        Self::LeftArm,
+        Self::RightLeg,
+        Self::LeftLeg,
+    ];
 
     pub fn is_arm(self) -> bool {
         matches!(self, Self::RightArm | Self::LeftArm)
@@ -62,7 +69,14 @@ pub enum Side {
 }
 
 /// In the order of [`BodyPartDef::to_quads`].
-const SIDES: [Side; 6] = [Side::Front, Side::Back, Side::Right, Side::Left, Side::Top, Side::Bottom];
+const SIDES: [Side; 6] = [
+    Side::Front,
+    Side::Back,
+    Side::Right,
+    Side::Left,
+    Side::Top,
+    Side::Bottom,
+];
 
 /// One side of a body part, or of the layer around it.
 #[derive(Clone, Copy, Debug)]
@@ -132,7 +146,10 @@ impl Face {
 
     /// A place on the model, by its place in the texture.
     fn at(&self, u: f64, v: f64) -> V3 {
-        add(self.origin, add(scale(self.right, u - self.x as f64), scale(self.down, v - self.y as f64)))
+        add(
+            self.origin,
+            add(scale(self.right, u - self.x as f64), scale(self.down, v - self.y as f64)),
+        )
     }
 }
 
@@ -191,7 +208,12 @@ impl Layout {
                 }
             }
         }
-        Self { faces, face_of, mirrored, neighbours }
+        Self {
+            faces,
+            face_of,
+            mirrored,
+            neighbours,
+        }
     }
 
     /// The side a pixel is on. Parts of the texture aren't on the model.
@@ -294,7 +316,13 @@ pub struct Scene<'a> {
 
 impl<'a> Scene<'a> {
     pub fn new(layout: &'a Layout, view: View, width: u32, height: u32) -> Self {
-        let mut scene = Self { view, layout, projected: Vec::new(), width, height };
+        let mut scene = Self {
+            view,
+            layout,
+            projected: Vec::new(),
+            width,
+            height,
+        };
         if !view.flat {
             scene.project();
         }
@@ -303,7 +331,10 @@ impl<'a> Scene<'a> {
 
     fn middle(&self) -> (f64, f64) {
         let height = self.height as f64;
-        (self.width as f64 / 2.0 + self.view.camera.pan.0 * height, height / 2.0 + self.view.camera.pan.1 * height)
+        (
+            self.width as f64 / 2.0 + self.view.camera.pan.0 * height,
+            height / 2.0 + self.view.camera.pan.1 * height,
+        )
     }
 
     fn project(&mut self) {
@@ -334,7 +365,11 @@ impl<'a> Scene<'a> {
                 }
                 normal = scale(normal, -1.0);
             }
-            let moved = if self.view.spread { add(face.origin, face.limb.spread()) } else { face.origin };
+            let moved = if self.view.spread {
+                add(face.origin, face.limb.spread())
+            } else {
+                face.origin
+            };
             let (origin, right, down) = (project(moved), project(face.right), project(face.down));
             let determinant = right.x * down.y - right.y * down.x;
             if determinant.abs() < 1e-6 {
@@ -389,16 +424,21 @@ impl<'a> Scene<'a> {
             let (left, top, size) = self.flat();
             let (u, v) = ((x - left) / size, (y - top) / size);
             let inside = |value: f64| (0.0..SIZE as f64).contains(&value);
-            return (inside(u) && inside(v)).then(|| texel(u as u32, v as u32)).filter(|texel| self.is_shown(*texel));
+            return (inside(u) && inside(v))
+                .then(|| texel(u as u32, v as u32))
+                .filter(|texel| self.is_shown(*texel));
         }
-        self.projected.iter().filter(|face| face.to_viewer)
+        self.projected
+            .iter()
+            .filter(|face| face.to_viewer)
             .filter_map(|face| {
                 let (u, v) = face.at(x, y)?;
                 let texel = face.texel(u, v);
                 accept(face.face, texel).then(|| (face.depth_at(u, v), texel))
             })
             // Where an arm and a leg are equally close, the one that's drawn first stays on top.
-            .reduce(|best, next| if next.0 > best.0 + SAME_DEPTH { next } else { best }).map(|(_, texel)| texel)
+            .reduce(|best, next| if next.0 > best.0 + SAME_DEPTH { next } else { best })
+            .map(|(_, texel)| texel)
     }
 
     /// The corners of a pixel on the screen, if it's on a side that can be seen.
@@ -412,7 +452,10 @@ impl<'a> Scene<'a> {
         let face = self.projected.iter().find(|face| face.to_viewer && face.face.contains(texel))?;
         Some(CORNERS.map(|(u, v)| {
             let (u, v) = ((x - face.face.x) as f64 + u, (y - face.face.y) as f64 + v);
-            (face.origin.x + u * face.right.x + v * face.down.x, face.origin.y + u * face.right.y + v * face.down.y)
+            (
+                face.origin.x + u * face.right.x + v * face.down.x,
+                face.origin.y + u * face.right.y + v * face.down.y,
+            )
         }))
     }
 
@@ -430,10 +473,21 @@ impl<'a> Scene<'a> {
         output
     }
 
-    fn draw_face(&self, face: &Projected, texture: &RgbaImage, selected: Option<&[bool]>, line: f64, output: &mut RgbaImage, depths: &mut [f64]) {
+    fn draw_face(
+        &self,
+        face: &Projected,
+        texture: &RgbaImage,
+        selected: Option<&[bool]>,
+        line: f64,
+        output: &mut RgbaImage,
+        depths: &mut [f64],
+    ) {
         let (width, height) = (face.face.width as f64, face.face.height as f64);
         let corners = [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)].map(|(u, v)| {
-            (face.origin.x + u * face.right.x + v * face.down.x, face.origin.y + u * face.right.y + v * face.down.y)
+            (
+                face.origin.x + u * face.right.x + v * face.down.x,
+                face.origin.y + u * face.right.y + v * face.down.y,
+            )
         });
         let range = |values: [f64; 4], end: u32| {
             let min = values.into_iter().fold(f64::MAX, f64::min).floor().max(0.0) as u32;
@@ -449,7 +503,9 @@ impl<'a> Scene<'a> {
 
         for y in range(corners.map(|corner| corner.1), self.height) {
             for x in range(corners.map(|corner| corner.0), self.width) {
-                let Some((u, v)) = face.at(x as f64 + 0.5, y as f64 + 0.5) else { continue };
+                let Some((u, v)) = face.at(x as f64 + 0.5, y as f64 + 0.5) else {
+                    continue;
+                };
                 let depth = face.depth_at(u, v);
                 let index = (y * self.width + x) as usize;
                 if depth <= depths[index] + SAME_DEPTH {
@@ -501,7 +557,11 @@ impl<'a> Scene<'a> {
             if !self.is_shown(texel) {
                 continue;
             }
-            let shade = if ((u * 2.0) as u32 + (v * 2.0) as u32).is_multiple_of(2) { 72 } else { 56 };
+            let shade = if ((u * 2.0) as u32 + (v * 2.0) as u32).is_multiple_of(2) {
+                72
+            } else {
+                56
+            };
             let mut color = [shade, shade, shade, 255];
             let on_top = texture.get_pixel(u as u32, v as u32).0;
             let mut below = Rgba(color);
@@ -520,7 +580,12 @@ impl<'a> Scene<'a> {
         for face in self.layout.faces.iter().filter(|face| self.is_shown(texel(face.x, face.y))) {
             let (x0, y0) = (left + face.x as f64 * size, top + face.y as f64 * size);
             let (x1, y1) = (x0 + face.width as f64 * size, y0 + face.height as f64 * size);
-            for (x0, y0, x1, y1) in [(x0, y0, x1, y0 + line), (x0, y1 - line, x1, y1), (x0, y0, x0 + line, y1), (x1 - line, y0, x1, y1)] {
+            for (x0, y0, x1, y1) in [
+                (x0, y0, x1, y0 + line),
+                (x0, y1 - line, x1, y1),
+                (x0, y0, x0 + line, y1),
+                (x1 - line, y0, x1, y1),
+            ] {
                 let clamp = |value: f64, end: u32| value.round().clamp(0.0, end as f64) as u32;
                 for y in clamp(y0, self.height)..clamp(y1, self.height) {
                     for x in clamp(x0, self.width)..clamp(x1, self.width) {
@@ -587,8 +652,20 @@ mod tests {
     use super::*;
 
     fn view(yaw: f64, surface: Surface) -> View {
-        let camera = Camera { yaw, pitch: 0.0, zoom: 1.0, pan: (0.0, 0.0) };
-        View { camera, surface, flat: false, spread: false, grid: false, hidden: 0 }
+        let camera = Camera {
+            yaw,
+            pitch: 0.0,
+            zoom: 1.0,
+            pan: (0.0, 0.0),
+        };
+        View {
+            camera,
+            surface,
+            flat: false,
+            spread: false,
+            grid: false,
+            hidden: 0,
+        }
     }
 
     #[test]
@@ -602,7 +679,10 @@ mod tests {
         assert_eq!(face(63, 63), Some((Limb::LeftArm, true, Side::Back)));
         assert_eq!(face(0, 0), None);
         assert_eq!(layout.used().count(), 2 * (384 + 352 + 4 * 224));
-        assert_eq!(Layout::new(true).used().count(), 2 * (384 + 352 + 2 * 224 + 2 * (2 * 48 + 2 * 36 + 2 * 12)));
+        assert_eq!(
+            Layout::new(true).used().count(),
+            2 * (384 + 352 + 2 * 224 + 2 * (2 * 48 + 2 * 36 + 2 * 12))
+        );
         assert!(Layout::new(true).face(texel(54, 20)).is_none());
     }
 
@@ -638,8 +718,19 @@ mod tests {
         let layout = Layout::new(false);
         // Every pixel gets its own colour.
         let texture = RgbaImage::from_fn(SIZE, SIZE, |x, y| Rgba([(x * 4) as u8, (y * 4) as u8, 0, 255]));
-        for (yaw, surface) in [(0.0, Surface::Body), (30.0, Surface::Outer), (200.0, Surface::Body), (95.0, Surface::Outer)] {
-            let view = View { camera: Camera { pitch: 15.0, ..view(yaw, surface).camera }, ..view(yaw, surface) };
+        for (yaw, surface) in [
+            (0.0, Surface::Body),
+            (30.0, Surface::Outer),
+            (200.0, Surface::Body),
+            (95.0, Surface::Outer),
+        ] {
+            let view = View {
+                camera: Camera {
+                    pitch: 15.0,
+                    ..view(yaw, surface).camera
+                },
+                ..view(yaw, surface)
+            };
             let mut scene = Scene::new(&layout, view, 300, 400);
             scene.projected.iter_mut().for_each(|face| face.shade = 255);
             let picture = scene.draw(&texture, None, 1.0);
@@ -665,7 +756,10 @@ mod tests {
         assert_eq!(scene.visible_at(200.0, 60.0, &RgbaImage::new(SIZE, SIZE)), None);
         let body = Scene::new(&layout, view(0.0, Surface::Body), 400, 400).paintable_at(200.0, 60.0).unwrap();
         assert!(!layout.face(body).unwrap().outer);
-        let hidden = View { hidden: 1, ..view(0.0, Surface::Outer) };
+        let hidden = View {
+            hidden: 1,
+            ..view(0.0, Surface::Outer)
+        };
         assert_eq!(Scene::new(&layout, hidden, 400, 400).paintable_at(200.0, 60.0), None);
     }
 }

@@ -5,7 +5,12 @@ use bridge::message::MessageToBackend;
 use gpui::*;
 use gpui_component::select::{Select, SelectEvent};
 
-use crate::{component::pixel_toggle::PxToggle, component::named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem, SearchableNamedDropdown}, interface_config::{InterfaceConfig, LiveGameOutputDisplay}, settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage}};
+use crate::{
+    component::named_dropdown::{DropdownName, NamedDropdown, NamedDropdownItem, SearchableNamedDropdown},
+    component::pixel_toggle::PxToggle,
+    interface_config::{InterfaceConfig, LiveGameOutputDisplay},
+    settings::{SettingGroup, SettingItem, SettingItemWidget, SettingPage},
+};
 
 pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
     SettingPage {
@@ -23,13 +28,19 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                     SettingItem {
                         title: t::settings::general::general::quick_delete_mods,
                         description: t::settings::general::general::quick_delete_mods_desc,
-                        widget: SettingItemWidget::Switch(|cfg| cfg.quick_delete_mods, |cfg, val| cfg.quick_delete_mods = val),
+                        widget: SettingItemWidget::Switch(
+                            |cfg| cfg.quick_delete_mods,
+                            |cfg, val| cfg.quick_delete_mods = val,
+                        ),
                         ..Default::default()
                     },
                     SettingItem {
                         title: t::settings::general::general::quick_delete_instance,
                         description: t::settings::general::general::quick_delete_instance_desc,
-                        widget: SettingItemWidget::Switch(|cfg| cfg.quick_delete_instance, |cfg, val| cfg.quick_delete_instance = val),
+                        widget: SettingItemWidget::Switch(
+                            |cfg| cfg.quick_delete_instance,
+                            |cfg, val| cfg.quick_delete_instance = val,
+                        ),
                         ..Default::default()
                     },
                     SettingItem {
@@ -42,15 +53,19 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         title: t::settings::general::general::back_up_worlds,
                         description: t::settings::general::general::back_up_worlds_desc,
                         widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
-                            PxToggle::new("back-up-worlds").checked(backend.back_up_worlds).on_click(cx.listener(|root, on, _, cx| {
-                                root.backend_handle.send(MessageToBackend::SetBackUpWorlds { on: *on });
-                                root.update_backend_configuration(cx);
-                            })).into_any_element()
+                            PxToggle::new("back-up-worlds")
+                                .checked(backend.back_up_worlds)
+                                .on_click(cx.listener(|root, on, _, cx| {
+                                    root.backend_handle.send(MessageToBackend::SetBackUpWorlds { on: *on });
+                                    root.update_backend_configuration(cx);
+                                }))
+                                .into_any_element()
                         })),
                         ..Default::default()
                     },
-                ].into(),
-                searched_items: None
+                ]
+                .into(),
+                searched_items: None,
             },
             SettingGroup {
                 title: Some(t::settings::general::privacy),
@@ -58,7 +73,10 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                     SettingItem {
                         title: t::settings::general::privacy::hide_usernames,
                         description: t::settings::general::privacy::hide_usernames_desc,
-                        widget: SettingItemWidget::Switch(|cfg| cfg.hide_usernames, |cfg, val| cfg.hide_usernames = val),
+                        widget: SettingItemWidget::Switch(
+                            |cfg| cfg.hide_usernames,
+                            |cfg, val| cfg.hide_usernames = val,
+                        ),
                         ..Default::default()
                     },
                     SettingItem {
@@ -70,15 +88,22 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                     SettingItem {
                         title: t::settings::general::privacy::hide_server_addresses,
                         description: t::settings::general::privacy::hide_server_addresses_desc,
-                        widget: SettingItemWidget::Switch(|cfg| cfg.hide_server_addresses, |cfg, val| cfg.hide_server_addresses = val),
+                        widget: SettingItemWidget::Switch(
+                            |cfg| cfg.hide_server_addresses,
+                            |cfg, val| cfg.hide_server_addresses = val,
+                        ),
                         ..Default::default()
                     },
                     // todo: Only hide when OBS is open
-                ].into_iter().chain(discord_activity()).collect(),
-                searched_items: None
-            }
-        ].into(),
-        searched_groups: None
+                ]
+                .into_iter()
+                .chain(discord_activity())
+                .collect(),
+                searched_items: None,
+            },
+        ]
+        .into(),
+        searched_groups: None,
     }
 }
 
@@ -89,10 +114,13 @@ fn discord_activity() -> Option<SettingItem> {
         title: t::settings::general::privacy::discord_activity,
         description: t::settings::general::privacy::discord_activity_desc,
         widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
-            PxToggle::new("discord-activity").checked(backend.discord_activity).on_click(cx.listener(|root, on, _, cx| {
-                root.backend_handle.send(MessageToBackend::SetDiscordActivity { on: *on });
-                root.update_backend_configuration(cx);
-            })).into_any_element()
+            PxToggle::new("discord-activity")
+                .checked(backend.discord_activity)
+                .on_click(cx.listener(|root, on, _, cx| {
+                    root.backend_handle.send(MessageToBackend::SetDiscordActivity { on: *on });
+                    root.update_backend_configuration(cx);
+                }))
+                .into_any_element()
         })),
         ..Default::default()
     })
@@ -100,14 +128,14 @@ fn discord_activity() -> Option<SettingItem> {
 
 fn create_language_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWidget {
     let languages = std::iter::once(NamedDropdownItem {
-            name: DropdownName::Translated(t::settings::general::general::language::system),
-            item: SharedString::new_static("system")
-        })
-        .chain(t::languages().into_iter().map(|(id, name)| NamedDropdownItem {
-            name: DropdownName::Literal(SharedString::new_static(*name)),
-            item: SharedString::new_static(*id)
-        }))
-        .collect();
+        name: DropdownName::Translated(t::settings::general::general::language::system),
+        item: SharedString::new_static("system"),
+    })
+    .chain(t::languages().into_iter().map(|(id, name)| NamedDropdownItem {
+        name: DropdownName::Literal(SharedString::new_static(*name)),
+        item: SharedString::new_static(*id),
+    }))
+    .collect();
 
     let initial = match &InterfaceConfig::get(cx).language {
         t::Language::System => "system".into(),
@@ -117,26 +145,32 @@ fn create_language_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWid
 
     cx.subscribe(&dropdown, |_, event: &SelectEvent<_>, cx| {
         let SelectEvent::Confirm(Some(value)) = event else {
-            return
+            return;
         };
         let language = match &**value {
             "system" => t::Language::System,
-            lang => t::Language::Code(lang.into())
+            lang => t::Language::Code(lang.into()),
         };
         t::set_lang(&language);
         InterfaceConfig::get_mut(cx).language = language;
         cx.refresh_windows();
-    }).detach();
+    })
+    .detach();
 
     SettingItemWidget::Any(Rc::new(move |_, cx| {
-        Select::new(&dropdown).menu_width(px(200.0)).search_placeholder(t::common::search()).pixel_field(cx)
+        Select::new(&dropdown)
+            .menu_width(px(200.0))
+            .search_placeholder(t::common::search())
+            .pixel_field(cx)
     }))
 }
 
 fn create_live_game_output_dropdown(window: &mut Window, cx: &mut App) -> SettingItemWidget {
     let options = vec![
         NamedDropdownItem {
-            name: DropdownName::translated(t::settings::general::general::live_game_output_display::tab_on_instance_page),
+            name: DropdownName::translated(
+                t::settings::general::general::live_game_output_display::tab_on_instance_page,
+            ),
             item: LiveGameOutputDisplay::TabOnInstancePage,
         },
         NamedDropdownItem {
@@ -154,13 +188,12 @@ fn create_live_game_output_dropdown(window: &mut Window, cx: &mut App) -> Settin
 
     cx.subscribe(&dropdown, |_, event: &SelectEvent<_>, cx| {
         let SelectEvent::Confirm(Some(value)) = event else {
-            return
+            return;
         };
         InterfaceConfig::get_mut(cx).live_game_output_display = *value;
         cx.refresh_windows();
-    }).detach();
+    })
+    .detach();
 
-    SettingItemWidget::Any(Rc::new(move |_, cx| {
-        Select::new(&dropdown).menu_width(px(200.0)).pixel_field(cx)
-    }))
+    SettingItemWidget::Any(Rc::new(move |_, cx| Select::new(&dropdown).menu_width(px(200.0)).pixel_field(cx)))
 }

@@ -31,7 +31,10 @@ mod tests {
 
     #[test]
     fn splits_date_and_name() {
-        assert_eq!(split_entry_name("2026-12-21 16.05.12 Survival 1.21"), Some(("2026-12-21 16.05.12", "Survival 1.21")));
+        assert_eq!(
+            split_entry_name("2026-12-21 16.05.12 Survival 1.21"),
+            Some(("2026-12-21 16.05.12", "Survival 1.21"))
+        );
         assert_eq!(split_entry_name("Survival"), None);
         assert_eq!(split_entry_name("2026-12-21 16.05.12 "), None);
         assert_eq!(split_entry_name("2026-12-21 16.05.12x Survival"), None);

@@ -7,7 +7,10 @@ use rustc_hash::FxHashSet;
 use schema::{curseforge::CurseforgeClassId, modrinth::ModrinthProjectType, quickplay::QuickplayPreset};
 use serde::{Deserialize, Serialize};
 
-use crate::{component::named_dropdown::DropdownName, pages::instance::instance_page::InstanceSubpageType, ui::PageType};
+use crate::{
+    component::named_dropdown::DropdownName, pages::instance::instance_page::InstanceSubpageType,
+    skin_renderer::BodyPartType, ui::PageType,
+};
 
 struct InterfaceConfigHolder {
     config: InterfaceConfig,
@@ -23,12 +26,32 @@ pub struct InterfaceConfig {
     pub language: t::Language,
 
     // Theme
-    #[serde(default, skip_serializing_if = "schema::skip_if_none", deserialize_with = "schema::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "schema::skip_if_none",
+        deserialize_with = "schema::try_deserialize"
+    )]
     pub active_theme: Option<SharedString>,
-    #[serde(default, skip_serializing_if = "schema::skip_if_none", deserialize_with = "schema::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "schema::skip_if_none",
+        deserialize_with = "schema::try_deserialize"
+    )]
     pub font_family: Option<SharedString>,
-    #[serde(default, skip_serializing_if = "schema::skip_if_none", deserialize_with = "schema::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "schema::skip_if_none",
+        deserialize_with = "schema::try_deserialize"
+    )]
     pub font_size: Option<i32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "schema::try_deserialize"
+    )]
+    pub background_image: Option<String>,
+    #[serde(default = "default_background_opacity", deserialize_with = "schema::try_deserialize")]
+    pub background_opacity: i32,
 
     // Window state
     #[serde(default, deserialize_with = "schema::try_deserialize")]
@@ -83,7 +106,11 @@ pub struct InterfaceConfig {
     pub pinned_instances: Vec<Arc<str>>,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_subpage: InstanceSubpageType,
-    #[serde(default, skip_serializing_if = "schema::skip_if_none", deserialize_with = "schema::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "schema::skip_if_none",
+        deserialize_with = "schema::try_deserialize"
+    )]
     pub instance_backup_folder: Option<Arc<Path>>,
 
     // Content
@@ -91,9 +118,15 @@ pub struct InterfaceConfig {
     pub content_install_latest: bool,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub content_filter_version: bool,
-    #[serde(default = "default_modrinth_project_type", deserialize_with = "schema::try_deserialize")]
+    #[serde(
+        default = "default_modrinth_project_type",
+        deserialize_with = "schema::try_deserialize"
+    )]
     pub modrinth_page_project_type: ModrinthProjectType,
-    #[serde(default = "default_curseforge_class_id", deserialize_with = "schema::try_deserialize")]
+    #[serde(
+        default = "default_curseforge_class_id",
+        deserialize_with = "schema::try_deserialize"
+    )]
     pub curseforge_page_class_id: CurseforgeClassId,
 
     // Window options
@@ -123,11 +156,17 @@ pub struct InterfaceConfig {
     pub skin_list_show_3d: bool,
     #[serde(default = "default_zoom", deserialize_with = "schema::try_deserialize")]
     pub player_model_zoom: i32,
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub disabled_layers: Vec<BodyPartType>,
 
     // Quickplay
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub quickplay_preset: QuickplayPreset,
-    #[serde(default, skip_serializing_if = "schema::skip_if_none", deserialize_with = "schema::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "schema::skip_if_none",
+        deserialize_with = "schema::try_deserialize"
+    )]
     pub quickplay_minecraft_version: Option<SharedString>,
 }
 
@@ -171,10 +210,16 @@ impl InterfaceConfig {
     pub fn apply_theme(cx: &mut App, log: bool) {
         let file_themes = &crate::theme_file::FileThemes::get(cx).themes;
         let file_theme = match &InterfaceConfig::get(cx).active_theme {
-            Some(name) if file_themes.contains_key(name) || gpui_component::ThemeRegistry::global(cx).themes().contains_key(name) => file_themes.get(name),
+            Some(name)
+                if file_themes.contains_key(name)
+                    || gpui_component::ThemeRegistry::global(cx).themes().contains_key(name) =>
+            {
+                file_themes.get(name)
+            },
             // No theme chosen, or one that no longer exists.
             _ => file_themes.get(DEFAULT_THEME),
-        }.cloned();
+        }
+        .cloned();
         let extras = file_theme.as_ref().map(|t| t.extras.clone()).unwrap_or_default();
         crate::icon::set_pixel_icons(extras.icon_set == crate::theme_file::IconSet::Pixel);
         cx.set_global(extras);
@@ -211,9 +256,15 @@ impl InterfaceConfig {
                 "Inter" => SharedString::new_static(DEFAULT_FONT),
                 _ => font,
             });
-            theme.font_family = holder.config.font_family.clone().or(theme_font).unwrap_or(SharedString::new_static(DEFAULT_FONT));
+            theme.font_family = holder
+                .config
+                .font_family
+                .clone()
+                .or(theme_font)
+                .unwrap_or(SharedString::new_static(DEFAULT_FONT));
             let theme_font_size = theme_config.font_size.map(|size| size.round() as i32);
-            theme.font_size = gpui::px(holder.config.font_size.or(theme_font_size).unwrap_or(DEFAULT_FONT_SIZE).clamp(8, 32) as f32);
+            theme.font_size =
+                gpui::px(holder.config.font_size.or(theme_font_size).unwrap_or(DEFAULT_FONT_SIZE).clamp(8, 32) as f32);
             theme.scrollbar_mode = gpui_component::scroll::ScrollbarMode::Always;
         });
         gpui_component::Theme::sync_base(cx);
@@ -248,7 +299,9 @@ impl InstanceContentSortKey {
             InstanceContentSortKey::Name => DropdownName::translated(t::instance::content::sort_key::name),
             InstanceContentSortKey::ModId => DropdownName::translated(t::instance::content::sort_key::mod_id),
             InstanceContentSortKey::Filename => DropdownName::translated(t::instance::content::sort_key::filename),
-            InstanceContentSortKey::ModifiedTime => DropdownName::translated(t::instance::content::sort_key::modified_time),
+            InstanceContentSortKey::ModifiedTime => {
+                DropdownName::translated(t::instance::content::sort_key::modified_time)
+            },
             InstanceContentSortKey::FileSize => DropdownName::translated(t::instance::content::sort_key::filesize),
         }
     }
@@ -256,13 +309,33 @@ impl InstanceContentSortKey {
     pub fn compare(self, a: &InstanceContentSummary, b: &InstanceContentSummary) -> Ordering {
         match self {
             InstanceContentSortKey::Name => {
-                let name_a = a.content_summary.name.as_deref().or(a.content_summary.id.as_deref()).unwrap_or(&*a.filename);
-                let name_b = b.content_summary.name.as_deref().or(b.content_summary.id.as_deref()).unwrap_or(&*b.filename);
+                let name_a = a
+                    .content_summary
+                    .name
+                    .as_deref()
+                    .or(a.content_summary.id.as_deref())
+                    .unwrap_or(&*a.filename);
+                let name_b = b
+                    .content_summary
+                    .name
+                    .as_deref()
+                    .or(b.content_summary.id.as_deref())
+                    .unwrap_or(&*b.filename);
                 lexical_sort::natural_lexical_cmp(name_a, name_b)
             },
             InstanceContentSortKey::ModId => {
-                let name_a = a.content_summary.id.as_deref().or(a.content_summary.name.as_deref()).unwrap_or(&*a.filename);
-                let name_b = b.content_summary.id.as_deref().or(b.content_summary.name.as_deref()).unwrap_or(&*b.filename);
+                let name_a = a
+                    .content_summary
+                    .id
+                    .as_deref()
+                    .or(a.content_summary.name.as_deref())
+                    .unwrap_or(&*a.filename);
+                let name_b = b
+                    .content_summary
+                    .id
+                    .as_deref()
+                    .or(b.content_summary.name.as_deref())
+                    .unwrap_or(&*b.filename);
                 lexical_sort::natural_lexical_cmp(name_a, name_b)
             },
             InstanceContentSortKey::Filename => {
@@ -270,12 +343,13 @@ impl InstanceContentSortKey {
                 let name_b = &*b.filename;
                 lexical_sort::natural_lexical_cmp(name_a, name_b)
             },
-            InstanceContentSortKey::ModifiedTime => {
-                a.modified_unix_ms.cmp(&b.modified_unix_ms).reverse()
-            },
-            InstanceContentSortKey::FileSize => {
-                a.content_summary.filesize.unwrap_or(0).cmp(&b.content_summary.filesize.unwrap_or(0)).reverse()
-            },
+            InstanceContentSortKey::ModifiedTime => a.modified_unix_ms.cmp(&b.modified_unix_ms).reverse(),
+            InstanceContentSortKey::FileSize => a
+                .content_summary
+                .filesize
+                .unwrap_or(0)
+                .cmp(&b.content_summary.filesize.unwrap_or(0))
+                .reverse(),
         }
     }
 }
@@ -308,6 +382,8 @@ impl Default for InterfaceConfig {
             active_theme: Default::default(),
             font_family: None,
             font_size: None,
+            background_image: None,
+            background_opacity: default_background_opacity(),
             main_window_bounds: Default::default(),
             main_page: Default::default(),
             page_path: Default::default(),
@@ -347,10 +423,15 @@ impl Default for InterfaceConfig {
             skin_list_sort_desc: false,
             skin_list_show_3d: true,
             player_model_zoom: default_zoom(),
+            disabled_layers: vec![],
             quickplay_preset: QuickplayPreset::Vanilla,
             quickplay_minecraft_version: None,
         }
     }
+}
+
+fn default_background_opacity() -> i32 {
+    15
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -428,6 +509,14 @@ impl InterfaceConfig {
             &mut cx.global_mut::<InterfaceConfigHolder>().config
         }
     }
+
+    pub fn bg_opacity(&self) -> f32 {
+        if self.background_image.is_none() {
+            1.0
+        } else {
+            ((1.0 - self.background_opacity as f32 / 100.0).powi(4) + 0.4) / 1.4
+        }
+    }
 }
 
 impl InterfaceConfigHolder {
@@ -440,7 +529,7 @@ impl InterfaceConfigHolder {
     }
 }
 
-pub(crate) fn try_read_json<T: std::fmt::Debug + Default + for <'de> Deserialize<'de>>(path: &Path) -> T {
+pub(crate) fn try_read_json<T: std::fmt::Debug + Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
     let Ok(data) = std::fs::read(path) else {
         return T::default();
     };

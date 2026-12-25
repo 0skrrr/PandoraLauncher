@@ -8,13 +8,22 @@ use image::RgbaImage;
 
 use super::{ICON_BUTTON, START, SkinEditorPage};
 use crate::{
-    component::{pixel::token_color, pixel_button::{PixelButton as _, PxButtonKind}},
+    component::{
+        pixel::token_color,
+        pixel_button::{PixelButton as _, PxButtonKind},
+    },
     icon::PandoraIcon,
-    skin_editor::{document::{Scope, Tool}, texture},
+    skin_editor::{
+        document::{Scope, Tool},
+        texture,
+    },
     skin_renderer::edit::{Camera, Limb, Scene, Surface, Texel, View},
 };
 
-const PREVIEW: Size<Pixels> = Size { width: px(64.0), height: px(116.0) };
+const PREVIEW: Size<Pixels> = Size {
+    width: px(64.0),
+    height: px(116.0),
+};
 const MIN_ZOOM: f64 = 0.5;
 const MAX_ZOOM: f64 = 12.0;
 
@@ -25,7 +34,10 @@ pub enum Drag {
     Move(Point<Pixels>),
     Stroke(Point<Pixels>),
     /// Selecting with the brush, or taking pixels out of the selection.
-    Select { last: Point<Pixels>, add: bool },
+    Select {
+        last: Point<Pixels>,
+        add: bool,
+    },
     /// One of the fields a colour is chosen in.
     Color(super::panels::ColorField),
 }
@@ -84,7 +96,12 @@ impl SkinEditorPage {
         let size = self.picture.bounds.size;
         let (width, height) = ((size.width.as_f32() * scale) as u32, (size.height.as_f32() * scale) as u32);
         let document = &self.session.read(cx).document;
-        let key = Key { revision: document.revision(), view: self.view, width, height };
+        let key = Key {
+            revision: document.revision(),
+            view: self.view,
+            width,
+            height,
+        };
         if self.picture.task.is_some() || self.picture.drawn == Some(key) || width == 0 || height == 0 {
             return;
         }
@@ -92,13 +109,27 @@ impl SkinEditorPage {
         let (layout, selection) = (document.layout().clone(), document.selection().cloned());
         let composite = self.composite(cx);
         let drawing = cx.background_spawn(async move {
-            let image = Scene::new(&layout, key.view, width, height).draw(&composite, selection.as_deref(), scale as f64);
-            let previews = new_previews.then(|| [25.0, -155.0].map(|yaw| {
-                let camera = Camera { yaw, pitch: 8.0, ..START };
-                let view = View { camera, surface: Surface::Both, flat: false, spread: false, grid: false, hidden: 0 };
-                let [width, height] = [PREVIEW.width, PREVIEW.height].map(|side| (side.as_f32() * scale) as u32);
-                to_render_image(Scene::new(&layout, view, width, height).draw(&composite, None, scale as f64))
-            }));
+            let image =
+                Scene::new(&layout, key.view, width, height).draw(&composite, selection.as_deref(), scale as f64);
+            let previews = new_previews.then(|| {
+                [25.0, -155.0].map(|yaw| {
+                    let camera = Camera {
+                        yaw,
+                        pitch: 8.0,
+                        ..START
+                    };
+                    let view = View {
+                        camera,
+                        surface: Surface::Both,
+                        flat: false,
+                        spread: false,
+                        grid: false,
+                        hidden: 0,
+                    };
+                    let [width, height] = [PREVIEW.width, PREVIEW.height].map(|side| (side.as_f32() * scale) as u32);
+                    to_render_image(Scene::new(&layout, view, width, height).draw(&composite, None, scale as f64))
+                })
+            });
             (to_render_image(image), previews)
         });
         self.picture.task = Some(cx.spawn(async move |page, cx| {
@@ -125,7 +156,8 @@ impl SkinEditorPage {
         let bounds = self.picture.bounds;
         let position = position - bounds.origin;
         let layout = self.session.read(cx).document.layout();
-        let scene = Scene::new(layout, self.view, bounds.size.width.as_f32() as u32, bounds.size.height.as_f32() as u32);
+        let scene =
+            Scene::new(layout, self.view, bounds.size.width.as_f32() as u32, bounds.size.height.as_f32() as u32);
         find(&scene, position.x.as_f32() as f64, position.y.as_f32() as f64)
     }
 
@@ -149,7 +181,14 @@ impl SkinEditorPage {
         cx.notify();
     }
 
-    fn use_tool(&mut self, position: Point<Pixels>, texel: Option<Texel>, alt: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<Drag> {
+    fn use_tool(
+        &mut self,
+        position: Point<Pixels>,
+        texel: Option<Texel>,
+        alt: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Drag> {
         let texel = texel?;
         let brush = self.brush(cx);
         if self.tool == Tool::Select {
@@ -159,7 +198,10 @@ impl SkinEditorPage {
                     document.start_stroke();
                     document.select(scope, texel, &brush, !alt);
                 });
-                return Some(Drag::Select { last: position, add: !alt });
+                return Some(Drag::Select {
+                    last: position,
+                    add: !alt,
+                });
             }
             self.change(cx, |document| document.select(scope, texel, &brush, !alt));
             return None;
@@ -232,7 +274,9 @@ impl SkinEditorPage {
                 let brush = self.brush(cx);
                 let texels = self.texels_between(last, position, cx);
                 self.hover = self.paintable_at(position, cx);
-                self.change(cx, |document| texels.into_iter().for_each(|texel| document.select(Scope::Brush, texel, &brush, add)));
+                self.change(cx, |document| {
+                    texels.into_iter().for_each(|texel| document.select(Scope::Brush, texel, &brush, add))
+                });
                 self.drag = Some(Drag::Select { last: position, add });
             },
             Some(Drag::Color(field)) => self.drag_color(field, position, window, cx),
@@ -246,10 +290,12 @@ impl SkinEditorPage {
         let steps = (moved.x.as_f32().abs().max(moved.y.as_f32().abs()) / 2.0).ceil().max(1.0);
         let origin = self.picture.bounds.origin;
         self.at(from, cx, |scene, _, _| {
-            let mut texels: Vec<_> = (1..=steps as u32).filter_map(|step| {
-                let place = from + moved * (step as f32 / steps) - origin;
-                scene.paintable_at(place.x.as_f32() as f64, place.y.as_f32() as f64)
-            }).collect();
+            let mut texels: Vec<_> = (1..=steps as u32)
+                .filter_map(|step| {
+                    let place = from + moved * (step as f32 / steps) - origin;
+                    scene.paintable_at(place.x.as_f32() as f64, place.y.as_f32() as f64)
+                })
+                .collect();
             texels.dedup();
             texels
         })
@@ -288,8 +334,14 @@ impl SkinEditorPage {
         let brush = self.brush(cx);
         let has_brush = self.tool.has_brush() || (self.tool == Tool::Select && self.select_scope == Scope::Brush);
         let document = &self.session.read(cx).document;
-        let texels = if has_brush { document.brush_texels(hover, &brush) } else { vec![hover] };
-        let corners: Vec<_> = self.at(bounds.origin, cx, |scene, _, _| texels.into_iter().filter_map(|texel| scene.outline(texel)).collect());
+        let texels = if has_brush {
+            document.brush_texels(hover, &brush)
+        } else {
+            vec![hover]
+        };
+        let corners: Vec<_> = self.at(bounds.origin, cx, |scene, _, _| {
+            texels.into_iter().filter_map(|texel| scene.outline(texel)).collect()
+        });
         // Dark below light, to be visible on every colour.
         for (width, color) in [(3.0, black().opacity(0.6)), (1.0, outline)] {
             let mut path = PathBuilder::stroke(px(width));
@@ -323,42 +375,82 @@ impl SkinEditorPage {
 
         let page = cx.entity();
         let outline = white();
-        let picture = canvas(|_, _, _| {}, move |bounds, _, window, cx| {
-            page.update(cx, |page, cx| page.paint_canvas(bounds, outline, window, cx));
-        }).size_full();
+        let picture = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, cx| {
+                page.update(cx, |page, cx| page.paint_canvas(bounds, outline, window, cx));
+            },
+        )
+        .size_full();
         let cursor = match self.drag {
             Some(Drag::Rotate(_) | Drag::Move(_)) => CursorStyle::ClosedHand,
             _ if self.moving_camera || self.hover.is_none() => CursorStyle::OpenHand,
             _ => CursorStyle::Crosshair,
         };
         let turn = |id: &'static str, icon, yaw: f64, tooltip: &'static str, cx: &mut Context<Self>| {
-            Button::new(id).w(ICON_BUTTON).icon(icon).tooltip(tooltip).on_click(cx.listener(move |page, _, _, cx| {
-                page.turn(yaw, 0.0);
-                cx.notify();
-            })).pixel(PxButtonKind::Ghost)
+            Button::new(id)
+                .w(ICON_BUTTON)
+                .icon(icon)
+                .tooltip(tooltip)
+                .on_click(cx.listener(move |page, _, _, cx| {
+                    page.turn(yaw, 0.0);
+                    cx.notify();
+                }))
+                .pixel(PxButtonKind::Ghost)
         };
-        let camera = h_flex().gap_1()
-            .when(!self.view.flat, |this| this
-                .child(turn("turn-left", PandoraIcon::ChevronLeft, -45.0, t::skin_editor::turn_left(), cx))
-                .child(turn("turn-right", PandoraIcon::ChevronRight, 45.0, t::skin_editor::turn_right(), cx)))
-            .child(Button::new("reset-view").w(ICON_BUTTON).icon(PandoraIcon::RefreshCcw).tooltip(t::skin_editor::reset_view()).on_click(cx.listener(|page, _, _, cx| {
-                page.view.camera = START;
-                cx.notify();
-            })).pixel(PxButtonKind::Ghost));
+        let camera = h_flex()
+            .gap_1()
+            .when(!self.view.flat, |this| {
+                this.child(turn("turn-left", PandoraIcon::ChevronLeft, -45.0, t::skin_editor::turn_left(), cx))
+                    .child(turn("turn-right", PandoraIcon::ChevronRight, 45.0, t::skin_editor::turn_right(), cx))
+            })
+            .child(
+                Button::new("reset-view")
+                    .w(ICON_BUTTON)
+                    .icon(PandoraIcon::RefreshCcw)
+                    .tooltip(t::skin_editor::reset_view())
+                    .on_click(cx.listener(|page, _, _, cx| {
+                        page.view.camera = START;
+                        cx.notify();
+                    }))
+                    .pixel(PxButtonKind::Ghost),
+            );
 
-        let picture = div().id("canvas").flex_1().min_w_0().h_full().overflow_hidden().cursor(cursor).child(picture)
+        let picture = div()
+            .id("canvas")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .cursor(cursor)
+            .child(picture)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
             .on_scroll_wheel(cx.listener(Self::scroll));
-        let previews = v_flex().flex_none().p_2().gap_2().children(self.picture.previews.iter().map(|image| {
-            img(image.clone()).w(PREVIEW.width).h(PREVIEW.height)
-        }));
-        v_flex().size_full()
+        let previews = v_flex().flex_none().p_2().gap_2().children(
+            self.picture
+                .previews
+                .iter()
+                .map(|image| img(image.clone()).w(PREVIEW.width).h(PREVIEW.height)),
+        );
+        v_flex()
+            .size_full()
             .child(h_flex().flex_1().min_h_0().w_full().items_start().child(picture).child(previews))
-            .child(h_flex().flex_none().w_full().p_1().pl_3().gap_3().justify_between()
-                .child(div().flex_1().min_w_0().truncate().text_sm().text_color(muted)
-                    .child(if missing > 0 { t::skin_editor::missing(missing).into() } else { status }))
-                .child(camera))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .w_full()
+                    .p_1()
+                    .pl_3()
+                    .gap_3()
+                    .justify_between()
+                    .child(div().flex_1().min_w_0().truncate().text_sm().text_color(muted).child(if missing > 0 {
+                        t::skin_editor::missing(missing).into()
+                    } else {
+                        status
+                    }))
+                    .child(camera),
+            )
     }
 }

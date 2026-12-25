@@ -12,7 +12,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use bridge::{instance::{ContentFolder, InstanceID}, message::MessageToFrontend, mod_search::ModSearchStatus};
+use bridge::{
+    instance::{ContentFolder, InstanceID},
+    message::MessageToFrontend,
+    mod_search::ModSearchStatus,
+};
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
@@ -63,7 +67,13 @@ impl Replay<'_> {
             return Ok(!on.is_empty());
         }
         // More mods don't fix a problem, and fewer mods don't cause one.
-        if let Some((_, broken)) = self.tried.iter().find(|(tried, broken)| if *broken { tried.is_subset(&on) } else { tried.is_superset(&on) }) {
+        if let Some((_, broken)) = self.tried.iter().find(|(tried, broken)| {
+            if *broken {
+                tried.is_subset(&on)
+            } else {
+                tried.is_superset(&on)
+            }
+        }) {
             return Ok(*broken);
         }
         let Some(broken) = self.search.answers.get(self.tried.len()) else {
@@ -106,7 +116,10 @@ impl ModSearch {
     }
 
     fn next_step(&self) -> Step {
-        let mut replay = Replay { search: self, tried: Vec::new() };
+        let mut replay = Replay {
+            search: self,
+            tried: Vec::new(),
+        };
         let suspects: Vec<usize> = (0..self.mods.len()).collect();
         match replay.find(&Mods::new(), false, &suspects) {
             Err(mods) => Step::Try(mods),
@@ -125,7 +138,11 @@ impl ModSearch {
         for (index, search_mod) in self.mods.iter().enumerate() {
             let enabled = mods_folder.join(&search_mod.file);
             let disabled = mods_folder.join(format!("{}.disabled", search_mod.file));
-            let (from, to) = if on.contains(&index) { (disabled, enabled) } else { (enabled, disabled) };
+            let (from, to) = if on.contains(&index) {
+                (disabled, enabled)
+            } else {
+                (enabled, disabled)
+            };
             // A mod that was removed or updated since the search started is left alone.
             if from.exists() && !to.exists() {
                 std::fs::rename(from, to)?;
@@ -147,12 +164,21 @@ impl ModSearch {
             },
             Step::Found(found) => {
                 // One is enough. The mods that need it can't be on without it.
-                let off: Mods = found.last().map(|culprit| {
-                    all.iter().copied().filter(|index| self.with_needed(&Mods::from([*index])).contains(culprit)).collect()
-                }).unwrap_or_default();
+                let off: Mods = found
+                    .last()
+                    .map(|culprit| {
+                        all.iter()
+                            .copied()
+                            .filter(|index| self.with_needed(&Mods::from([*index])).contains(culprit))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 self.apply(mods_folder, &(&all - &off))?;
                 std::fs::remove_file(file)?;
-                Ok(ModSearchStatus::Found { mods: names(found), turned_off: names(&off) })
+                Ok(ModSearchStatus::Found {
+                    mods: names(found),
+                    turned_off: names(&off),
+                })
             },
             Step::NotMods => {
                 self.apply(mods_folder, &all)?;
@@ -166,7 +192,12 @@ impl ModSearch {
         let attempt = self.answers.len() + 1;
         // Halving, once to check that the mod breaks it alone, and once to check that it works without.
         let attempts = self.mods.len().next_power_of_two().ilog2() as usize + 2;
-        ModSearchStatus::Testing { mods_on: on.len(), mods_total: self.mods.len(), attempt, attempts: attempts.max(attempt) }
+        ModSearchStatus::Testing {
+            mods_on: on.len(),
+            mods_total: self.mods.len(),
+            attempt,
+            attempts: attempts.max(attempt),
+        }
     }
 }
 
@@ -200,8 +231,16 @@ pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut Mo
 
     if let Some(json) = read_entry(&mut archive, "fabric.mod.json").and_then(parse_fabric_json) {
         out.provides.extend(json["id"].as_str().map(str::to_string));
-        out.provides.extend(json["provides"].as_array().into_iter().flatten().filter_map(|id| id.as_str()).map(str::to_string));
-        out.needs.extend(json["depends"].as_object().into_iter().flatten().map(|(id, _)| id.clone()));
+        out.provides.extend(
+            json["provides"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_str())
+                .map(str::to_string),
+        );
+        out.needs
+            .extend(json["depends"].as_object().into_iter().flatten().map(|(id, _)| id.clone()));
         if !inside_other {
             out.id = json["id"].as_str().map(str::to_string);
             out.name = json["name"].as_str().or(json["id"].as_str()).map(str::to_string);
@@ -209,17 +248,29 @@ pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut Mo
     }
 
     for file in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
-        let Some(toml) = read_entry(&mut archive, file).and_then(|bytes| toml::from_slice::<toml::Value>(&bytes).ok()) else {
+        let Some(toml) = read_entry(&mut archive, file).and_then(|bytes| toml::from_slice::<toml::Value>(&bytes).ok())
+        else {
             continue;
         };
         for entry in toml.get("mods").and_then(|mods| mods.as_array()).into_iter().flatten() {
             out.provides.extend(entry.get("modId").and_then(|id| id.as_str()).map(str::to_string));
             if !inside_other && out.name.is_none() {
                 out.id = entry.get("modId").and_then(|id| id.as_str()).map(str::to_string);
-                out.name = entry.get("displayName").or(entry.get("modId")).and_then(|name| name.as_str()).map(str::to_string);
+                out.name = entry
+                    .get("displayName")
+                    .or(entry.get("modId"))
+                    .and_then(|name| name.as_str())
+                    .map(str::to_string);
             }
         }
-        for dependency in toml.get("dependencies").and_then(|all| all.as_table()).into_iter().flatten().filter_map(|(_, list)| list.as_array()).flatten() {
+        for dependency in toml
+            .get("dependencies")
+            .and_then(|all| all.as_table())
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, list)| list.as_array())
+            .flatten()
+        {
             let required = match dependency.get("type").and_then(|kind| kind.as_str()) {
                 Some(kind) => kind.eq_ignore_ascii_case("required"),
                 None => dependency.get("mandatory").and_then(|mandatory| mandatory.as_bool()).unwrap_or(true),
@@ -230,7 +281,11 @@ pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut Mo
         }
     }
 
-    let nested: Vec<String> = archive.file_names().filter(|name| name.starts_with("META-INF/") && name.ends_with(".jar")).map(str::to_string).collect();
+    let nested: Vec<String> = archive
+        .file_names()
+        .filter(|name| name.starts_with("META-INF/") && name.ends_with(".jar"))
+        .map(str::to_string)
+        .collect();
     for name in nested {
         if let Some(bytes) = read_entry(&mut archive, &name) {
             read_mod_file(Cursor::new(bytes), true, out);
@@ -242,8 +297,13 @@ pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut Mo
 fn is_modpack(path: &Path) -> bool {
     match path.extension().and_then(|extension| extension.to_str()) {
         Some("mrpack") => true,
-        Some("zip") => std::fs::File::open(path).ok().and_then(|file| ZipArchive::new(io::BufReader::new(file)).ok())
-            .is_some_and(|archive| archive.index_for_name("manifest.json").is_some() || archive.index_for_name("modrinth.index.json").is_some()),
+        Some("zip") => std::fs::File::open(path)
+            .ok()
+            .and_then(|file| ZipArchive::new(io::BufReader::new(file)).ok())
+            .is_some_and(|archive| {
+                archive.index_for_name("manifest.json").is_some()
+                    || archive.index_for_name("modrinth.index.json").is_some()
+            }),
         _ => false,
     }
 }
@@ -257,7 +317,9 @@ fn read_mods(mods_folder: &Path) -> io::Result<Vec<SearchMod>> {
             continue;
         };
         if is_modpack(&entry.path()) {
-            return Err(io::Error::other(format!("{file} is a modpack, and the mods inside it can't be checked. Unzip it in the Content tab first, or turn it off.")));
+            return Err(io::Error::other(format!(
+                "{file} is a modpack, and the mods inside it can't be checked. Unzip it in the Content tab first, or turn it off."
+            )));
         }
         if file.to_ascii_lowercase().ends_with(".jar") && entry.path().is_file() {
             let mut mod_file = ModFile::default();
@@ -279,11 +341,20 @@ fn read_mods(mods_folder: &Path) -> io::Result<Vec<SearchMod>> {
             by_id.entry(id.as_str()).or_insert(index);
         }
     }
-    let needs: Vec<Vec<usize>> = files.iter().enumerate().map(|(index, (_, mod_file))| {
-        let needs: Mods = mod_file.needs.iter().filter(|id| !mod_file.provides.contains(*id))
-            .filter_map(|id| by_id.get(id.as_str()).copied()).filter(|needed| *needed != index).collect();
-        needs.into_iter().collect()
-    }).collect();
+    let needs: Vec<Vec<usize>> = files
+        .iter()
+        .enumerate()
+        .map(|(index, (_, mod_file))| {
+            let needs: Mods = mod_file
+                .needs
+                .iter()
+                .filter(|id| !mod_file.provides.contains(*id))
+                .filter_map(|id| by_id.get(id.as_str()).copied())
+                .filter(|needed| *needed != index)
+                .collect();
+            needs.into_iter().collect()
+        })
+        .collect();
 
     fn visit(index: usize, needs: &[Vec<usize>], visited: &mut HashSet<usize>, order: &mut Vec<usize>) {
         if visited.insert(index) {
@@ -302,14 +373,17 @@ fn read_mods(mods_folder: &Path) -> io::Result<Vec<SearchMod>> {
         new_index[*old] = new;
     }
 
-    Ok(order.into_iter().map(|old| {
-        let (file, mod_file) = &files[old];
-        SearchMod {
-            file: file.clone(),
-            name: mod_file.name.clone().unwrap_or_else(|| file.trim_end_matches(".jar").to_string()),
-            needs: needs[old].iter().map(|needed| new_index[*needed]).collect(),
-        }
-    }).collect())
+    Ok(order
+        .into_iter()
+        .map(|old| {
+            let (file, mod_file) = &files[old];
+            SearchMod {
+                file: file.clone(),
+                name: mod_file.name.clone().unwrap_or_else(|| file.trim_end_matches(".jar").to_string()),
+                needs: needs[old].iter().map(|needed| new_index[*needed]).collect(),
+            }
+        })
+        .collect())
 }
 
 fn load(file: &Path) -> io::Result<ModSearch> {
@@ -334,7 +408,10 @@ fn begin(file: &Path, mods_folder: &Path) -> io::Result<ModSearchStatus> {
     if mods.is_empty() {
         return Err(io::Error::other("there are no mods turned on"));
     }
-    let search = ModSearch { mods, answers: Vec::new() };
+    let search = ModSearch {
+        mods,
+        answers: Vec::new(),
+    };
     search.advance(file, mods_folder).inspect_err(|_| {
         // Nothing remembers which mods were turned off already, so they go back on.
         if let Err(err) = search.apply(mods_folder, &(0..search.mods.len()).collect()) {
@@ -366,8 +443,14 @@ pub fn stop(backend: &BackendState, id: InstanceID) {
 /// Tells the frontend about a search that was going on when the launcher closed.
 pub fn send_unfinished(backend: &BackendState, instance: &Instance) {
     let file = instance.root_path.join(FILE);
-    if file.exists() && let Ok(search) = load(&file) && let Step::Try(on) = search.next_step() {
-        backend.send.send(MessageToFrontend::ModSearchUpdated { id: instance.id, status: Some(search.testing(&on)) });
+    if file.exists()
+        && let Ok(search) = load(&file)
+        && let Step::Try(on) = search.next_step()
+    {
+        backend.send.send(MessageToFrontend::ModSearchUpdated {
+            id: instance.id,
+            status: Some(search.testing(&on)),
+        });
     }
 }
 
@@ -377,7 +460,11 @@ pub fn is_in_use(instance: &Instance) -> bool {
     launching || instance.frozen_mods_folder || !instance.processes.is_empty() || !instance.closing_processes.is_empty()
 }
 
-fn change(backend: &BackendState, id: InstanceID, change: impl FnOnce(&PathBuf, &Path) -> io::Result<Option<ModSearchStatus>>) {
+fn change(
+    backend: &BackendState,
+    id: InstanceID,
+    change: impl FnOnce(&PathBuf, &Path) -> io::Result<Option<ModSearchStatus>>,
+) {
     let mut instance_state = backend.instance_state.write();
     let Some(instance) = instance_state.instances.get_mut(id) else {
         return;
@@ -399,12 +486,19 @@ mod tests {
     use super::*;
 
     fn search(needs: &[&[usize]]) -> ModSearch {
-        let mods = needs.iter().enumerate().map(|(index, needs)| SearchMod {
-            file: format!("{index}.jar"),
-            name: format!("Mod {index}"),
-            needs: needs.to_vec(),
-        }).collect();
-        ModSearch { mods, answers: Vec::new() }
+        let mods = needs
+            .iter()
+            .enumerate()
+            .map(|(index, needs)| SearchMod {
+                file: format!("{index}.jar"),
+                name: format!("Mod {index}"),
+                needs: needs.to_vec(),
+            })
+            .collect();
+        ModSearch {
+            mods,
+            answers: Vec::new(),
+        }
     }
 
     /// Runs a whole search where `is_broken` plays the game. Returns the result and the number of attempts.
@@ -427,7 +521,11 @@ mod tests {
             for broken in 0..count {
                 let (step, attempts) = run(search(&vec![&[][..]; count]), |on| on.contains(&broken));
                 assert_eq!(step, Step::Found(Mods::from([broken])), "{count} mods");
-                let ModSearchStatus::Testing { attempts: expected, .. } = search(&vec![&[][..]; count]).testing(&Mods::new()) else { unreachable!() };
+                let ModSearchStatus::Testing { attempts: expected, .. } =
+                    search(&vec![&[][..]; count]).testing(&Mods::new())
+                else {
+                    unreachable!()
+                };
                 assert!(attempts <= expected, "{attempts} attempts for {count} mods, expected {expected}");
             }
         }
@@ -481,11 +579,26 @@ mod tests {
     #[test]
     fn reads_what_the_game_reads() {
         let bundled = jar(&[("fabric.mod.json", br#"{"id":"lib"}"#)]);
-        let (folder, mods) = instance("reads", &[
-            ("a.jar", jar(&[("fabric.mod.json", br#"{"id":"a"}"#), ("META-INF/jars/lib.jar", &bundled)])),
-            ("b.jar", jar(&[("fabric.mod.json", b"{\"id\":\"b\",\"description\":\"two\r\n\tlines\",\"depends\":{\"lib\":\"*\"}}")])),
-            ("lib.jar", jar(&[("fabric.mod.json", br#"{"id":"lib"}"#)])),
-        ]);
+        let (folder, mods) = instance(
+            "reads",
+            &[
+                (
+                    "a.jar",
+                    jar(&[
+                        ("fabric.mod.json", br#"{"id":"a"}"#),
+                        ("META-INF/jars/lib.jar", &bundled),
+                    ]),
+                ),
+                (
+                    "b.jar",
+                    jar(&[(
+                        "fabric.mod.json",
+                        b"{\"id\":\"b\",\"description\":\"two\r\n\tlines\",\"depends\":{\"lib\":\"*\"}}",
+                    )]),
+                ),
+                ("lib.jar", jar(&[("fabric.mod.json", br#"{"id":"lib"}"#)])),
+            ],
+        );
         let read = read_mods(&mods).unwrap();
         let b = read.iter().find(|m| m.file == "b.jar").unwrap();
         assert_eq!(b.name, "b");
@@ -495,7 +608,15 @@ mod tests {
 
     #[test]
     fn does_not_forget_the_mods_that_are_off() {
-        let (folder, mods) = instance("again", &[("a.jar", vec![]), ("b.jar", vec![]), ("c.jar", vec![]), ("d.jar", vec![])]);
+        let (folder, mods) = instance(
+            "again",
+            &[
+                ("a.jar", vec![]),
+                ("b.jar", vec![]),
+                ("c.jar", vec![]),
+                ("d.jar", vec![]),
+            ],
+        );
         let file = folder.join(FILE);
         let first = begin(&file, &mods).unwrap();
         assert_eq!(begin(&file, &mods).unwrap(), first);
@@ -516,7 +637,14 @@ mod tests {
 
     #[test]
     fn modpacks_have_to_be_unzipped_first() {
-        let (folder, mods) = instance("modpack", &[("a.jar", vec![]), ("pack.zip", jar(&[("manifest.json", b"{}")])), ("other.zip", jar(&[("x", b"")]))]);
+        let (folder, mods) = instance(
+            "modpack",
+            &[
+                ("a.jar", vec![]),
+                ("pack.zip", jar(&[("manifest.json", b"{}")])),
+                ("other.zip", jar(&[("x", b"")])),
+            ],
+        );
         assert!(read_mods(&mods).is_err());
         std::fs::rename(mods.join("pack.zip"), mods.join("pack.zip.disabled")).unwrap();
         assert_eq!(read_mods(&mods).unwrap().len(), 1);
@@ -549,13 +677,20 @@ mod tests {
         assert_eq!((&read[1].needs, &read[2].needs), (&vec![0], &vec![1]));
 
         let on = || {
-            let mut on: Vec<String> = std::fs::read_dir(&mods).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|f| f.ends_with(".jar")).collect();
+            let mut on: Vec<String> = std::fs::read_dir(&mods)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|f| f.ends_with(".jar"))
+                .collect();
             on.sort();
             on
         };
         // Menu is broken, so Create, which needs it, is turned off too.
         let file = folder.join(FILE);
-        let mut search = ModSearch { mods: read, answers: Vec::new() };
+        let mut search = ModSearch {
+            mods: read,
+            answers: Vec::new(),
+        };
         let result = loop {
             match search.advance(&file, &mods).unwrap() {
                 ModSearchStatus::Testing { mods_on, .. } => {
@@ -566,7 +701,13 @@ mod tests {
                 done => break done,
             }
         };
-        assert_eq!(result, ModSearchStatus::Found { mods: vec!["Menu".into()], turned_off: vec!["Menu".into(), "Create".into()] });
+        assert_eq!(
+            result,
+            ModSearchStatus::Found {
+                mods: vec!["Menu".into()],
+                turned_off: vec!["Menu".into(), "Create".into()]
+            }
+        );
         assert_eq!(on(), ["fabric-api.jar", "not a zip.jar", "zoom.jar"]);
         assert!(mods.join("was-off.jar.disabled").exists() && !file.exists());
         _ = std::fs::remove_dir_all(&folder);

@@ -5,10 +5,17 @@
 //! folders are inside the Windows that Blockintosh makes (see `bedrock_mac`).
 
 use std::{
-    collections::{BTreeMap, BTreeSet}, fs::File, io::{self, Cursor, Read, Seek}, path::{Path, PathBuf}, sync::atomic::Ordering,
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::{self, Cursor, Read, Seek},
+    path::{Path, PathBuf},
+    sync::atomic::Ordering,
 };
 
-use bridge::{bedrock::{Bedrock, BedrockGame, BedrockPack, BedrockPackKind, BedrockSetup}, safe_path::SafePath};
+use bridge::{
+    bedrock::{Bedrock, BedrockGame, BedrockPack, BedrockPackKind, BedrockSetup},
+    safe_path::SafePath,
+};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
@@ -50,7 +57,10 @@ impl Settings {
         let mut settings = Self::load(directories);
         change(&mut settings);
         std::fs::create_dir_all(own_folder(directories))?;
-        crate::fs::write_safe(&Self::path(directories), &serde_json::to_vec_pretty(&settings).map_err(io::Error::other)?)
+        crate::fs::write_safe(
+            &Self::path(directories),
+            &serde_json::to_vec_pretty(&settings).map_err(io::Error::other)?,
+        )
     }
 }
 
@@ -73,13 +83,18 @@ pub fn find(directories: &LauncherDirectories, cloud_folder: Option<&Path>) -> B
     let game = find_game(directories);
     let settings = Settings::load(directories);
     let packs = packs_folder(&game).map(list).unwrap_or_default();
-    let worlds = packs_folder(&game).map(|packs| bedrock_worlds::list(packs, &backups_folder(&game, directories))).unwrap_or_default();
+    let worlds = packs_folder(&game)
+        .map(|packs| bedrock_worlds::list(packs, &backups_folder(&game, directories)))
+        .unwrap_or_default();
     Bedrock {
-        folder: packs_folder(&game).map(|packs| bedrock_worlds::last_player(packs).unwrap_or_else(|| packs.to_path_buf())),
+        folder: packs_folder(&game)
+            .map(|packs| bedrock_worlds::last_player(packs).unwrap_or_else(|| packs.to_path_buf())),
         sync_folder: bedrock_sync::folder(&settings, cloud_folder),
         can_sync_automatically: bedrock_sync::automatic_folder(cloud_folder).is_some(),
         seconds_played: settings.seconds_played,
-        game, packs, worlds,
+        game,
+        packs,
+        worlds,
     }
 }
 
@@ -103,19 +118,33 @@ pub fn find_game(directories: &LauncherDirectories) -> BedrockGame {
     // The second one is from before October 2025.
     let folders = [
         folder("APPDATA", r"Minecraft Bedrock\Users\Shared\games\com.mojang"),
-        folder("LOCALAPPDATA", r"Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang"),
+        folder(
+            "LOCALAPPDATA",
+            r"Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang",
+        ),
     ];
-    folders.into_iter().flatten().find(|folder| folder.is_dir()).map_or(BedrockGame::Missing, |folder| {
-        // The game locks the world that's played, so this also finds it if its program has another name.
-        let running = bedrock_sync::PLAYING.load(Ordering::SeqCst) || is_open_on_windows() || bedrock_worlds::is_any_open(&folder);
-        BedrockGame::Windows { folder, running }
-    })
+    folders
+        .into_iter()
+        .flatten()
+        .find(|folder| folder.is_dir())
+        .map_or(BedrockGame::Missing, |folder| {
+            // The game locks the world that's played, so this also finds it if its program has another name.
+            let running = bedrock_sync::PLAYING.load(Ordering::SeqCst)
+                || is_open_on_windows()
+                || bedrock_worlds::is_any_open(&folder);
+            BedrockGame::Windows { folder, running }
+        })
 }
 
 /// If that can't be found out, it counts as open.
 #[cfg(windows)]
 pub fn is_open_on_windows() -> bool {
-    use windows::Win32::{Foundation::CloseHandle, System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS}};
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+        },
+    };
 
     let programs = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
         Ok(programs) => programs,
@@ -124,7 +153,10 @@ pub fn is_open_on_windows() -> bool {
             return true;
         },
     };
-    let mut program = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    let mut program = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
     let mut next = unsafe { Process32FirstW(programs, &mut program) };
     let mut is_open = false;
     while next.is_ok() && !is_open {
@@ -145,8 +177,14 @@ fn list(folder: &Path) -> Vec<BedrockPack> {
     let mut packs = Vec::new();
     for kind in BedrockPackKind::ALL {
         for entry in std::fs::read_dir(folder.join(kind.folder())).into_iter().flatten().flatten() {
-            let (path, Ok(name)) = (entry.path(), entry.file_name().into_string()) else { continue };
-            let Some(manifest) = std::fs::read(path.join(MANIFEST)).ok().and_then(|manifest| Manifest::parse(&manifest)) else { continue };
+            let (path, Ok(name)) = (entry.path(), entry.file_name().into_string()) else {
+                continue;
+            };
+            let Some(manifest) =
+                std::fs::read(path.join(MANIFEST)).ok().and_then(|manifest| Manifest::parse(&manifest))
+            else {
+                continue;
+            };
             let language = std::fs::read_to_string(path.join("texts/en_US.lang")).ok();
             packs.push(BedrockPack {
                 path: format!("{}/{name}", kind.folder()).into(),
@@ -154,8 +192,13 @@ fn list(folder: &Path) -> Vec<BedrockPack> {
                 name: manifest.name(language.as_deref()).into(),
                 version: manifest.version.into(),
                 icon: std::fs::read(path.join("pack_icon.png")).ok().map(|icon| icon.as_slice().into()),
-                size: WalkDir::new(&path).into_iter().flatten().filter_map(|entry| entry.metadata().ok())
-                    .filter(|metadata| metadata.is_file()).map(|metadata| metadata.len()).sum(),
+                size: WalkDir::new(&path)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry.metadata().ok())
+                    .filter(|metadata| metadata.is_file())
+                    .map(|metadata| metadata.len())
+                    .sum(),
             });
         }
     }
@@ -185,12 +228,20 @@ impl Manifest {
             "skin_pack" => Some(BedrockPackKind::Skins),
             _ => None,
         });
-        Some(Self { uuid: header["uuid"].as_str()?.to_lowercase(), name: header["name"].as_str().unwrap_or_default().to_string(), version, kind })
+        Some(Self {
+            uuid: header["uuid"].as_str()?.to_lowercase(),
+            name: header["name"].as_str().unwrap_or_default().to_string(),
+            version,
+            kind,
+        })
     }
 
     /// The name as the game shows it, which can be in a language file.
     fn name(&self, language: Option<&str>) -> String {
-        let translated = language.into_iter().flat_map(str::lines).find_map(|line| line.trim_start_matches('\u{feff}').strip_prefix(&self.name)?.strip_prefix('='));
+        let translated = language
+            .into_iter()
+            .flat_map(str::lines)
+            .find_map(|line| line.trim_start_matches('\u{feff}').strip_prefix(&self.name)?.strip_prefix('='));
         let name = translated.map(|name| name.split("\t#").next().unwrap_or(name)).unwrap_or(&self.name);
         without_colours(name)
     }
@@ -201,7 +252,11 @@ pub fn without_colours(name: &str) -> String {
     let mut characters = name.chars();
     let mut plain = String::new();
     while let Some(character) = characters.next() {
-        if character == '§' { characters.next(); } else { plain.push(character); }
+        if character == '§' {
+            characters.next();
+        } else {
+            plain.push(character);
+        }
     }
     plain.trim().to_string()
 }
@@ -226,7 +281,9 @@ fn without_comments(json: &str) -> String {
             ('/', Some('*')) if !in_text => {
                 characters.next();
                 let mut last = ' ';
-                while let Some(character) = characters.next() && !(last == '*' && character == '/') {
+                while let Some(character) = characters.next()
+                    && !(last == '*' && character == '/')
+                {
                     last = character;
                 }
                 continue;
@@ -277,8 +334,14 @@ fn unpack_all(files: &[PathBuf], temp: &Path) -> io::Result<Vec<Unpacked>> {
 fn unpack(file: impl Read + Seek, temp: &Path, packs: &mut Vec<Unpacked>, look_inside: bool) -> io::Result<()> {
     let mut zip = ZipArchive::new(file)?;
     // Some programs that make add-ons write Windows paths.
-    let names: Vec<String> = (0..zip.len()).map(|index| Ok(zip.by_index_raw(index)?.name().replace('\\', "/"))).collect::<io::Result<_>>()?;
-    let folders: BTreeSet<&str> = names.iter().filter_map(|name| name.strip_suffix(MANIFEST)).filter(|folder| folder.is_empty() || folder.ends_with('/')).collect();
+    let names: Vec<String> = (0..zip.len())
+        .map(|index| Ok(zip.by_index_raw(index)?.name().replace('\\', "/")))
+        .collect::<io::Result<_>>()?;
+    let folders: BTreeSet<&str> = names
+        .iter()
+        .filter_map(|name| name.strip_suffix(MANIFEST))
+        .filter(|folder| folder.is_empty() || folder.ends_with('/'))
+        .collect();
     for folder in &folders {
         // A pack can have others in it, which belong to it.
         if folders.iter().any(|outer| outer != folder && folder.starts_with(outer)) {
@@ -286,21 +349,33 @@ fn unpack(file: impl Read + Seek, temp: &Path, packs: &mut Vec<Unpacked>, look_i
         }
         let to = temp.join(packs.len().to_string());
         for (index, name) in names.iter().enumerate() {
-            let Some(path) = name.strip_prefix(folder).filter(|path| !path.is_empty() && !path.ends_with('/')) else { continue };
+            let Some(path) = name.strip_prefix(folder).filter(|path| !path.is_empty() && !path.ends_with('/')) else {
+                continue;
+            };
             let path = SafePath::new(path).ok_or_else(|| io::Error::other("The add-on is damaged"))?.to_path(&to);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
             io::copy(&mut zip.by_index(index)?, &mut File::create(path)?)?;
         }
-        let manifest = Manifest::parse(&std::fs::read(to.join(MANIFEST))?).ok_or_else(|| io::Error::other("The manifest is damaged"))?;
-        let kind = manifest.kind.ok_or_else(|| io::Error::other("This kind of pack can only be added in the game itself"))?;
+        let manifest = Manifest::parse(&std::fs::read(to.join(MANIFEST))?)
+            .ok_or_else(|| io::Error::other("The manifest is damaged"))?;
+        let kind = manifest
+            .kind
+            .ok_or_else(|| io::Error::other("This kind of pack can only be added in the game itself"))?;
         let name = manifest.name(std::fs::read_to_string(to.join("texts/en_US.lang")).ok().as_deref());
-        packs.push(Unpacked { folder: to, name, kind, uuid: manifest.uuid });
+        packs.push(Unpacked {
+            folder: to,
+            name,
+            kind,
+            uuid: manifest.uuid,
+        });
     }
     if look_inside {
         for (index, name) in names.iter().enumerate() {
-            let is_pack = Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mcpack") || extension.eq_ignore_ascii_case("zip"));
+            let is_pack = Path::new(name).extension().is_some_and(|extension| {
+                extension.eq_ignore_ascii_case("mcpack") || extension.eq_ignore_ascii_case("zip")
+            });
             if is_pack && !folders.iter().any(|folder| name.starts_with(folder)) {
                 let mut inner = Vec::new();
                 zip.by_index(index)?.read_to_end(&mut inner)?;
@@ -316,13 +391,28 @@ fn install(game: &Path, pack: &Unpacked, directories: &LauncherDirectories) -> i
     std::fs::create_dir_all(&folder)?;
     // The game shows only one of two packs with the same id.
     for entry in std::fs::read_dir(&folder)?.flatten() {
-        let manifest = std::fs::read(entry.path().join(MANIFEST)).ok().and_then(|manifest| Manifest::parse(&manifest));
+        let manifest = std::fs::read(entry.path().join(MANIFEST))
+            .ok()
+            .and_then(|manifest| Manifest::parse(&manifest));
         if manifest.is_some_and(|manifest| manifest.uuid == pack.uuid) {
             recently_deleted::move_in(directories, &entry.path())?;
         }
     }
-    let name: String = sanitize_filename::sanitize_with_options(&pack.name, sanitize_filename::Options { windows: true, ..Default::default() }).chars().take(MAX_NAME).collect();
-    let name = if name.trim().is_empty() { "Pack" } else { name.trim().trim_end_matches('.') };
+    let name: String = sanitize_filename::sanitize_with_options(
+        &pack.name,
+        sanitize_filename::Options {
+            windows: true,
+            ..Default::default()
+        },
+    )
+    .chars()
+    .take(MAX_NAME)
+    .collect();
+    let name = if name.trim().is_empty() {
+        "Pack"
+    } else {
+        name.trim().trim_end_matches('.')
+    };
     let to = folder.join(&*crate::fs::unique_name(&folder, name, true));
     crate::fs::rename_with_fallback_across_devices(&pack.folder, &to)
 }
@@ -330,11 +420,16 @@ fn install(game: &Path, pack: &Unpacked, directories: &LauncherDirectories) -> i
 /// Moves all but the newest of the packs with the same id to Recently deleted. Every computer picks the same one.
 pub fn remove_doubles(game: &Path, directories: &LauncherDirectories) -> io::Result<()> {
     for kind in BedrockPackKind::ALL {
-        let mut packs: Vec<_> = std::fs::read_dir(game.join(kind.folder())).into_iter().flatten().flatten().filter_map(|entry| {
-            let manifest = Manifest::parse(&std::fs::read(entry.path().join(MANIFEST)).ok()?)?;
-            let version: Vec<u32> = manifest.version.split('.').map(|part| part.parse().unwrap_or(0)).collect();
-            Some((manifest.uuid, std::cmp::Reverse(version), entry.path()))
-        }).collect();
+        let mut packs: Vec<_> = std::fs::read_dir(game.join(kind.folder()))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let manifest = Manifest::parse(&std::fs::read(entry.path().join(MANIFEST)).ok()?)?;
+                let version: Vec<u32> = manifest.version.split('.').map(|part| part.parse().unwrap_or(0)).collect();
+                Some((manifest.uuid, std::cmp::Reverse(version), entry.path()))
+            })
+            .collect();
         packs.sort();
         for [first, second] in packs.array_windows() {
             if first.0 == second.0 {
@@ -354,7 +449,9 @@ pub fn delete(path: &str, directories: &LauncherDirectories) -> io::Result<()> {
 }
 
 fn delete_from(game: &Path, path: &str, directories: &LauncherDirectories) -> io::Result<()> {
-    let is_pack = path.split_once('/').is_some_and(|(folder, name)| !name.contains('/') && BedrockPackKind::ALL.iter().any(|kind| kind.folder() == folder));
+    let is_pack = path.split_once('/').is_some_and(|(folder, name)| {
+        !name.contains('/') && BedrockPackKind::ALL.iter().any(|kind| kind.folder() == folder)
+    });
     let path = SafePath::new(path).filter(|_| is_pack).ok_or_else(|| io::Error::other("Not a pack"))?;
     recently_deleted::move_in(directories, &path.to_path(game)).map(|_| ())
 }
@@ -367,8 +464,10 @@ pub(crate) mod tests {
     use crate::world_scan::tests::TempDir;
 
     pub(crate) fn manifest(name: &str, uuid: &str, version: &str, kind: &str) -> String {
-        format!(r#"{{"format_version": 2, // comment
-            "header": {{"name": "{name}", "uuid": "{uuid}", "version": {version}}}, "modules": [{{"type": "{kind}"}}] /* end */}}"#)
+        format!(
+            r#"{{"format_version": 2, // comment
+            "header": {{"name": "{name}", "uuid": "{uuid}", "version": {version}}}, "modules": [{{"type": "{kind}"}}] /* end */}}"#
+        )
     }
 
     pub(crate) fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -381,7 +480,10 @@ pub(crate) mod tests {
     }
 
     fn show(game: &Path) -> Vec<String> {
-        list(game).into_iter().map(|pack| format!("{} {} {}", pack.path, pack.name, pack.version)).collect()
+        list(game)
+            .into_iter()
+            .map(|pack| format!("{} {} {}", pack.path, pack.name, pack.version))
+            .collect()
     }
 
     #[test]
@@ -389,28 +491,59 @@ pub(crate) mod tests {
         let temp = TempDir::new(line!());
         let directories = LauncherDirectories::new(temp.path().join("pandora").into());
         let game = temp.path().join("com.mojang");
-        let write = |name: &str, content: Vec<u8>| { let path = temp.path().join(name); std::fs::write(&path, content).unwrap(); path };
+        let write = |name: &str, content: Vec<u8>| {
+            let path = temp.path().join(name);
+            std::fs::write(&path, content).unwrap();
+            path
+        };
 
         let one = manifest("pack.name", "A", "[1, 0, 0]", "resources");
-        let one = write("one.mcpack", zip(&[("manifest.json", one.as_bytes()), ("texts/en_US.lang", "pack.name=§aBright: Skies\t#\n".as_bytes()), ("textures/a.png", b"a")]));
+        let one = write(
+            "one.mcpack",
+            zip(&[
+                ("manifest.json", one.as_bytes()),
+                ("texts/en_US.lang", "pack.name=§aBright: Skies\t#\n".as_bytes()),
+                ("textures/a.png", b"a"),
+            ]),
+        );
         let inner = zip(&[("manifest.json", manifest("Mobs RP", "B", r#""2.0.0""#, "resources").as_bytes())]);
         let behavior = manifest("Mobs BP", "C", "[2, 0, 0]", "data");
         // One pack as a folder with another pack in it, and one as a file.
-        let both = write("both.mcaddon", zip(&[("bp\\manifest.json", behavior.as_bytes()), ("bp/subpacks/x/manifest.json", b"{}"), ("rp.mcpack", &inner)]));
+        let both = write(
+            "both.mcaddon",
+            zip(&[
+                ("bp\\manifest.json", behavior.as_bytes()),
+                ("bp/subpacks/x/manifest.json", b"{}"),
+                ("rp.mcpack", &inner),
+            ]),
+        );
 
         assert_eq!(add_to(&game, &[one, both], &directories).unwrap(), 3);
-        let all = ["resource_packs/Bright Skies Bright: Skies 1.0.0", "behavior_packs/Mobs BP Mobs BP 2.0.0", "resource_packs/Mobs RP Mobs RP 2.0.0"];
+        let all = [
+            "resource_packs/Bright Skies Bright: Skies 1.0.0",
+            "behavior_packs/Mobs BP Mobs BP 2.0.0",
+            "resource_packs/Mobs RP Mobs RP 2.0.0",
+        ];
         assert_eq!(show(&game), all);
         assert!(game.join("resource_packs/Bright Skies/textures/a.png").is_file());
 
-        let update = write("two.mcpack", zip(&[("manifest.json", manifest("Bright", "a", "[1, 1, 0]", "resources").as_bytes())]));
+        let update = write(
+            "two.mcpack",
+            zip(&[("manifest.json", manifest("Bright", "a", "[1, 1, 0]", "resources").as_bytes())]),
+        );
         assert_eq!(add_to(&game, &[update], &directories).unwrap(), 1);
         assert_eq!(show(&game)[0], "resource_packs/Bright Bright 1.1.0");
         assert_eq!(std::fs::read_dir(recently_deleted::folder(&directories)).unwrap().count(), 1);
 
         delete_from(&game, "resource_packs/Bright", &directories).unwrap();
         assert_eq!(show(&game), all[1..]);
-        for wrong in ["resource_packs", "../com.mojang", "worlds/x", "resource_packs/../resource_packs/Mobs RP", ""] {
+        for wrong in [
+            "resource_packs",
+            "../com.mojang",
+            "worlds/x",
+            "resource_packs/../resource_packs/Mobs RP",
+            "",
+        ] {
             assert!(delete_from(&game, wrong, &directories).is_err(), "{wrong}");
         }
         assert_eq!(show(&game), all[1..]);
@@ -441,6 +574,9 @@ pub(crate) mod tests {
 
     #[test]
     fn comments_are_not_in_text() {
-        assert_eq!(without_comments(r#"{"a": "http://x \" /* y */", /* b */ "c": 1} // d"#), r#"{"a": "http://x \" /* y */",  "c": 1} "#);
+        assert_eq!(
+            without_comments(r#"{"a": "http://x \" /* y */", /* b */ "c": 1} // d"#),
+            r#"{"a": "http://x \" /* y */",  "c": 1} "#
+        );
     }
 }

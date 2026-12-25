@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use futures::{StreamExt, channel::mpsc};
 use gilrs::{Axis, Button, EventType, Gilrs};
-use gpui::{App, KeyUpEvent, Keystroke, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, Window, point, px};
+use gpui::{
+    App, KeyUpEvent, Keystroke, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, Window, point, px,
+};
 
 use crate::{Backwards, OpenSettings};
 
@@ -109,7 +111,9 @@ impl Held {
                 due.push(press);
             }
         }
-        if let Some((value, next)) = &mut self.scroll && *next <= now {
+        if let Some((value, next)) = &mut self.scroll
+            && *next <= now
+        {
             *next = now + SCROLL_REPEAT;
             due.push(Press::Scroll(*value));
         }
@@ -118,7 +122,11 @@ impl Held {
 
     /// How long until something has to be repeated. `None` waits for the controller.
     fn wait(&self, now: Instant) -> Option<Duration> {
-        let next = [self.pad.map(|held| held.2), self.stick.map(|held| held.2), self.scroll.map(|held| held.1)];
+        let next = [
+            self.pad.map(|held| held.2),
+            self.stick.map(|held| held.2),
+            self.scroll.map(|held| held.1),
+        ];
         next.into_iter().flatten().min().map(|next| next.saturating_duration_since(now))
     }
 }
@@ -162,7 +170,8 @@ pub fn start(cx: &mut App) {
                 });
             });
         }
-    }).detach();
+    })
+    .detach();
 }
 
 fn handle(press: Press, window: &mut Window, cx: &mut App) {
@@ -173,12 +182,15 @@ fn handle(press: Press, window: &mut Window, cx: &mut App) {
         Press::Right => step("right", "tab", window, cx),
         Press::Scroll(amount) => {
             let size = window.viewport_size();
-            window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent {
-                position: point(size.width / 2.0, size.height / 2.0),
-                delta: ScrollDelta::Pixels(point(px(0.0), px(amount * SCROLL_STEP))),
-                modifiers: Modifiers::default(),
-                touch_phase: TouchPhase::Moved,
-            }), cx);
+            window.dispatch_event(
+                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position: point(size.width / 2.0, size.height / 2.0),
+                    delta: ScrollDelta::Pixels(point(px(0.0), px(amount * SCROLL_STEP))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                }),
+                cx,
+            );
         },
         Press::Select => select(window, cx),
         // Closes a menu or dialog. With none open, it goes back a page.
@@ -213,7 +225,9 @@ fn select(window: &mut Window, cx: &mut App) {
         key("enter", window, cx);
     } else if is_inside("Select", window) {
         key("down", window, cx);
-    } else if !is_inside("Input", window) && let Ok(keystroke) = Keystroke::parse("space") {
+    } else if !is_inside("Input", window)
+        && let Ok(keystroke) = Keystroke::parse("space")
+    {
         window.dispatch_keystroke(keystroke.clone(), cx);
         // The press counts when the key comes back up.
         window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);

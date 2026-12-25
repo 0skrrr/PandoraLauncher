@@ -6,13 +6,21 @@
 
 use std::{io::Write, path::PathBuf, sync::Arc};
 
-use bridge::{modal_action::{ModalAction, ProgressTrackerFinishType}, safe_path::SafePath};
+use bridge::{
+    modal_action::{ModalAction, ProgressTrackerFinishType},
+    safe_path::SafePath,
+};
 use futures::stream::{self, StreamExt, TryStreamExt};
 use indexmap::IndexMap;
 use md5::Md5;
 use reqwest::{Client, Url};
 use rustc_hash::FxHashMap;
-use schema::{curseforge::{CurseforgeFile, CurseforgeGetFilesRequest}, modification::ModrinthModpackFileDownload, modrinth::ModrinthHashes, mrpack::ModrinthIndexJson};
+use schema::{
+    curseforge::{CurseforgeFile, CurseforgeGetFilesRequest, CurseforgeHashAlgo},
+    modification::ModrinthModpackFileDownload,
+    modrinth::ModrinthHashes,
+    mrpack::ModrinthIndexJson,
+};
 use serde::{Deserialize, de::DeserializeOwned};
 use sha1::{Digest, Sha1};
 use sha2::{Sha256, Sha512};
@@ -140,9 +148,15 @@ impl Metafile {
     /// there too, turned off.
     fn target(&self, metafile: &SafePath) -> Result<SafePath, String> {
         let is_name = SafePath::new(&self.filename).is_some_and(|path| path.file_name() == Some(&*self.filename));
-        let path = is_name.then(|| metafile.with_file_name(&self.filename)).flatten()
+        let path = is_name
+            .then(|| metafile.with_file_name(&self.filename))
+            .flatten()
             .ok_or_else(|| format!("The pack has a file with a name that isn't allowed: {}", self.filename))?;
-        Ok(if self.option.optional && !self.option.default { path.with_added_extension("disabled") } else { path })
+        Ok(if self.option.optional && !self.option.default {
+            path.with_added_extension("disabled")
+        } else {
+            path
+        })
     }
 }
 
@@ -154,7 +168,12 @@ enum PackFile {
 
 fn parse<T: DeserializeOwned>(name: &str, bytes: &[u8]) -> Result<T, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| format!("{name} isn't text"))?;
-    toml::from_str(text).map_err(|err| format!("{name} can't be read. A link has to lead to the file itself, not to a page that shows it. {}", err.message()))
+    toml::from_str(text).map_err(|err| {
+        format!(
+            "{name} can't be read. A link has to lead to the file itself, not to a page that shows it. {}",
+            err.message()
+        )
+    })
 }
 
 /// An empty hash is what packwiz writes if it's told not to keep hashes.
@@ -167,10 +186,14 @@ fn check(name: &str, bytes: &[u8], format: &str, hash: &str) -> Result<(), Strin
         "sha512" => hex::encode(Sha512::digest(bytes)),
         "sha1" => hex::encode(Sha1::digest(bytes)),
         "md5" => hex::encode(Md5::digest(bytes)),
-        "murmur2" => crate::export::murmur2_32(bytes).to_string(),
+        "murmur2" => crate::fs::curseforge_hash(bytes).to_string(),
         _ => return Err(format!("{name} has an unknown kind of hash: {format}")),
     };
-    if actual.eq_ignore_ascii_case(hash) { Ok(()) } else { Err(format!("{name} isn't the file that the pack means, because its hash is different")) }
+    if actual.eq_ignore_ascii_case(hash) {
+        Ok(())
+    } else {
+        Err(format!("{name} isn't the file that the pack means, because its hash is different"))
+    }
 }
 
 fn safe_path(path: &str) -> Result<SafePath, String> {
@@ -180,13 +203,19 @@ fn safe_path(path: &str) -> Result<SafePath, String> {
 async fn download(client: &Client, url: Url) -> Result<Vec<u8>, String> {
     let name = url.path_segments().and_then(|mut path| path.next_back()).unwrap_or_default().to_string();
     let no_answer = |_| format!("The server doesn't answer when asked for {name}");
-    let mut response = tokio::time::timeout(TIMEOUT, client.get(url).send()).await.map_err(no_answer)?
+    let mut response = tokio::time::timeout(TIMEOUT, client.get(url).send())
+        .await
+        .map_err(no_answer)?
         .map_err(|_| format!("{name} can't be downloaded"))?;
     if !response.status().is_success() {
         return Err(format!("The server answered {} when asked for {name}", response.status()));
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = tokio::time::timeout(TIMEOUT, response.chunk()).await.map_err(no_answer)?.map_err(|err| err.without_url().to_string())? {
+    while let Some(chunk) = tokio::time::timeout(TIMEOUT, response.chunk())
+        .await
+        .map_err(no_answer)?
+        .map_err(|err| err.without_url().to_string())?
+    {
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
@@ -203,13 +232,20 @@ impl Reader<'_> {
     /// Reads a file of the pack. `path` is seen from the folder that `pack.toml` is in.
     async fn read(&self, path: &SafePath) -> Result<Vec<u8>, String> {
         match &self.root {
-            PackwizRoot::Folder(folder) => tokio::fs::read(path.to_path(folder)).await.map_err(|err| format!("{} can't be read: {err}", path.as_str())),
+            PackwizRoot::Folder(folder) => tokio::fs::read(path.to_path(folder))
+                .await
+                .map_err(|err| format!("{} can't be read: {err}", path.as_str())),
             PackwizRoot::Link(url) => download(&self.client, link_to(url, path)).await,
         }
     }
 
     /// Reads the files in the index, and looks up the ones that are somewhere else.
-    async fn files(&self, folder: Option<&SafePath>, index: Index, modal_action: &ModalAction) -> Result<Vec<PackFile>, String> {
+    async fn files(
+        &self,
+        folder: Option<&SafePath>,
+        index: Index,
+        modal_action: &ModalAction,
+    ) -> Result<Vec<PackFile>, String> {
         let tracker = modal_action.push_tracker("Reading the pack".into());
         tracker.set_total(index.files.len());
         let format = index.hash_format.as_str();
@@ -222,7 +258,10 @@ impl Reader<'_> {
                 tracker.add_count(1);
                 Ok::<_, String>((entry, path, bytes))
             }
-        })).buffered(AT_ONCE).try_collect().await?;
+        }))
+        .buffered(AT_ONCE)
+        .try_collect()
+        .await?;
         tracker.set_finished(ProgressTrackerFinishType::Normal);
 
         let mut files = Vec::new();
@@ -248,7 +287,10 @@ impl Reader<'_> {
                 tracker.add_count(1);
                 Ok::<_, String>(file.ok_or_else(|| metafile.name.unwrap_or(metafile.filename)))
             }
-        })).buffered(AT_ONCE).try_collect().await?;
+        }))
+        .buffered(AT_ONCE)
+        .try_collect()
+        .await?;
         tracker.set_finished(ProgressTrackerFinishType::Normal);
 
         let mut blocked = Vec::new();
@@ -266,32 +308,65 @@ impl Reader<'_> {
         Ok(files)
     }
 
-    async fn curseforge_files(&self, metafiles: &[(SafePath, Metafile)]) -> Result<FxHashMap<u32, CurseforgeFile>, String> {
-        let file_ids: Vec<_> = metafiles.iter().filter(|(_, metafile)| metafile.download.url.is_none())
-            .filter_map(|(_, metafile)| Some(metafile.update.curseforge.as_ref()?.file_id)).collect();
+    async fn curseforge_files(
+        &self,
+        metafiles: &[(SafePath, Metafile)],
+    ) -> Result<FxHashMap<u32, CurseforgeFile>, String> {
+        let file_ids: Vec<_> = metafiles
+            .iter()
+            .filter(|(_, metafile)| metafile.download.url.is_none())
+            .filter_map(|(_, metafile)| Some(metafile.update.curseforge.as_ref()?.file_id))
+            .collect();
         if file_ids.is_empty() {
             return Ok(FxHashMap::default());
         }
-        let files = self.backend.meta.fetch(CurseforgeGetFilesMetadataItem(&CurseforgeGetFilesRequest { file_ids })).await
+        let files = self
+            .backend
+            .meta
+            .fetch(CurseforgeGetFilesMetadataItem(&CurseforgeGetFilesRequest { file_ids }))
+            .await
             .map_err(|err| format!("CurseForge can't be asked for the mods: {err}"))?;
         Ok(files.data.iter().map(|file| (file.id, file.clone())).collect())
     }
 
     /// `None` if the author doesn't allow downloading the file outside of CurseForge's website.
-    async fn find(&self, target: &SafePath, metafile: &Metafile, curseforge: &FxHashMap<u32, CurseforgeFile>) -> Result<Option<PackFile>, String> {
-        let file = |url: &Arc<str>, sha1: &Arc<str>, size: usize| PackFile::Download(ModrinthModpackFileDownload {
-            path: target.as_str().into(),
-            hashes: ModrinthHashes { sha1: sha1.clone(), sha512: None },
-            env: None,
-            downloads: [url.clone()].into(),
-            file_size: size,
-        });
+    async fn find(
+        &self,
+        target: &SafePath,
+        metafile: &Metafile,
+        curseforge: &FxHashMap<u32, CurseforgeFile>,
+    ) -> Result<Option<PackFile>, String> {
+        let file = |url: &Arc<str>, sha1: &Arc<str>, size: usize| {
+            PackFile::Download(ModrinthModpackFileDownload {
+                path: target.as_str().into(),
+                hashes: ModrinthHashes {
+                    sha1: sha1.clone(),
+                    sha512: None,
+                },
+                env: None,
+                downloads: [url.clone()].into(),
+                file_size: size,
+            })
+        };
         let name = &metafile.filename;
         let Some(url) = &metafile.download.url else {
-            let id = metafile.update.curseforge.as_ref().ok_or_else(|| format!("The pack doesn't say where {name} is"))?.file_id;
+            let id = metafile
+                .update
+                .curseforge
+                .as_ref()
+                .ok_or_else(|| format!("The pack doesn't say where {name} is"))?
+                .file_id;
             let found = curseforge.get(&id).ok_or_else(|| format!("{name} isn't on CurseForge anymore"))?;
-            let sha1 = found.hashes.iter().find(|hash| hash.algo == 1).map(|hash| &hash.value);
-            return Ok(found.download_url.as_ref().zip(sha1).map(|(url, sha1)| file(url, sha1, found.file_length as usize)));
+            let sha1 = found
+                .hashes
+                .iter()
+                .find(|hash| hash.algo == CurseforgeHashAlgo::Sha1)
+                .map(|hash| &hash.value);
+            return Ok(found
+                .download_url
+                .as_ref()
+                .zip(sha1)
+                .map(|(url, sha1)| file(url, sha1, found.file_length as usize)));
         };
 
         // Modrinth knows the hash that Pandora keeps downloads under, so what's there isn't downloaded again.
@@ -333,7 +408,10 @@ fn link_to(pack: &Url, path: &SafePath) -> Url {
 /// The pack as the index of a `.mrpack`, without files.
 fn mrpack_index(pack: &PackToml) -> Result<ModrinthIndexJson, String> {
     let mut dependencies = IndexMap::new();
-    let minecraft = pack.versions.get("minecraft").ok_or("The pack doesn't say which Minecraft version it's for")?;
+    let minecraft = pack
+        .versions
+        .get("minecraft")
+        .ok_or("The pack doesn't say which Minecraft version it's for")?;
     dependencies.insert("minecraft".into(), minecraft.clone());
     for (loader, version) in &pack.versions {
         match loader.as_str() {
@@ -347,7 +425,11 @@ fn mrpack_index(pack: &PackToml) -> Result<ModrinthIndexJson, String> {
         format_version: 1,
         game: "minecraft".into(),
         version_id: pack.version.clone().unwrap_or_default(),
-        name: pack.name.clone().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "Shared pack".into()),
+        name: pack
+            .name
+            .clone()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| "Shared pack".into()),
         summary: None,
         files: [].into(),
         dependencies,
@@ -375,7 +457,13 @@ fn write_mrpack(path: PathBuf, mut index: ModrinthIndexJson, files: Vec<PackFile
 }
 
 /// Writes the pack to `fetched`, or gives `None` if it's still the `known` one.
-pub async fn fetch(backend: &BackendState, root: PackwizRoot, mut fetched: Fetched, known: Option<&str>, modal_action: &ModalAction) -> Result<Option<Fetched>, String> {
+pub async fn fetch(
+    backend: &BackendState,
+    root: PackwizRoot,
+    mut fetched: Fetched,
+    known: Option<&str>,
+    modal_action: &ModalAction,
+) -> Result<Option<Fetched>, String> {
     let clients = &backend.http_client_provider;
     let client = match &root {
         // Only this computer is allowed without https.
@@ -399,7 +487,9 @@ pub async fn fetch(backend: &BackendState, root: PackwizRoot, mut fetched: Fetch
     let files = reader.files(folder.as_ref(), index, modal_action).await?;
 
     let path = fetched.path.clone();
-    tokio::task::spawn_blocking(move || write_mrpack(path, mrpack, files)).await.map_err(|err| err.to_string())??;
+    tokio::task::spawn_blocking(move || write_mrpack(path, mrpack, files))
+        .await
+        .map_err(|err| err.to_string())??;
     Ok(Some(fetched))
 }
 
@@ -433,7 +523,8 @@ mod tests {
     #[test]
     fn metafiles() {
         let metafile = |text: &str| parse::<Metafile>("x", text.as_bytes()).unwrap();
-        let sodium = metafile(r#"
+        let sodium = metafile(
+            r#"
 name = "Sodium"
 filename = "sodium.jar"
 side = "client"
@@ -445,27 +536,54 @@ hash = "12"
 [update.modrinth]
 mod-id = "AANobbMI"
 version = "x"
-"#);
+"#,
+        );
         let path = SafePath::new("mods/sodium.pw.toml").unwrap();
         assert_eq!(sodium.target(&path).unwrap().as_str(), "mods/sodium.jar");
         assert_eq!(&*sodium.update.modrinth.as_ref().unwrap().version, "x");
 
-        let jei = |option: &str| metafile(&format!("filename = \"jei.jar\"\nside = \"\"\n[download]\nmode = \"metadata:curseforge\"\nhash-format = \"sha1\"\nhash = \"1\"\n[update.curseforge]\nfile-id = 5\nproject-id = 238222\n{option}"));
+        let jei = |option: &str| {
+            metafile(&format!(
+                "filename = \"jei.jar\"\nside = \"\"\n[download]\nmode = \"metadata:curseforge\"\nhash-format = \"sha1\"\nhash = \"1\"\n[update.curseforge]\nfile-id = 5\nproject-id = 238222\n{option}"
+            ))
+        };
         assert_eq!(jei("").update.curseforge.as_ref().unwrap().file_id, 5);
         assert_eq!(jei("").side, Side::Both);
         assert_eq!(jei("[option]\noptional = true").target(&path).unwrap().as_str(), "mods/jei.jar.disabled");
-        assert_eq!(jei("[option]\noptional = true\ndefault = true").target(&path).unwrap().as_str(), "mods/jei.jar");
+        assert_eq!(
+            jei("[option]\noptional = true\ndefault = true").target(&path).unwrap().as_str(),
+            "mods/jei.jar"
+        );
         for wrong in ["../evil.jar", "a/b.jar", ""] {
-            assert!(Metafile { filename: wrong.into(), ..jei("") }.target(&path).is_err(), "{wrong}");
+            assert!(
+                Metafile {
+                    filename: wrong.into(),
+                    ..jei("")
+                }
+                .target(&path)
+                .is_err(),
+                "{wrong}"
+            );
         }
     }
 
     #[test]
     fn versions() {
-        let index = |versions: &str| mrpack_index(&parse("x", format!("name = \"A\"\n[index]\nfile = \"index.toml\"\n[versions]\n{versions}").as_bytes()).unwrap());
+        let index = |versions: &str| {
+            mrpack_index(
+                &parse(
+                    "x",
+                    format!("name = \"A\"\n[index]\nfile = \"index.toml\"\n[versions]\n{versions}").as_bytes(),
+                )
+                .unwrap(),
+            )
+        };
         let fabric = index("minecraft = \"1.21.1\"\nfabric = \"0.16.0\"").unwrap();
         assert_eq!(&*fabric.dependencies["fabric-loader"], "0.16.0");
-        assert_eq!(&*index("minecraft = \"1.21.1\"\nneoforge = \"21.1.1\"").unwrap().dependencies["neoforge"], "21.1.1");
+        assert_eq!(
+            &*index("minecraft = \"1.21.1\"\nneoforge = \"21.1.1\"").unwrap().dependencies["neoforge"],
+            "21.1.1"
+        );
         assert!(index("minecraft = \"1.21.1\"\nquilt = \"0.1\"").is_err());
         assert!(index("fabric = \"0.16.0\"").is_err());
     }

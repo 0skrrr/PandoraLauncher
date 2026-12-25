@@ -1,8 +1,6 @@
 use schema::{
     backend_config::BackendConfig,
-    instance::{
-        InstanceConfiguration, InstanceJvmFlagsConfiguration, is_default_linux_wrapper_configuration,
-    },
+    instance::{InstanceConfiguration, InstanceJvmFlagsConfiguration, is_default_linux_wrapper_configuration},
 };
 
 pub fn apply_global_launch_defaults(instance: &mut InstanceConfiguration, global: &BackendConfig) {
@@ -70,12 +68,20 @@ mod tests {
 
     #[test]
     fn options_for_every_instance() {
-        let wrapper = |enabled, flags: &str| Some(InstanceWrapperCommandConfiguration { enabled, flags: flags.into() });
+        let wrapper = |enabled, flags: &str| {
+            Some(InstanceWrapperCommandConfiguration {
+                enabled,
+                flags: flags.into(),
+            })
+        };
         let global = BackendConfig {
             launch_options: LaunchOptions {
                 sandbox: true,
                 wrapper_command: wrapper(true, "global"),
-                linux_wrapper: Some(InstanceLinuxWrapperConfiguration { use_gamemode: true, ..Default::default() }),
+                linux_wrapper: Some(InstanceLinuxWrapperConfiguration {
+                    use_gamemode: true,
+                    ..Default::default()
+                }),
             },
             ..Default::default()
         };
@@ -88,7 +94,10 @@ mod tests {
         plain.wrapper_command = wrapper(false, "old");
         let mut own = plain.clone();
         own.wrapper_command = wrapper(true, "own");
-        own.linux_wrapper = Some(InstanceLinuxWrapperConfiguration { use_mangohud: true, ..Default::default() });
+        own.linux_wrapper = Some(InstanceLinuxWrapperConfiguration {
+            use_mangohud: true,
+            ..Default::default()
+        });
 
         let mut unchanged = plain.clone();
         apply_global_launch_defaults(&mut unchanged, &BackendConfig::default());

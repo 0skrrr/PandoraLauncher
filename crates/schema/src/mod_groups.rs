@@ -28,7 +28,10 @@ pub fn move_mods(groups: &mut Vec<ModGroup>, mods: BTreeSet<String>, to: Option<
     };
     match groups.iter_mut().find(|group| group.name == to) {
         Some(group) => group.mods.extend(mods),
-        None => groups.push(ModGroup { name: to.to_string(), mods }),
+        None => groups.push(ModGroup {
+            name: to.to_string(),
+            mods,
+        }),
     }
 }
 
@@ -57,7 +60,10 @@ mod tests {
     }
 
     fn show(groups: &[ModGroup]) -> Vec<String> {
-        groups.iter().map(|group| format!("{}: {}", group.name, group.mods.iter().cloned().collect::<Vec<_>>().join(" "))).collect()
+        groups
+            .iter()
+            .map(|group| format!("{}: {}", group.name, group.mods.iter().cloned().collect::<Vec<_>>().join(" ")))
+            .collect()
     }
 
     #[test]

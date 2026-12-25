@@ -63,7 +63,13 @@ pub struct ThemeExtras {
 impl Default for ThemeExtras {
     /// What a theme without these tokens gets: the original Pandora look.
     fn default() -> Self {
-        Self { font_display: None, border_width: 1.0, pixel_step: 0.0, icon_set: IconSet::Line, tokens: BTreeMap::new() }
+        Self {
+            font_display: None,
+            border_width: 1.0,
+            pixel_step: 0.0,
+            icon_set: IconSet::Line,
+            tokens: BTreeMap::new(),
+        }
     }
 }
 
@@ -156,7 +162,10 @@ pub fn parse_theme_file(source: &str, fallback_name: &str) -> Vec<FileTheme> {
             } else {
                 None
             };
-            sections.push(Section { mode, tokens: Vec::new() });
+            sections.push(Section {
+                mode,
+                tokens: Vec::new(),
+            });
         } else if let Some(heading) = line.strip_prefix("# ") {
             if title.is_none() {
                 title = Some(heading.trim().to_string());
@@ -190,7 +199,10 @@ pub fn parse_theme_file(source: &str, fallback_name: &str) -> Vec<FileTheme> {
 
     if has_dark || has_light {
         let mut themes = Vec::new();
-        for (present, mode, suffix) in [(has_dark, ThemeMode::Dark, "Dark"), (has_light, ThemeMode::Light, "Light")] {
+        for (present, mode, suffix) in [
+            (has_dark, ThemeMode::Dark, "Dark"),
+            (has_light, ThemeMode::Light, "Light"),
+        ] {
             if present {
                 themes.push(build_theme(format!("{title} {suffix}"), mode, collect(Some(mode))));
             }
@@ -208,40 +220,159 @@ pub fn parse_theme_file(source: &str, fallback_name: &str) -> Vec<FileTheme> {
 
 /// Which widget colours each design token fills in.
 const DESIGN_TOKENS: &[(&str, &[&str])] = &[
-    ("bg", &["background", "list.background", "table.background", "tab.active.background", "tiles.background"]),
-    ("bg-elevated", &[
-        "popover.background", "group_box.background", "accordion.background", "secondary.background",
-        "button.background", "button.secondary.background", "button.info.background", "list.head.background", "table.head.background",
-        "table.foot.background", "description_list.label.background", "tab_bar.background", "tab_bar.segmented.background",
-    ]),
-    ("bg-sunken", &["muted.background", "list.even.background", "table.even.background", "skeleton.background", "switch.background", "scrollbar.background"]),
+    (
+        "bg",
+        &[
+            "background",
+            "list.background",
+            "table.background",
+            "tab.active.background",
+            "tiles.background",
+        ],
+    ),
+    (
+        "bg-elevated",
+        &[
+            "popover.background",
+            "group_box.background",
+            "accordion.background",
+            "secondary.background",
+            "button.background",
+            "button.secondary.background",
+            "button.info.background",
+            "list.head.background",
+            "table.head.background",
+            "table.foot.background",
+            "description_list.label.background",
+            "tab_bar.background",
+            "tab_bar.segmented.background",
+        ],
+    ),
+    (
+        "bg-sunken",
+        &[
+            "muted.background",
+            "list.even.background",
+            "table.even.background",
+            "skeleton.background",
+            "switch.background",
+            "scrollbar.background",
+        ],
+    ),
     ("sidebar", &["sidebar.background", "title_bar.background", "status_bar.background"]),
-    ("bg-hover", &[
-        "accent.background", "secondary.hover.background", "button.hover.background", "button.secondary.hover.background", "button.info.hover.background",
-        "list.hover.background", "table.hover.background", "sidebar.accent.background", "drop_target.background",
-    ]),
-    ("bg-active", &[
-        "secondary.active.background", "button.active.background", "button.secondary.active.background", "button.info.active.background",
-        "list.active.background", "table.active.background",
-    ]),
-    ("text", &[
-        "foreground", "popover.foreground", "secondary.foreground", "button.foreground", "button.secondary.foreground", "button.info.foreground",
-        "accent.foreground", "sidebar.foreground", "sidebar.accent.foreground", "tab.active.foreground", "table.head.foreground",
-        "table.foot.foreground", "group_box.foreground", "group_box.title.foreground", "caret", "slider.thumb.background",
-    ]),
-    ("text-muted", &["muted.foreground", "tab.foreground", "description_list.label.foreground"]),
+    (
+        "bg-hover",
+        &[
+            "accent.background",
+            "secondary.hover.background",
+            "button.hover.background",
+            "button.secondary.hover.background",
+            "button.info.hover.background",
+            "list.hover.background",
+            "table.hover.background",
+            "sidebar.accent.background",
+            "drop_target.background",
+        ],
+    ),
+    (
+        "bg-active",
+        &[
+            "secondary.active.background",
+            "button.active.background",
+            "button.secondary.active.background",
+            "button.info.active.background",
+            "list.active.background",
+            "table.active.background",
+        ],
+    ),
+    (
+        "text",
+        &[
+            "foreground",
+            "popover.foreground",
+            "secondary.foreground",
+            "button.foreground",
+            "button.secondary.foreground",
+            "button.info.foreground",
+            "accent.foreground",
+            "sidebar.foreground",
+            "sidebar.accent.foreground",
+            "tab.active.foreground",
+            "table.head.foreground",
+            "table.foot.foreground",
+            "group_box.foreground",
+            "group_box.title.foreground",
+            "caret",
+            "slider.thumb.background",
+        ],
+    ),
+    (
+        "text-muted",
+        &[
+            "muted.foreground",
+            "tab.foreground",
+            "description_list.label.foreground",
+        ],
+    ),
     ("text-faint", &["scrollbar.thumb.background"]),
-    ("border", &["border", "sidebar.border", "title_bar.border", "status_bar.border", "table.row.border", "window.border"]),
-    ("border-strong", &["input.border", "slider.background", "list.active.border", "table.active.border", "drag.border", "scrollbar.thumb.hover.background"]),
-    ("accent", &[
-        "primary.background", "button.primary.background", "progress.bar.background", "sidebar.primary.background",
-        "switch.thumb.background", "button.success.background",
-    ]),
-    ("accent-hover", &["primary.hover.background", "button.primary.hover.background", "button.success.hover.background"]),
-    ("accent-shade", &["primary.active.background", "button.primary.active.background", "button.success.active.background"]),
-    ("accent-text", &[
-        "primary.foreground", "button.primary.foreground", "sidebar.primary.foreground", "button.success.foreground",
-    ]),
+    (
+        "border",
+        &[
+            "border",
+            "sidebar.border",
+            "title_bar.border",
+            "status_bar.border",
+            "table.row.border",
+            "window.border",
+        ],
+    ),
+    (
+        "border-strong",
+        &[
+            "input.border",
+            "slider.background",
+            "list.active.border",
+            "table.active.border",
+            "drag.border",
+            "scrollbar.thumb.hover.background",
+        ],
+    ),
+    (
+        "accent",
+        &[
+            "primary.background",
+            "button.primary.background",
+            "progress.bar.background",
+            "sidebar.primary.background",
+            "switch.thumb.background",
+            "button.success.background",
+        ],
+    ),
+    (
+        "accent-hover",
+        &[
+            "primary.hover.background",
+            "button.primary.hover.background",
+            "button.success.hover.background",
+        ],
+    ),
+    (
+        "accent-shade",
+        &[
+            "primary.active.background",
+            "button.primary.active.background",
+            "button.success.active.background",
+        ],
+    ),
+    (
+        "accent-text",
+        &[
+            "primary.foreground",
+            "button.primary.foreground",
+            "sidebar.primary.foreground",
+            "button.success.foreground",
+        ],
+    ),
     ("success", &["success.background", "base.green", "chart.1", "chart_bullish"]),
     ("success-soft", &["base.green.light"]),
     ("warning", &["warning.background", "base.yellow", "chart.3"]),
@@ -272,7 +403,12 @@ fn build_theme(name: String, mode: ThemeMode, tokens: BTreeMap<String, String>) 
     }
     // Hover and active shades fall back to the accent itself.
     if let Some(accent) = tokens.get("accent").and_then(|v| parse_color(v)) {
-        for target in ["primary.hover.background", "button.primary.hover.background", "primary.active.background", "button.primary.active.background"] {
+        for target in [
+            "primary.hover.background",
+            "button.primary.hover.background",
+            "primary.active.background",
+            "button.primary.active.background",
+        ] {
             colors.entry(target.to_string()).or_insert(accent.clone().into());
         }
     }
@@ -293,7 +429,11 @@ fn build_theme(name: String, mode: ThemeMode, tokens: BTreeMap<String, String>) 
     config.insert("colors".into(), colors.into());
     let mut config: ThemeConfig = serde_json::from_value(config.into()).unwrap_or_else(|err| {
         log::warn!("Theme {name} has a colour gpui-component can't read: {err}");
-        ThemeConfig { name: name.clone().into(), mode, ..Default::default() }
+        ThemeConfig {
+            name: name.clone().into(),
+            mode,
+            ..Default::default()
+        }
     });
 
     config.radius = px("radius").or(px("radius-sm")).map(|r| r.round().max(0.0) as usize);
@@ -303,7 +443,9 @@ fn build_theme(name: String, mode: ThemeMode, tokens: BTreeMap<String, String>) 
     config.shadow = if pixel {
         Some(false)
     } else {
-        tokens.get("shadow").map(|v| !matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "false" | "no"))
+        tokens
+            .get("shadow")
+            .map(|v| !matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "false" | "no"))
     };
     config.font_family = font("font-body");
     config.mono_font_family = font("font-mono");
@@ -321,7 +463,10 @@ fn build_theme(name: String, mode: ThemeMode, tokens: BTreeMap<String, String>) 
         tokens,
     };
 
-    FileTheme { config: Rc::new(config), extras }
+    FileTheme {
+        config: Rc::new(config),
+        extras,
+    }
 }
 
 /// Reads `12px`, `12` or `1.5px` as a number of pixels.
@@ -405,7 +550,15 @@ mod tests {
             .flat_map(|source| parse_theme_file(source, "x"))
             .map(|t| t.config.name.to_string())
             .collect();
-        assert_eq!(names, ["Pandora Dark", "Pandora Light", "Pandora Clean Dark", "Pandora Clean Light"]);
+        assert_eq!(
+            names,
+            [
+                "Pandora Dark",
+                "Pandora Light",
+                "Pandora Clean Dark",
+                "Pandora Clean Light"
+            ]
+        );
         assert!(names.iter().any(|name| name == crate::interface_config::DEFAULT_THEME));
 
         let dark = &parse_theme_file(BUILT_IN[0], "x")[0];

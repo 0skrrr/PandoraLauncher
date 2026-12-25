@@ -3,7 +3,13 @@
 //! the instance. `skin_names` finds out whose skin it is. All of it is also kept in the synced
 //! folder, for the user's other computers.
 
-use std::{collections::{BTreeMap, BTreeSet}, fs::DirEntry, path::Path, sync::Arc, time::{Duration, SystemTime}};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::DirEntry,
+    path::Path,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 use bridge::skins_met::SkinMet;
 use image::GenericImageView;
@@ -26,28 +32,35 @@ pub const NAMES: &str = "skin_names.json";
 /// Every skin and cape that this computer or another one downloaded.
 pub fn files(directories: &LauncherDirectories) -> impl Iterator<Item = (String, DirEntry, SystemTime)> {
     let mut seen = BTreeSet::new();
-    files_in(&directories.assets_root_dir.join("skins")).chain(files_in(&directories.own_synced_dir.join(SYNCED)))
+    files_in(&directories.assets_root_dir.join("skins"))
+        .chain(files_in(&directories.own_synced_dir.join(SYNCED)))
         .filter(move |(name, ..)| seen.insert(name.clone()))
 }
 
 /// The files in `folder`, which are in folders named after the start of their name.
 fn files_in(folder: &Path) -> impl Iterator<Item = (String, DirEntry, SystemTime)> + use<> {
     let folders = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    folders.flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten()).filter_map(|file| {
-        let metadata = file.metadata().ok().filter(|metadata| metadata.is_file())?;
-        Some((file.file_name().into_string().ok()?, file, metadata.modified().ok()?))
-    })
+    folders
+        .flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten())
+        .filter_map(|file| {
+            let metadata = file.metadata().ok().filter(|metadata| metadata.is_file())?;
+            Some((file.file_name().into_string().ok()?, file, metadata.modified().ok()?))
+        })
 }
 
 pub fn load<T: Default + DeserializeOwned>(path: &Path) -> T {
     if !path.exists() {
         return T::default();
     }
-    crate::fs::read_json(path).inspect_err(|err| log::error!("Can't read {}: {err:?}", path.display())).unwrap_or_default()
+    crate::fs::read_json(path)
+        .inspect_err(|err| log::error!("Can't read {}: {err:?}", path.display()))
+        .unwrap_or_default()
 }
 
 pub fn save(path: &Path, value: &impl Serialize) {
-    let result = serde_json::to_vec(value).map_err(std::io::Error::other).and_then(|bytes| crate::fs::write_safe(path, &bytes));
+    let result = serde_json::to_vec(value)
+        .map_err(std::io::Error::other)
+        .and_then(|bytes| crate::fs::write_safe(path, &bytes));
     if let Err(err) = result {
         log::error!("Can't write {}: {err}", path.display());
     }
@@ -56,7 +69,9 @@ pub fn save(path: &Path, value: &impl Serialize) {
 /// Remembers that the skins downloaded in the last `played` are from this instance.
 pub fn collect(directories: &LauncherDirectories, instance: &str, played: Duration) {
     // Some file systems only keep whole seconds, and so does the play time.
-    let Some(started) = SystemTime::now().checked_sub(played + Duration::from_secs(2)) else { return };
+    let Some(started) = SystemTime::now().checked_sub(played + Duration::from_secs(2)) else {
+        return;
+    };
     let _guard = WRITING.lock();
     let path = directories.root_launcher_dir.join(INSTANCES);
     let mut instances: Instances = load(&path);
@@ -78,16 +93,18 @@ pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
     let [own, synced] = [&directories.root_launcher_dir, &directories.own_synced_dir];
     let instances = merge_instances([load(&own.join(INSTANCES)), load(&synced.join(INSTANCES))]);
     let names = merge_names([load(&own.join(NAMES)), load(&synced.join(NAMES))]);
-    let mut skins: Vec<_> = files(directories).filter_map(|(name, file, seen)| {
-        let bytes = std::fs::read(file.path()).ok()?;
-        is_skin(&bytes).then(|| SkinMet {
-            skin: UniqueBytes::new(&bytes),
-            path: file.path().into(),
-            seen,
-            instance: instances.get(&name).cloned(),
-            players: names.get(&name).into_iter().flatten().cloned().collect(),
+    let mut skins: Vec<_> = files(directories)
+        .filter_map(|(name, file, seen)| {
+            let bytes = std::fs::read(file.path()).ok()?;
+            is_skin(&bytes).then(|| SkinMet {
+                skin: UniqueBytes::new(&bytes),
+                path: file.path().into(),
+                seen,
+                instance: instances.get(&name).cloned(),
+                players: names.get(&name).into_iter().flatten().cloned().collect(),
+            })
         })
-    }).collect();
+        .collect();
     skins.sort_by(|a, b| b.seen.cmp(&a.seen).then_with(|| a.path.cmp(&b.path)));
     skins
 }
@@ -95,11 +112,14 @@ pub fn list(directories: &LauncherDirectories) -> Vec<SkinMet> {
 /// How many skins the synced folder doesn't have yet.
 pub fn not_shared(directories: &LauncherDirectories) -> usize {
     let assets = directories.assets_root_dir.join("skins");
-    files_in(&assets).filter(|(_, file, _)| {
-        let path = file.path();
-        path.strip_prefix(&assets).is_ok_and(|relative| !directories.own_synced_dir.join(SYNCED).join(relative).exists())
-            && std::fs::read(&path).is_ok_and(|bytes| is_skin(&bytes))
-    }).count()
+    files_in(&assets)
+        .filter(|(_, file, _)| {
+            let path = file.path();
+            path.strip_prefix(&assets)
+                .is_ok_and(|relative| !directories.own_synced_dir.join(SYNCED).join(relative).exists())
+                && std::fs::read(&path).is_ok_and(|bytes| is_skin(&bytes))
+        })
+        .count()
 }
 
 /// Every computer has to get the same result, or they would keep changing each other's.
@@ -129,15 +149,28 @@ pub fn share(directories: &LauncherDirectories, cloud: &Path) {
     let synced = &directories.own_synced_dir;
     for (_, file, seen) in files_in(&directories.assets_root_dir.join("skins")) {
         let path = file.path();
-        let Some(relative) = path.strip_prefix(&directories.assets_root_dir).ok().and_then(|path| path.strip_prefix("skins").ok()) else { continue };
+        let Some(relative) = path
+            .strip_prefix(&directories.assets_root_dir)
+            .ok()
+            .and_then(|path| path.strip_prefix("skins").ok())
+        else {
+            continue;
+        };
         let copy = synced.join(SYNCED).join(relative);
         if copy.exists() {
             continue;
         }
-        let Some(bytes) = std::fs::read(&path).ok().filter(|bytes| is_skin(bytes)) else { continue };
+        let Some(bytes) = std::fs::read(&path).ok().filter(|bytes| is_skin(bytes)) else {
+            continue;
+        };
         // The same skin from another computer is no other version of it.
-        let seen = std::fs::metadata(cloud.join(SYNCED).join(relative)).and_then(|metadata| metadata.modified()).unwrap_or(seen);
-        let written = copy.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::fs::write_safe(&copy, &bytes))
+        let seen = std::fs::metadata(cloud.join(SYNCED).join(relative))
+            .and_then(|metadata| metadata.modified())
+            .unwrap_or(seen);
+        let written = copy
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| crate::fs::write_safe(&copy, &bytes))
             .and_then(|()| std::fs::File::options().write(true).open(&copy)?.set_modified(seen));
         if let Err(err) = written {
             log::error!("Can't put a skin in the synced folder: {err}");
@@ -148,8 +181,14 @@ pub fn share(directories: &LauncherDirectories, cloud: &Path) {
     share_list(NAMES, directories, cloud, merge_names);
 }
 
-fn share_list<T: Default + PartialEq + Serialize + DeserializeOwned>(name: &str, directories: &LauncherDirectories, cloud: &Path, merge: fn([T; 3]) -> T) {
-    let [own, synced, cloud] = [&directories.root_launcher_dir, &directories.own_synced_dir, cloud].map(|folder| folder.join(name));
+fn share_list<T: Default + PartialEq + Serialize + DeserializeOwned>(
+    name: &str,
+    directories: &LauncherDirectories,
+    cloud: &Path,
+    merge: fn([T; 3]) -> T,
+) {
+    let [own, synced, cloud] =
+        [&directories.root_launcher_dir, &directories.own_synced_dir, cloud].map(|folder| folder.join(name));
     let merged = merge([load(&own), load(&synced), load(&cloud)]);
     // If the cloud has it already, the sync brings it.
     if merged != load(&synced) && merged != load(&cloud) {
@@ -163,8 +202,9 @@ fn share_list<T: Default + PartialEq + Serialize + DeserializeOwned>(name: &str,
 /// Capes are in the same folder. They are as big as an old skin, but have nothing where the
 /// leg of a skin is.
 fn is_skin(bytes: &[u8]) -> bool {
-    image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-        .is_ok_and(|image| SkinManager::is_valid_size(&image) && (image.height() == 64 || image.get_pixel(5, 25)[3] > 0))
+    image::load_from_memory_with_format(bytes, image::ImageFormat::Png).is_ok_and(|image| {
+        SkinManager::is_valid_size(&image) && (image.height() == 64 || image.get_pixel(5, 25)[3] > 0)
+    })
 }
 
 #[cfg(test)]
@@ -194,9 +234,17 @@ mod tests {
             let file = std::fs::File::options().write(true).open(path).unwrap();
             file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
         };
-        let found = || list(&directories).into_iter().map(|met| {
-            (met.path.file_name().unwrap().to_str().unwrap().to_owned(), met.instance.as_deref().map(str::to_owned))
-        }).collect::<Vec<_>>();
+        let found = || {
+            list(&directories)
+                .into_iter()
+                .map(|met| {
+                    (
+                        met.path.file_name().unwrap().to_str().unwrap().to_owned(),
+                        met.instance.as_deref().map(str::to_owned),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
         assert!(found().is_empty());
 
         write("aaold", &picture(64, true, 1), 5000);
@@ -209,7 +257,12 @@ mod tests {
         write("ddlater", &picture(64, true, 5), 5);
         collect(&directories, "Creative", Duration::from_secs(100));
 
-        let expected = [("ddlater", Some("Creative")), ("aanew", Some("Survival")), ("bbclassic", Some("Survival")), ("aaold", None)];
+        let expected = [
+            ("ddlater", Some("Creative")),
+            ("aanew", Some("Survival")),
+            ("bbclassic", Some("Survival")),
+            ("aaold", None),
+        ];
         assert_eq!(found(), expected.map(|(name, instance)| (name.to_owned(), instance.map(str::to_owned))));
     }
 }

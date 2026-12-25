@@ -73,10 +73,18 @@ pub fn session(cx: &mut App) -> Entity<Session> {
                 _ = write_safe(&draft_path(cx), &session.draft());
             }
             async {}
-        }).detach();
+        })
+        .detach();
         let changed = document.is_some() && draft.changed;
-        let document = document.unwrap_or_else(|| Document::new(t::skin_editor::layer_skin().into(), texture::blank(false), false));
-        Session { saved: (!changed).then(|| document.revision()), document, file: draft.file, recent: draft.recent, draft_task: None }
+        let document = document
+            .unwrap_or_else(|| Document::new(t::skin_editor::layer_skin().into(), texture::blank(false), false));
+        Session {
+            saved: (!changed).then(|| document.revision()),
+            document,
+            file: draft.file,
+            recent: draft.recent,
+            draft_task: None,
+        }
     });
     cx.default_global::<SkinEditor>().session = Some(session.clone());
     session
@@ -84,7 +92,12 @@ pub fn session(cx: &mut App) -> Entity<Session> {
 
 impl Session {
     fn draft(&self) -> Vec<u8> {
-        let draft = Draft { document: self.document.save_draft(), file: self.file.clone(), changed: self.is_changed(), recent: self.recent.clone() };
+        let draft = Draft {
+            document: self.document.save_draft(),
+            file: self.file.clone(),
+            changed: self.is_changed(),
+            recent: self.recent.clone(),
+        };
         serde_json::to_vec(&draft).unwrap_or_default()
     }
 
@@ -116,7 +129,8 @@ impl Session {
                 if let Err(err) = write_safe(&path, &draft) {
                     log::error!("Can't keep what's in the skin editor: {err}");
                 }
-            }).detach();
+            })
+            .detach();
         }));
     }
 
@@ -168,16 +182,24 @@ fn open(image: RgbaImage, slim: bool, window: &mut Window, cx: &mut App) {
     }
     window.open_dialog(cx, move |dialog, _, cx| {
         let image = image.clone();
-        let buttons = h_flex().justify_end().gap_2()
-            .child(PxButton::new("discard-skin").danger().label(t::skin_editor::discard()).on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                start(image.clone(), slim, window, cx);
-            }))
-            .child(PxButton::new("keep-editing").primary().label(t::skin_editor::keep_editing()).on_click(|_, window, cx| {
-                window.close_dialog(cx);
-                show_page(window, cx);
-            }));
-        dialog.pixel_title(t::skin_editor::unsaved(), cx).child(v_flex().gap_4().child(t::skin_editor::unsaved_about()).child(buttons))
+        let buttons = h_flex()
+            .justify_end()
+            .gap_2()
+            .child(PxButton::new("discard-skin").danger().label(t::skin_editor::discard()).on_click(
+                move |_, window, cx| {
+                    window.close_dialog(cx);
+                    start(image.clone(), slim, window, cx);
+                },
+            ))
+            .child(PxButton::new("keep-editing").primary().label(t::skin_editor::keep_editing()).on_click(
+                |_, window, cx| {
+                    window.close_dialog(cx);
+                    show_page(window, cx);
+                },
+            ));
+        dialog
+            .pixel_title(t::skin_editor::unsaved(), cx)
+            .child(v_flex().gap_4().child(t::skin_editor::unsaved_about()).child(buttons))
     });
 }
 

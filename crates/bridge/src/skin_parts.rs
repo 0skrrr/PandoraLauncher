@@ -11,9 +11,17 @@ pub struct SkinPart {
 
 #[derive(Debug)]
 pub enum SkinPartChange {
-    Add { name: Arc<str>, png: Arc<[u8]> },
-    Rename { from: Arc<str>, to: Arc<str> },
-    Delete { name: Arc<str> },
+    Add {
+        name: Arc<str>,
+        png: Arc<[u8]>,
+    },
+    Rename {
+        from: Arc<str>,
+        to: Arc<str>,
+    },
+    Delete {
+        name: Arc<str>,
+    },
 }
 
 /// A skin from the editor that's in the library now.

@@ -4,13 +4,32 @@ use std::{ops::Range, sync::Arc, time::Duration};
 
 use bridge::meta::MetadataRequest;
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme as _, Icon, IndexPath, h_flex, input::{Input, InputEvent, InputState}, scroll::Scrollbar, select::{SearchableVec, Select, SelectEvent, SelectState}, skeleton::Skeleton, v_flex};
-use schema::curseforge::{CurseforgeBedrockClassId, CurseforgeHit, CurseforgeSearchRequest, CurseforgeSearchResult, CurseforgeSortField, MINECRAFT_BEDROCK_GAME_ID};
+use gpui_component::{
+    ActiveTheme as _, Icon, IndexPath, h_flex,
+    input::{Input, InputEvent, InputState},
+    scroll::Scrollbar,
+    select::{SearchableVec, Select, SelectEvent, SelectState},
+    skeleton::Skeleton,
+    v_flex,
+};
+use schema::curseforge::{
+    CurseforgeBedrockClassId, CurseforgeHit, CurseforgeSearchRequest, CurseforgeSearchResult, CurseforgeSortField,
+    MINECRAFT_BEDROCK_GAME_ID,
+};
 use strum::IntoEnumIterator;
 
 use crate::{
-    component::{error_alert::ErrorAlert, pixel::{Frame, FrameColors, token_color, token_px}, pixel_button::PxButton, pixel_field::PixelField, pixel_tabs::PxSegmented},
-    entity::{DataEntities, metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState}},
+    component::{
+        error_alert::ErrorAlert,
+        pixel::{Frame, FrameColors, token_color, token_px},
+        pixel_button::PxButton,
+        pixel_field::PixelField,
+        pixel_tabs::PxSegmented,
+    },
+    entity::{
+        DataEntities,
+        metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult, FrontendMetadataState},
+    },
     format_downloads,
     icon::PandoraIcon,
     pages::page::Page,
@@ -20,7 +39,11 @@ const PAGE_SIZE: u32 = 20;
 /// CurseForge doesn't answer for results after this.
 const MAX_RESULTS: u64 = 10_000;
 const ROW_HEIGHT: f32 = 100.0;
-const SORTS: [CurseforgeSortField; 3] = [CurseforgeSortField::Popularity, CurseforgeSortField::Downloads, CurseforgeSortField::LastUpdated];
+const SORTS: [CurseforgeSortField; 3] = [
+    CurseforgeSortField::Popularity,
+    CurseforgeSortField::Downloads,
+    CurseforgeSortField::LastUpdated,
+];
 
 pub struct BedrockBrowsePage {
     data: DataEntities,
@@ -49,7 +72,8 @@ impl BedrockBrowsePage {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t::bedrock::search()).clean_on_escape());
         let _search_subscription = cx.subscribe(&search, Self::on_search);
         let class = CurseforgeBedrockClassId::default();
-        let categories = cx.new(|cx| SelectState::new(category_names(class), Some(IndexPath::default()), window, cx).searchable(true));
+        let categories = cx
+            .new(|cx| SelectState::new(category_names(class), Some(IndexPath::default()), window, cx).searchable(true));
         let _category_subscription = cx.subscribe(&categories, Self::on_category);
         let mut page = Self {
             data: data.clone(),
@@ -89,9 +113,17 @@ impl BedrockBrowsePage {
         });
     }
 
-    fn on_category(&mut self, _: Entity<SelectState<SearchableVec<SharedString>>>, event: &SelectEvent<SearchableVec<SharedString>>, cx: &mut Context<Self>) {
+    fn on_category(
+        &mut self,
+        _: Entity<SelectState<SearchableVec<SharedString>>>,
+        event: &SelectEvent<SearchableVec<SharedString>>,
+        cx: &mut Context<Self>,
+    ) {
         let SelectEvent::Confirm(name) = event;
-        let category = categories(self.class).iter().find(|(known, _)| name.as_deref() == Some(*known)).map(|(_, id)| *id);
+        let category = categories(self.class)
+            .iter()
+            .find(|(known, _)| name.as_deref() == Some(*known))
+            .map(|(_, id)| *id);
         if self.category != category {
             self.category = category;
             self.reload(cx);
@@ -156,7 +188,11 @@ impl BedrockBrowsePage {
                     hit
                 }));
                 let is_last = result.data.is_empty() || self.hits.len() as u64 + u64::from(PAGE_SIZE) > MAX_RESULTS;
-                self.total = if is_last { self.hits.len() as u64 } else { result.pagination.total_count };
+                self.total = if is_last {
+                    self.hits.len() as u64
+                } else {
+                    result.pagination.total_count
+                };
             },
             FrontendMetadataResult::Error(error, alive) => {
                 self.error = Some(error);
@@ -177,14 +213,19 @@ impl BedrockBrowsePage {
 
     fn render_rows(&mut self, visible: Range<usize>, _: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
         let is_end_visible = visible.end > self.hits.len();
-        let rows = visible.map(|index| {
-            let row = div().h(px(ROW_HEIGHT)).w_full().pb(px(12.0)).pr(px(20.0));
-            match (self.hits.get(index), &self.error) {
-                (Some(hit), _) => row.child(self.render_hit(index, hit, cx)),
-                (None, Some(error)) => row.child(ErrorAlert::new(t::instance::content::requesting_from_error("CurseForge").into(), error.clone())),
-                (None, None) => row.child(Skeleton::new().size_full()),
-            }
-        }).collect();
+        let rows = visible
+            .map(|index| {
+                let row = div().h(px(ROW_HEIGHT)).w_full().pb(px(12.0)).pr(px(20.0));
+                match (self.hits.get(index), &self.error) {
+                    (Some(hit), _) => row.child(self.render_hit(index, hit, cx)),
+                    (None, Some(error)) => row.child(ErrorAlert::new(
+                        t::instance::content::requesting_from_error("CurseForge").into(),
+                        error.clone(),
+                    )),
+                    (None, None) => row.child(Skeleton::new().size_full()),
+                }
+            })
+            .collect();
         if is_end_visible && self.loading.is_none() && self.error.is_none() {
             self.load_more(cx);
         }
@@ -201,25 +242,67 @@ impl BedrockBrowsePage {
             bevel_bottom: None,
         };
         let image = match &hit.logo {
-            Some(logo) if !logo.thumbnail_url.is_empty() => img(SharedUri::from(logo.thumbnail_url.clone())).with_fallback(|| Skeleton::new().size_16().into_any_element()),
+            Some(logo) if !logo.thumbnail_url.is_empty() => img(SharedUri::from(logo.thumbnail_url.clone()))
+                .with_fallback(|| Skeleton::new().size_16().into_any_element()),
             _ => img(ImageSource::Resource(Resource::Embedded("images/default_mod.png".into()))),
         };
         let authors = hit.authors.iter().map(|author| &*author.name).collect::<Vec<_>>().join(", ");
-        let categories = hit.categories.iter().filter(|category| !category.is_class).map(|category| &*category.name).collect::<Vec<_>>().join(" · ");
+        let categories = hit
+            .categories
+            .iter()
+            .filter(|category| !category.is_class)
+            .map(|category| &*category.name)
+            .collect::<Vec<_>>()
+            .join(" · ");
         let (data, project) = (self.data.clone(), hit.clone());
 
-        let content = h_flex().size_full().px(px(12.0)).gap(token_px("space-3", 12.0, cx))
+        let content = h_flex()
+            .size_full()
+            .px(px(12.0))
+            .gap(token_px("space-3", 12.0, cx))
             .child(image.size_16().flex_none())
-            .child(v_flex().flex_1().min_w_0()
-                .child(h_flex().gap_2().min_w_0()
-                    .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(SharedString::new(hit.name.clone())))
-                    .child(div().flex_none().max_w(px(200.0)).truncate().text_sm().text_color(muted).child(SharedString::from(t::instance::content::by(&authors)))))
-                .child(div().truncate().child(SharedString::new(hit.summary.clone())))
-                .child(div().truncate().text_sm().text_color(muted).child(SharedString::from(categories))))
-            .child(v_flex().flex_none().items_end().gap_2()
-                .child(div().text_sm().text_color(muted).child(format_downloads(hit.download_count)))
-                .child(PxButton::new(("install-bedrock", index)).icon(PandoraIcon::Download).label(t::instance::content::install::label())
-                    .on_click(move |_, window, cx| crate::modals::bedrock_install::open(project.clone(), &data, window, cx))));
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(SharedString::new(hit.name.clone())),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .max_w(px(200.0))
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child(SharedString::from(t::instance::content::by(&authors))),
+                            ),
+                    )
+                    .child(div().truncate().child(SharedString::new(hit.summary.clone())))
+                    .child(div().truncate().text_sm().text_color(muted).child(SharedString::from(categories))),
+            )
+            .child(
+                v_flex()
+                    .flex_none()
+                    .items_end()
+                    .gap_2()
+                    .child(div().text_sm().text_color(muted).child(format_downloads(hit.download_count)))
+                    .child(
+                        PxButton::new(("install-bedrock", index))
+                            .icon(PandoraIcon::Download)
+                            .label(t::instance::content::install::label())
+                            .on_click(move |_, window, cx| {
+                                crate::modals::bedrock_install::open(project.clone(), &data, window, cx)
+                            }),
+                    ),
+            );
         Frame::new(colors).large().render(format!("bedrock-hit-{index}"), content, cx).size_full()
     }
 }
@@ -317,38 +400,70 @@ impl Render for BedrockBrowsePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = token_color("text-muted", cx).unwrap_or(cx.theme().muted_foreground);
         let page = cx.entity();
-        let classes = CurseforgeBedrockClassId::iter().fold(PxSegmented::new("bedrock-class"), |this, class| this.item(class_name(class), None))
+        let classes = CurseforgeBedrockClassId::iter()
+            .fold(PxSegmented::new("bedrock-class"), |this, class| this.item(class_name(class), None))
             .selected(CurseforgeBedrockClassId::iter().position(|class| class == self.class).unwrap_or(0))
             .on_select({
                 let page = page.clone();
-                move |index, window, cx| page.update(cx, |page, cx| {
-                    page.set_class(CurseforgeBedrockClassId::iter().nth(index).unwrap_or_default(), window, cx);
+                move |index, window, cx| {
+                    page.update(cx, |page, cx| {
+                        page.set_class(CurseforgeBedrockClassId::iter().nth(index).unwrap_or_default(), window, cx);
+                    })
+                }
+            });
+        let sorts = SORTS
+            .into_iter()
+            .fold(PxSegmented::new("bedrock-sort"), |this, sort| {
+                this.item(t::curseforge::sort::get(sort.as_str()).unwrap_or_default(), None)
+            })
+            .selected(SORTS.iter().position(|sort| *sort == self.sort).unwrap_or(0))
+            .on_select(move |index, _, cx| {
+                page.update(cx, |page, cx| {
+                    if page.sort != SORTS[index] {
+                        page.sort = SORTS[index];
+                        page.reload(cx);
+                    }
                 })
             });
-        let sorts = SORTS.into_iter().fold(PxSegmented::new("bedrock-sort"), |this, sort| this.item(t::curseforge::sort::get(sort.as_str()).unwrap_or_default(), None))
-            .selected(SORTS.iter().position(|sort| *sort == self.sort).unwrap_or(0))
-            .on_select(move |index, _, cx| page.update(cx, |page, cx| {
-                if page.sort != SORTS[index] {
-                    page.sort = SORTS[index];
-                    page.reload(cx);
-                }
-            }));
 
         let can_load_more = self.loading.is_some() || self.error.is_some() || self.total > self.hits.len() as u64;
         let count = self.hits.len() + usize::from(can_load_more);
         let results = if count == 0 {
             div().flex_1().text_color(muted).child(t::bedrock::nothing_found()).into_any_element()
         } else {
-            h_flex().flex_1().min_h_0().w_full().image_cache(self.images.clone())
-                .child(uniform_list("bedrock-hits", count, cx.processor(Self::render_rows)).size_full().track_scroll(&self.scroll))
+            h_flex()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .image_cache(self.images.clone())
+                .child(
+                    uniform_list("bedrock-hits", count, cx.processor(Self::render_rows))
+                        .size_full()
+                        .track_scroll(&self.scroll),
+                )
                 .child(div().w_3().h_full().child(Scrollbar::vertical(&self.scroll)))
                 .into_any_element()
         };
 
-        v_flex().flex_1().min_h_0().w_full().p(token_px("space-4", 16.0, cx)).gap(token_px("space-3", 12.0, cx))
-            .child(h_flex().w_full().gap_2()
-                .child(Input::new(&self.search).prefix(Icon::new(PandoraIcon::Search)).flex_1().pixel_field(cx))
-                .child(Select::new(&self.categories).search_placeholder(t::common::search()).w(px(220.0)).flex_none().pixel_field(cx)))
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p(token_px("space-4", 16.0, cx))
+            .gap(token_px("space-3", 12.0, cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(Input::new(&self.search).prefix(Icon::new(PandoraIcon::Search)).flex_1().pixel_field(cx))
+                    .child(
+                        Select::new(&self.categories)
+                            .search_placeholder(t::common::search())
+                            .w(px(220.0))
+                            .flex_none()
+                            .pixel_field(cx),
+                    ),
+            )
             .child(h_flex().w_full().flex_wrap().justify_between().gap_2().child(classes).child(sorts))
             .child(results)
     }

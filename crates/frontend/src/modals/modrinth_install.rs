@@ -3,24 +3,42 @@ use crate::component::pixel_dialog::PixelDialog;
 use crate::component::pixel_field::PixelField;
 use std::{cmp::Ordering, sync::Arc};
 
-use bridge::{install::{ContentDownload, ContentInstall, ContentInstallFile, InstallTarget}, instance::{InstanceID, InstancePath}, meta::MetadataRequest, safe_path::SafePath};
+use bridge::{
+    install::{ContentDownload, ContentInstall, ContentInstallFile, InstallTarget},
+    instance::{InstanceID, InstancePath},
+    meta::MetadataRequest,
+    safe_path::SafePath,
+};
 use enumset::EnumSet;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    button::{Button, ButtonVariants}, checkbox::Checkbox, dialog::Dialog, h_flex, notification::NotificationType, select::{SearchableVec, Select, SelectItem, SelectState}, spinner::Spinner, v_flex, IndexPath, WindowExt
+    IndexPath, WindowExt,
+    button::{Button, ButtonVariants},
+    checkbox::Checkbox,
+    dialog::Dialog,
+    h_flex,
+    notification::NotificationType,
+    select::{SearchableVec, Select, SelectItem, SelectState},
+    spinner::Spinner,
+    v_flex,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use schema::{
-    content::{ContentInstallReason, ContentSource}, loader::Loader, modrinth::{
-        ModrinthDependencyType, ModrinthLoader, ModrinthProjectType, ModrinthProjectVersion, ModrinthProjectVersionsRequest, ModrinthProjectVersionsResult, ModrinthVersionStatus, ModrinthVersionType
-    }
+    content::{ContentInstallReason, ContentSource},
+    loader::Loader,
+    modrinth::{
+        ModrinthDependencyType, ModrinthLoader, ModrinthProjectType, ModrinthProjectVersion,
+        ModrinthProjectVersionsRequest, ModrinthProjectVersionsResult, ModrinthVersionStatus, ModrinthVersionType,
+    },
 };
 use strum::IntoEnumIterator;
 
 use crate::{
     component::{error_alert::ErrorAlert, instance_dropdown::InstanceDropdown},
     entity::{
-        DataEntities, instance::InstanceEntry, metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult}
+        DataEntities,
+        instance::InstanceEntry,
+        metadata::{AsMetadataResult, FrontendMetadata, FrontendMetadataResult},
     },
     root,
 };
@@ -92,7 +110,12 @@ pub fn open(
             });
             window.open_dialog(cx, move |dialog, _, cx| {
                 let _ = &_subscription;
-                dialog.pixel_title(title.clone(), cx).child(h_flex().gap_2().child(t::instance::content::load::versions::title()).child(Spinner::new()))
+                dialog.pixel_title(title.clone(), cx).child(
+                    h_flex()
+                        .gap_2()
+                        .child(t::instance::content::load::versions::title())
+                        .child(Spinner::new()),
+                )
             });
         },
         FrontendMetadataResult::Loaded(versions) => {
@@ -163,10 +186,14 @@ pub fn open(
 
                 let mut valid_loader = true;
                 if project_type.mod_or_modpack() {
-                    valid_loader = instance_loader == Loader::Vanilla || loaders.loaders.contains(instance_loader.as_modrinth_loader());
+                    valid_loader = instance_loader == Loader::Vanilla
+                        || loaders.loaders.contains(instance_loader.as_modrinth_loader());
                 }
                 if !valid_loader {
-                    let error_message = t::instance::content::load::versions::not_found_for_loader(instance_loader.pretty_name(), minecraft_version);
+                    let error_message = t::instance::content::load::versions::not_found_for_loader(
+                        instance_loader.pretty_name(),
+                        minecraft_version,
+                    );
                     open_error_dialog(title.clone(), error_message.into(), window, cx);
                     return;
                 }
@@ -213,7 +240,8 @@ pub fn open(
 
                         if let Some(loaders) = version_matrix.get(minecraft_version) {
                             let mut valid_loader = true;
-                            if project_type == ModrinthProjectType::Mod || project_type == ModrinthProjectType::Modpack {
+                            if project_type == ModrinthProjectType::Mod || project_type == ModrinthProjectType::Modpack
+                            {
                                 valid_loader = instance_loader == Loader::Vanilla
                                     || loaders.loaders.contains(instance_loader.as_modrinth_loader());
                             }
@@ -229,9 +257,8 @@ pub fn open(
                 let unsupported_instances = instance_entries.read(cx).entries.len().saturating_sub(entries.len());
                 let instances = if !entries.is_empty() {
                     let dropdown = InstanceDropdown::create(entries, window, cx);
-                    dropdown.update(cx, |dropdown, cx| {
-                        dropdown.set_selected_index(Some(IndexPath::default()), window, cx)
-                    });
+                    dropdown
+                        .update(cx, |dropdown, cx| dropdown.set_selected_index(Some(IndexPath::default()), window, cx));
                     Some(dropdown)
                 } else {
                     None
@@ -279,16 +306,17 @@ pub fn open(
 
             window.open_dialog(cx, move |modal, _, cx| {
                 let _ = &_task;
-                modal.pixel_title(title.clone(), cx).child(ErrorAlert::new(t::instance::content::requesting_from_error("Modrinth").into(), error.clone()))
+                modal.pixel_title(title.clone(), cx).child(ErrorAlert::new(
+                    t::instance::content::requesting_from_error("Modrinth").into(),
+                    error.clone(),
+                ))
             });
         },
     }
 }
 
 fn open_error_dialog(title: SharedString, text: SharedString, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |modal, _, cx| {
-        modal.pixel_title(title.clone(), cx).child(text.clone())
-    });
+    window.open_dialog(cx, move |modal, _, cx| modal.pixel_title(title.clone(), cx).child(text.clone()));
 }
 
 impl InstallDialog {
@@ -328,11 +356,8 @@ impl InstallDialog {
 
         content = content.child(self.render_select_loader(&selected_minecraft_version, window, cx));
 
-        let selected_loader_string = self
-            .loader_select_state
-            .as_ref()
-            .and_then(|v| v.read(cx).selected_value())
-            .cloned();
+        let selected_loader_string =
+            self.loader_select_state.as_ref().and_then(|v| v.read(cx).selected_value()).cloned();
 
         if self.last_selected_loader != selected_loader_string {
             self.last_selected_loader = selected_loader_string.clone();
@@ -343,7 +368,12 @@ impl InstallDialog {
             return modal.child(content);
         };
 
-        content = content.child(self.render_select_mod_version(&selected_minecraft_version, &selected_loader_string, window, cx));
+        content = content.child(self.render_select_mod_version(
+            &selected_minecraft_version,
+            &selected_loader_string,
+            window,
+            cx,
+        ));
 
         let selected_mod_version = self
             .mod_version_select_state
@@ -356,143 +386,165 @@ impl InstallDialog {
         };
         let selected_mod_version = selected_mod_version.version;
 
-        let required_dependencies = selected_mod_version.dependencies.as_ref().map(|deps| {
-            let mut required = deps
-                .iter()
-                .filter(|dep| {
-                    dep.project_id.is_some() && dep.dependency_type == ModrinthDependencyType::Required
-                })
-                .cloned()
-                .collect::<Vec<_>>();
+        let required_dependencies = selected_mod_version
+            .dependencies
+            .as_ref()
+            .map(|deps| {
+                let mut required = deps
+                    .iter()
+                    .filter(|dep| dep.project_id.is_some() && dep.dependency_type == ModrinthDependencyType::Required)
+                    .cloned()
+                    .collect::<Vec<_>>();
 
-            // Ignore projects that are already installed
-            if !required.is_empty()
-                && let InstallTarget::Instance(instance_id) = &install_target
-                && let Some(instance) = self.data.instances.read(cx).entries.get(instance_id)
-            {
-                let mut existing_projects = FxHashSet::default();
+                // Ignore projects that are already installed
+                if !required.is_empty()
+                    && let InstallTarget::Instance(instance_id) = &install_target
+                    && let Some(instance) = self.data.instances.read(cx).entries.get(instance_id)
+                {
+                    let mut existing_projects = FxHashSet::default();
 
-                for existing_content in instance.read(cx).content.values() {
-                    if let Some(existing_content) = existing_content.read(cx) {
-                        for summary in existing_content.iter() {
-                            let ContentSource::ModrinthProject { project_id } = &summary.content_source else {
-                                continue;
-                            };
-                            existing_projects.insert(project_id.clone());
+                    for existing_content in instance.read(cx).content.values() {
+                        if let Some(existing_content) = existing_content.read(cx) {
+                            for summary in existing_content.iter() {
+                                let ContentSource::ModrinthProject { project_id } = &summary.content_source else {
+                                    continue;
+                                };
+                                existing_projects.insert(project_id.clone());
+                            }
                         }
                     }
-                };
 
-                required.retain(|dep| !existing_projects.contains(dep.project_id.as_ref().unwrap()));
-            }
+                    required.retain(|dep| !existing_projects.contains(dep.project_id.as_ref().unwrap()));
+                }
 
-            required
-        }).unwrap_or_default();
+                required
+            })
+            .unwrap_or_default();
 
         let content = content
             .when(!required_dependencies.is_empty(), |modal| {
-                modal.child(Checkbox::new("install_deps").checked(self.install_dependencies).label(if required_dependencies.len() == 1 {
-                    SharedString::new_static(t::instance::content::install::install_dependency())
-                } else {
-                    t::instance::content::install::install_dependencies(required_dependencies.len()).into()
-                }).on_click(cx.listener(|dialog, value, _, _| {
-                    dialog.install_dependencies = *value;
-                })))
+                modal.child(
+                    Checkbox::new("install_deps")
+                        .checked(self.install_dependencies)
+                        .label(if required_dependencies.len() == 1 {
+                            SharedString::new_static(t::instance::content::install::install_dependency())
+                        } else {
+                            t::instance::content::install::install_dependencies(required_dependencies.len()).into()
+                        })
+                        .on_click(cx.listener(|dialog, value, _, _| {
+                            dialog.install_dependencies = *value;
+                        })),
+                )
             })
-            .child(Button::new("install").success().label(t::instance::content::install::label()).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    let install_file = selected_mod_version
-                        .files
-                        .iter()
-                        .find(|file| file.primary)
-                        .unwrap_or(selected_mod_version.files.first().unwrap());
+            .child(
+                Button::new("install")
+                    .success()
+                    .label(t::instance::content::install::label())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let install_file = selected_mod_version
+                            .files
+                            .iter()
+                            .find(|file| file.primary)
+                            .unwrap_or(selected_mod_version.files.first().unwrap());
 
-                    let content_folder = match this.project_type {
-                        ModrinthProjectType::Mod => bridge::instance::ContentFolder::Mods,
-                        ModrinthProjectType::Modpack => bridge::instance::ContentFolder::Mods,
-                        ModrinthProjectType::Resourcepack => bridge::instance::ContentFolder::ResourcePacks,
-                        ModrinthProjectType::Shader => bridge::instance::ContentFolder::Shaders,
-                        ModrinthProjectType::Other => {
-                            window.push_notification((NotificationType::Error, t::instance::content::install::unable_install_other()), cx);
+                        let content_folder = match this.project_type {
+                            ModrinthProjectType::Mod => bridge::instance::ContentFolder::Mods,
+                            ModrinthProjectType::Modpack => bridge::instance::ContentFolder::Mods,
+                            ModrinthProjectType::Resourcepack => bridge::instance::ContentFolder::ResourcePacks,
+                            ModrinthProjectType::Shader => bridge::instance::ContentFolder::Shaders,
+                            ModrinthProjectType::Other => {
+                                window.push_notification(
+                                    (NotificationType::Error, t::instance::content::install::unable_install_other()),
+                                    cx,
+                                );
+                                return;
+                            },
+                        };
+
+                        let Some(relative_path_in_content_folder) = SafePath::new(&*install_file.filename) else {
+                            window.push_notification(
+                                (NotificationType::Error, t::instance::content::install::invalid_filename()),
+                                cx,
+                            );
                             return;
-                        },
-                    };
+                        };
+                        let path = InstancePath::InContentFolder {
+                            folder: content_folder,
+                            path: relative_path_in_content_folder,
+                        };
 
-                    let Some(relative_path_in_content_folder) = SafePath::new(&*install_file.filename) else {
-                        window.push_notification((NotificationType::Error, t::instance::content::install::invalid_filename()), cx);
-                        return;
-                    };
-                    let path = InstancePath::InContentFolder {
-                        folder: content_folder,
-                        path: relative_path_in_content_folder
-                    };
+                        let loader = if let Some(loader) = this.target_loader {
+                            loader
+                        } else if let Some(single_loader_set) = this.single_loader_set {
+                            Loader::iter()
+                                .filter(|loader| *loader != Loader::Vanilla)
+                                .find(|loader| single_loader_set.contains(loader.as_modrinth_loader()))
+                                .unwrap_or(Loader::Vanilla)
+                        } else {
+                            ModrinthLoader::from_name(&selected_loader_string).as_pandora().unwrap_or(Loader::Vanilla)
+                        };
 
-                    let loader = if let Some(loader) = this.target_loader {
-                        loader
-                    } else if let Some(single_loader_set) = this.single_loader_set {
-                        Loader::iter()
-                            .filter(|loader| *loader != Loader::Vanilla)
-                            .find(|loader| single_loader_set.contains(loader.as_modrinth_loader()))
-                            .unwrap_or(Loader::Vanilla)
-                    } else {
-                        ModrinthLoader::from_name(&selected_loader_string).as_pandora().unwrap_or(Loader::Vanilla)
-                    };
-
-                    let mut target = install_target.clone();
-                    if let InstallTarget::NewInstance { name } = &mut target {
-                        *name = Some(this.name.as_str().into());
-                    }
-
-                    let mut files = Vec::new();
-
-                    if this.install_dependencies {
-                        for dep in required_dependencies.iter() {
-                            files.push(ContentInstallFile {
-                                replace_old: None,
-                                path: bridge::install::ContentInstallPath::automatic(),
-                                download: ContentDownload::Modrinth {
-                                    project_id: dep.project_id.clone().unwrap(),
-                                    version_id: dep.version_id.clone(),
-                                    install_dependencies: true,
-                                },
-                                content_source: ContentSource::ModrinthProject { project_id: dep.project_id.clone().unwrap() },
-                                reason: ContentInstallReason::Dependency,
-                            })
+                        let mut target = install_target.clone();
+                        if let InstallTarget::NewInstance { name } = &mut target {
+                            *name = Some(this.name.as_str().into());
                         }
-                    }
 
-                    let mut hash = [0u8; 20];
-                    let Ok(_) = hex::decode_to_slice(&*install_file.hashes.sha1, &mut hash) else {
-                        let warning = t::instance::content::install::file_invalid_sha1(&install_file.filename, &install_file.hashes.sha1);
-                        window.push_notification((NotificationType::Error, SharedString::new(warning)), cx);
-                        return;
-                    };
+                        let mut files = Vec::new();
 
-                    files.push(ContentInstallFile {
-                        replace_old: None,
-                        path: path.into(),
-                        download: ContentDownload::Url {
-                            url: install_file.url.clone(),
-                            sha1: hash,
-                            size: install_file.size,
-                        },
-                        content_source: ContentSource::ModrinthProject {
-                            project_id: this.project_id.clone()
-                        },
-                        reason: ContentInstallReason::Standalone,
-                    });
+                        if this.install_dependencies {
+                            for dep in required_dependencies.iter() {
+                                files.push(ContentInstallFile {
+                                    replace_old: None,
+                                    path: bridge::install::ContentInstallPath::automatic(),
+                                    download: ContentDownload::Modrinth {
+                                        project_id: dep.project_id.clone().unwrap(),
+                                        version_id: dep.version_id.clone(),
+                                        install_dependencies: true,
+                                    },
+                                    content_source: ContentSource::ModrinthProject {
+                                        project_id: dep.project_id.clone().unwrap(),
+                                    },
+                                    reason: ContentInstallReason::Dependency,
+                                })
+                            }
+                        }
 
-                    let content_install = ContentInstall {
-                        target,
-                        loader,
-                        minecraft_version: selected_minecraft_version.as_str().into(),
-                        files: files.into(),
-                    };
+                        let mut hash = [0u8; 20];
+                        let Ok(_) = hex::decode_to_slice(&*install_file.hashes.sha1, &mut hash) else {
+                            let warning = t::instance::content::install::file_invalid_sha1(
+                                &install_file.filename,
+                                &install_file.hashes.sha1,
+                            );
+                            window.push_notification((NotificationType::Error, SharedString::new(warning)), cx);
+                            return;
+                        };
 
-                    window.close_dialog(cx);
-                    root::start_install(content_install, &this.data.backend_handle, window, cx);
-                },
-            )).pixel(PxButtonKind::Primary));
+                        files.push(ContentInstallFile {
+                            replace_old: None,
+                            path: path.into(),
+                            download: ContentDownload::Url {
+                                url: install_file.url.clone(),
+                                sha1: hash,
+                                size: install_file.size,
+                            },
+                            content_source: ContentSource::ModrinthProject {
+                                project_id: this.project_id.clone(),
+                            },
+                            reason: ContentInstallReason::Standalone,
+                        });
+
+                        let content_install = ContentInstall {
+                            target,
+                            loader,
+                            minecraft_version: selected_minecraft_version.as_str().into(),
+                            files: files.into(),
+                        };
+
+                        window.close_dialog(cx);
+                        root::start_install(content_install, &this.data.backend_handle, window, cx);
+                    }))
+                    .pixel(PxButtonKind::Primary),
+            );
 
         modal.child(content)
     }
@@ -520,37 +572,48 @@ impl InstallDialog {
                             .w_full()
                             .gap_0p5()
                             .child(
-                                Select::new(instances).placeholder(t::instance::none_selected())
+                                Select::new(instances)
+                                    .placeholder(t::instance::none_selected())
                                     .title_prefix(format!("{}: ", t::instance::label()))
-                                    .search_placeholder(t::common::search()).pixel_field(cx),
+                                    .search_placeholder(t::common::search())
+                                    .pixel_field(cx),
                             )
                             .when(self.unsupported_instances > 0, |content| {
                                 content.child(t::instance::incompatible(self.unsupported_instances))
                             }),
                     )
                     .when_some(selected_instance, |dialog, instance| {
-                        dialog.child(Button::new("instance").success().h_full().label(t::instance::content::install::add_to_instance()).on_click(
-                            cx.listener(move |this, _, _, _| {
-                                this.target = Some(InstallTarget::Instance(instance.id));
-                                this.fixed_minecraft_version = Some(instance.configuration.minecraft_version.as_str());
-                                this.force_target_loader = this.project_type.mod_or_modpack() && instance.configuration.loader != Loader::Vanilla;
-                                this.target_loader = Some(instance.configuration.loader);
-                            }),
-                        ).pixel(PxButtonKind::Primary))
+                        dialog.child(
+                            Button::new("instance")
+                                .success()
+                                .h_full()
+                                .label(t::instance::content::install::add_to_instance())
+                                .on_click(cx.listener(move |this, _, _, _| {
+                                    this.target = Some(InstallTarget::Instance(instance.id));
+                                    this.fixed_minecraft_version =
+                                        Some(instance.configuration.minecraft_version.as_str());
+                                    this.force_target_loader = this.project_type.mod_or_modpack()
+                                        && instance.configuration.loader != Loader::Vanilla;
+                                    this.target_loader = Some(instance.configuration.loader);
+                                }))
+                                .pixel(PxButtonKind::Primary),
+                        )
                     });
 
                 content.child(button_and_dropdown).child(format!("— {} —", t::common::or_upper()))
             })
-            .child(Button::new("create").success().label(create_instance_label).on_click(cx.listener(
-                |this, _, _, _| {
-                    this.target = Some(InstallTarget::NewInstance {
-                        name: None,
-                    });
-                    this.fixed_minecraft_version = None;
-                    this.force_target_loader = false;
-                    this.target_loader = None;
-                },
-            )).pixel(PxButtonKind::Primary))
+            .child(
+                Button::new("create")
+                    .success()
+                    .label(create_instance_label)
+                    .on_click(cx.listener(|this, _, _, _| {
+                        this.target = Some(InstallTarget::NewInstance { name: None });
+                        this.fixed_minecraft_version = None;
+                        this.force_target_loader = false;
+                        this.target_loader = None;
+                    }))
+                    .pixel(PxButtonKind::Primary),
+            )
             .into_any_element()
     }
 
@@ -558,9 +621,13 @@ impl InstallDialog {
         let select_state = self.minecraft_version_select_state.get_or_insert_with(|| {
             if let Some(minecraft_version) = self.fixed_minecraft_version.clone() {
                 cx.new(|cx| {
-                    let mut select_state =
-                        SelectState::new(SearchableVec::new(vec![SharedString::new_static(minecraft_version)]), None, window, cx)
-                            .searchable(true);
+                    let mut select_state = SelectState::new(
+                        SearchableVec::new(vec![SharedString::new_static(minecraft_version)]),
+                        None,
+                        window,
+                        cx,
+                    )
+                    .searchable(true);
                     select_state.set_selected_index(Some(IndexPath::default()), window, cx);
                     select_state
                 })
@@ -596,11 +663,18 @@ impl InstallDialog {
             .pixel_field(cx)
     }
 
-    fn render_select_loader(&mut self, selected_minecraft_version: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_select_loader(
+        &mut self,
+        selected_minecraft_version: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let loader_select_state = self.loader_select_state.get_or_insert_with(|| {
             self.single_loader_set = None;
 
-            if let Some(loader) = self.target_loader && self.force_target_loader {
+            if let Some(loader) = self.target_loader
+                && self.force_target_loader
+            {
                 let loader = SharedString::new_static(loader.as_modrinth_loader().pretty_name());
                 cx.new(|cx| {
                     let mut select_state = SelectState::new(vec![loader], None, window, cx);
@@ -633,8 +707,12 @@ impl InstallDialog {
                         select_state
                     })
                 } else {
-                    let keys: Vec<SharedString> =
-                        loaders.loaders.iter().map(ModrinthLoader::pretty_name).map(SharedString::new_static).collect();
+                    let keys: Vec<SharedString> = loaders
+                        .loaders
+                        .iter()
+                        .map(ModrinthLoader::pretty_name)
+                        .map(SharedString::new_static)
+                        .collect();
 
                     cx.new(|cx| {
                         let mut select_state = SelectState::new(keys, None, window, cx);
@@ -662,7 +740,13 @@ impl InstallDialog {
             .pixel_field(cx)
     }
 
-    fn render_select_mod_version(&mut self, selected_minecraft_version: &SharedString, selected_loader_string: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_select_mod_version(
+        &mut self,
+        selected_minecraft_version: &SharedString,
+        selected_loader_string: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mod_version_select_state = self.mod_version_select_state.get_or_insert_with(|| {
             let selected_game_version = selected_minecraft_version.as_str();
 
@@ -758,7 +842,8 @@ impl InstallDialog {
             ModrinthProjectType::Other => format!("{}: ", t::instance::content::version::file()),
         };
 
-        Select::new(mod_version_select_state).title_prefix(mod_version_prefix)
+        Select::new(mod_version_select_state)
+            .title_prefix(mod_version_prefix)
             .search_placeholder(t::common::search())
             .pixel_field(cx)
     }

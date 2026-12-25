@@ -9,11 +9,19 @@ use bridge::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Colorize, Disableable, IndexPath, Sizable, Theme, button::{Button, ButtonVariants}, h_flex, list::{List, ListDelegate, ListItem, ListState}, spinner::Spinner, v_flex
+    ActiveTheme as _, Colorize, Disableable, IndexPath, Sizable, Theme,
+    button::{Button, ButtonVariants},
+    h_flex,
+    list::{List, ListDelegate, ListItem, ListState},
+    spinner::Spinner,
+    v_flex,
 };
 
 use crate::{
-    entity::{DataEntities, instance::InstanceEntry}, icon::PandoraIcon, interface_config::InterfaceConfig, png_render_cache, root,
+    entity::{DataEntities, instance::InstanceEntry},
+    icon::PandoraIcon,
+    interface_config::InterfaceConfig,
+    png_render_cache, root,
 };
 
 pub struct InstanceQuickplaySubpage {
@@ -113,6 +121,7 @@ impl InstanceQuickplaySubpage {
 impl Render for InstanceQuickplaySubpage {
     fn render(&mut self, _window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         let theme = cx.theme();
+        let bg_opacity = InterfaceConfig::get(cx).bg_opacity();
         let instance = self.instance.read(cx);
         let playtime = instance.playtime;
         let instance_id = instance.id;
@@ -129,8 +138,16 @@ impl Render for InstanceQuickplaySubpage {
                 .send_with_serial(MessageToBackend::RequestLoadServers { id: instance_id }, &self.servers_serial);
         }
 
-        let worlds_header = div().mb_1().text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::worlds());
-        let servers_header = div().mb_1().text_lg().font_family(crate::component::pixel::display_font(cx)).child(t::instance::servers());
+        let worlds_header = div()
+            .mb_1()
+            .text_lg()
+            .font_family(crate::component::pixel::display_font(cx))
+            .child(t::instance::worlds());
+        let servers_header = div()
+            .mb_1()
+            .text_lg()
+            .font_family(crate::component::pixel::display_font(cx))
+            .child(t::instance::servers());
         let total_playtime = format_playtime(playtime.total_secs);
         let current_session = if playtime.current_session_secs > 0 {
             format_playtime(playtime.current_session_secs)
@@ -145,16 +162,8 @@ impl Render for InstanceQuickplaySubpage {
             .child(
                 h_flex()
                     .gap_4()
-                    .child(card(
-                        t::instance::current_session(),
-                        current_session.into(),
-                        theme,
-                    ))
-                    .child(card(
-                        t::instance::total_playtime(),
-                        total_playtime,
-                        theme,
-                    )),
+                    .child(card(t::instance::current_session(), current_session.into(), theme, bg_opacity))
+                    .child(card(t::instance::total_playtime(), total_playtime, theme, bg_opacity)),
             )
             .child(
                 h_flex()
@@ -168,6 +177,7 @@ impl Render for InstanceQuickplaySubpage {
                                 .border_1()
                                 .rounded(theme.radius)
                                 .border_color(theme.border)
+                                .bg(theme.group_box.opacity(bg_opacity * 0.4))
                                 .child(List::new(&self.world_list).search_placeholder(t::common::search())),
                         ),
                     )
@@ -179,6 +189,7 @@ impl Render for InstanceQuickplaySubpage {
                                 .border_1()
                                 .rounded(theme.radius)
                                 .border_color(theme.border)
+                                .bg(theme.group_box.opacity(bg_opacity * 0.4))
                                 .child(List::new(&self.server_list).search_placeholder(t::common::search())),
                         ),
                     ),
@@ -186,7 +197,7 @@ impl Render for InstanceQuickplaySubpage {
     }
 }
 
-fn card(label: impl Into<SharedString>, value: SharedString, theme: &Theme) -> Div {
+fn card(label: impl Into<SharedString>, value: SharedString, theme: &Theme, bg_opacity: f32) -> Div {
     v_flex()
         .gap_1()
         .px_3()
@@ -194,6 +205,7 @@ fn card(label: impl Into<SharedString>, value: SharedString, theme: &Theme) -> D
         .min_w_40()
         .border_1()
         .border_color(theme.border)
+        .bg(theme.group_box.opacity(bg_opacity * 0.4))
         .rounded(theme.radius)
         .child(div().text_sm().text_color(theme.muted_foreground).child(label.into()))
         .child(div().text_lg().child(value))
@@ -233,11 +245,7 @@ impl ListDelegate for WorldsListDelegate {
         !self.loaded
     }
 
-    fn render_loading(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<ListState<Self>>,
-    ) -> impl IntoElement {
+    fn render_loading(&mut self, _window: &mut Window, cx: &mut Context<ListState<Self>>) -> impl IntoElement {
         v_flex()
             .w_full()
             .h_1_2()
@@ -281,24 +289,36 @@ impl ListDelegate for WorldsListDelegate {
                 .child(
                     div()
                         .flex_none()
-                        .child(Button::new(ix).w_8().success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
-                            root::start_instance(
-                                id,
-                                name.clone(),
-                                Some(QuickPlayLaunch::Singleplayer(target.clone().into())),
-                                &data,
-                                window,
-                                cx,
-                            );
-                        }).pixel(PxButtonKind::Primary))
+                        .child(
+                            Button::new(ix)
+                                .w_8()
+                                .success()
+                                .icon(PandoraIcon::Play)
+                                .on_click(move |_, window, cx| {
+                                    root::start_instance(
+                                        id,
+                                        name.clone(),
+                                        Some(QuickPlayLaunch::Singleplayer(target.clone().into())),
+                                        &data,
+                                        window,
+                                        cx,
+                                    );
+                                })
+                                .pixel(PxButtonKind::Primary),
+                        )
                         .px_2(),
                 )
                 .child(icon.size_16().min_w_16().min_h_16())
                 .child(description.flex_1().min_w_0())
                 .children(self.data.instances.read(cx).entries.get(&id).cloned().map(|instance| {
                     let (summary, backend_handle) = (summary.clone(), self.data.backend_handle.clone());
-                    Button::new(("world-details", ix.row)).ghost().icon(PandoraIcon::Ellipsis).tooltip(t::world::details())
-                        .on_click(move |_, window, cx| crate::modals::world::open(instance.clone(), &summary, backend_handle.clone(), window, cx))
+                    Button::new(("world-details", ix.row))
+                        .ghost()
+                        .icon(PandoraIcon::Ellipsis)
+                        .tooltip(t::world::details())
+                        .on_click(move |_, window, cx| {
+                            crate::modals::world::open(instance.clone(), &summary, backend_handle.clone(), window, cx)
+                        })
                 })),
         );
 
@@ -336,11 +356,7 @@ impl ListDelegate for ServersListDelegate {
         !self.loaded
     }
 
-    fn render_loading(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<ListState<Self>>,
-    ) -> impl IntoElement {
+    fn render_loading(&mut self, _window: &mut Window, cx: &mut Context<ListState<Self>>) -> impl IntoElement {
         v_flex()
             .w_full()
             .h_1_2()
@@ -381,58 +397,60 @@ impl ListDelegate for ServersListDelegate {
             .gap_2()
             .line_height(rems(1.0))
             .overflow_x_hidden()
-            .child(h_flex()
-                .gap_2()
-                .child(SharedString::from(summary.name.clone()))
-                .child(div()
-                    .flex_1()
-                    .text_color(theme.muted_foreground)
-                    .child(ip_text))
-                .when_some(summary.status.as_ref(), |this, status| {
-                    if let Some(players) = &status.players {
-                        this.child(div()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{}/{}", players.online, players.max)))
-                    } else {
-                        this.child(div()
-                            .text_color(theme.muted_foreground)
-                            .child("???"))
-                    }
-                })
-                .when_some(summary.ping.as_ref(), |this, ping| {
-                    let millis = ping.as_millis();
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(SharedString::from(summary.name.clone()))
+                    .child(div().flex_1().text_color(theme.muted_foreground).child(ip_text))
+                    .when_some(summary.status.as_ref(), |this, status| {
+                        if let Some(players) = &status.players {
+                            this.child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!("{}/{}", players.online, players.max)),
+                            )
+                        } else {
+                            this.child(div().text_color(theme.muted_foreground).child("???"))
+                        }
+                    })
+                    .when_some(summary.ping.as_ref(), |this, ping| {
+                        let millis = ping.as_millis();
 
-                    let color = if millis < 25 {
-                        theme.success
-                    } else if millis < 175 {
-                        theme.warning.mix_oklab(theme.success, (millis-25) as f32 / 150.0)
-                    } else if millis < 575 {
-                        theme.danger.mix_oklab(theme.warning, (millis-175) as f32 / 400.0)
-                    } else {
-                        theme.danger
-                    };
+                        let color = if millis < 25 {
+                            theme.success
+                        } else if millis < 175 {
+                            theme.warning.mix_oklab(theme.success, (millis - 25) as f32 / 150.0)
+                        } else if millis < 575 {
+                            theme.danger.mix_oklab(theme.warning, (millis - 175) as f32 / 400.0)
+                        } else {
+                            theme.danger
+                        };
 
-                    this.child(div().text_color(color).child(format!("{}ms", millis)))
-                })
-                .when(summary.status.is_none() && summary.pinging, |this| {
-                    this.child(t::instance::quickplay::pinging())
-                })
+                        this.child(div().text_color(color).child(format!("{}ms", millis)))
+                    })
+                    .when(summary.status.is_none() && summary.pinging, |this| {
+                        this.child(t::instance::quickplay::pinging())
+                    }),
             )
             .when_some(summary.status.as_ref(), |this, status| {
-                this.child(div()
-                    .whitespace_nowrap()
-                    .line_clamp(2)
-                    .h(rems(2.0))
-                    .text_2xl()
-                    .font_family("Minecraft Default")
-                    .child(crate::component::create_styled_text(&status.description, false)))
+                this.child(
+                    div()
+                        .whitespace_nowrap()
+                        .line_clamp(2)
+                        .h(rems(2.0))
+                        .text_2xl()
+                        .font_family("Minecraft Default")
+                        .child(crate::component::create_styled_text(&status.description, false)),
+                )
             })
             .when(summary.status.is_none() && !summary.pinging, |this| {
-                this.child(div()
-                    .whitespace_nowrap()
-                    .text_color(theme.danger)
-                    .h(rems(2.0))
-                    .child(t::instance::quickplay::unable_to_get_status()))
+                this.child(
+                    div()
+                        .whitespace_nowrap()
+                        .text_color(theme.danger)
+                        .h(rems(2.0))
+                        .child(t::instance::quickplay::unable_to_get_status()),
+                )
             });
 
         let id = self.id;
@@ -452,7 +470,8 @@ impl ListDelegate for ServersListDelegate {
                     return;
                 }
                 delegate.reorder_servers(row_index, row_index.saturating_sub(1), cx);
-            })).pixel_if(can_reorder && row_index != 0, PxButtonKind::Secondary);
+            }))
+            .pixel_if(can_reorder && row_index != 0, PxButtonKind::Secondary);
 
         let move_down = Button::new(("server-down", row_index))
             .compact()
@@ -465,36 +484,37 @@ impl ListDelegate for ServersListDelegate {
                     return;
                 }
                 delegate.reorder_servers(row_index, row_index + 1, cx);
-            })).pixel_if(can_reorder && row_index + 1 < self.searched.len(), PxButtonKind::Secondary);
+            }))
+            .pixel_if(can_reorder && row_index + 1 < self.searched.len(), PxButtonKind::Secondary);
 
-        let item = ListItem::new(ix)
-            .p_1()
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .child(Button::new(ix).w_8().success().icon(PandoraIcon::Play).on_click(move |_, window, cx| {
-                                root::start_instance(
-                                    id,
-                                    name.clone(),
-                                    Some(QuickPlayLaunch::Multiplayer(target.clone())),
-                                    &data,
-                                    window,
-                                    cx,
-                                );
-                            }).pixel(PxButtonKind::Primary))
-                            .px_2(),
-                    )
-                    .child(icon.size_16().min_w_16().min_h_16())
-                    .child(description)
-                    .child(v_flex()
-                        .gap_1()
-                        .child(move_up)
-                        .child(move_down)
+        let item = ListItem::new(ix).p_1().child(
+            h_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .child(
+                            Button::new(ix)
+                                .w_8()
+                                .success()
+                                .icon(PandoraIcon::Play)
+                                .on_click(move |_, window, cx| {
+                                    root::start_instance(
+                                        id,
+                                        name.clone(),
+                                        Some(QuickPlayLaunch::Multiplayer(target.clone())),
+                                        &data,
+                                        window,
+                                        cx,
+                                    );
+                                })
+                                .pixel(PxButtonKind::Primary),
+                        )
                         .px_2(),
-                    ),
-            );
+                )
+                .child(icon.size_16().min_w_16().min_h_16())
+                .child(description)
+                .child(v_flex().gap_1().child(move_up).child(move_down).px_2()),
+        );
 
         Some(item)
     }

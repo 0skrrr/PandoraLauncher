@@ -1,10 +1,13 @@
 use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use crate::component::pixel_dialog::PixelDialog;
-use bridge::{handle::BackendHandle, instance::{InstanceContentID, InstanceID}, message::MessageToBackend, modal_action::ModalAction};
-use gpui::{prelude::*, *};
-use gpui_component::{
-    ActiveTheme, WindowExt, button::Button, h_flex, v_flex
+use bridge::{
+    handle::BackendHandle,
+    instance::{InstanceContentID, InstanceID},
+    message::MessageToBackend,
+    modal_action::ModalAction,
 };
+use gpui::{prelude::*, *};
+use gpui_component::{ActiveTheme, WindowExt, button::Button, h_flex, v_flex};
 
 pub fn open_unzip_modpack(
     instance: InstanceID,
@@ -18,43 +21,59 @@ pub fn open_unzip_modpack(
     let warning: SharedString = t::instance::content::unzip::warning().into();
 
     window.open_dialog(cx, move |dialog, _, cx| {
-        dialog
-            .pixel_title(title.clone(), cx)
-            .line_height(rems(1.2))
-            .child(v_flex()
+        dialog.pixel_title(title.clone(), cx).line_height(rems(1.2)).child(
+            v_flex()
                 .w_full()
                 .gap_2()
                 .child(warning.clone())
-                .child(div().text_color(cx.theme().button_danger_foreground).rounded(cx.theme().radius).child(t::common::cannot_be_undone()))
-                .child(h_flex()
-                    .w_full()
-                    .gap_2()
-                    .child(Button::new("cancel")
-                        .flex_1()
-                        .label(t::common::cancel())
-                        .on_click(|_, window, cx| {
-                            window.close_dialog(cx);
-                        }).pixel(PxButtonKind::Secondary))
-                    .child(Button::new("unzip")
-                        .flex_1()
-                        .label(t::instance::content::unzip::action())
-                        .on_click({
-                            let backend_handle = backend_handle.clone();
-                            let title = title.clone();
-                            move |_, window, cx| {
-                                let modal_action = ModalAction::default();
+                .child(
+                    div()
+                        .text_color(cx.theme().button_danger_foreground)
+                        .rounded(cx.theme().radius)
+                        .child(t::common::cannot_be_undone()),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(
+                            Button::new("cancel")
+                                .flex_1()
+                                .label(t::common::cancel())
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                })
+                                .pixel(PxButtonKind::Secondary),
+                        )
+                        .child(
+                            Button::new("unzip")
+                                .flex_1()
+                                .label(t::instance::content::unzip::action())
+                                .on_click({
+                                    let backend_handle = backend_handle.clone();
+                                    let title = title.clone();
+                                    move |_, window, cx| {
+                                        let modal_action = ModalAction::default();
 
-                                backend_handle.send(MessageToBackend::UnzipModpack {
-                                    id: instance,
-                                    content_id,
-                                    modal_action: modal_action.clone(),
-                                });
-                                window.close_dialog(cx);
+                                        backend_handle.send(MessageToBackend::UnzipModpack {
+                                            id: instance,
+                                            content_id,
+                                            modal_action: modal_action.clone(),
+                                        });
+                                        window.close_dialog(cx);
 
-                                crate::modals::generic::show_modal(window, cx, title.clone(), t::instance::content::unzip::error().into(), modal_action);
-                            }
-                        }).pixel(PxButtonKind::Secondary))
-                ))
+                                        crate::modals::generic::show_modal(
+                                            window,
+                                            cx,
+                                            title.clone(),
+                                            t::instance::content::unzip::error().into(),
+                                            modal_action,
+                                        );
+                                    }
+                                })
+                                .pixel(PxButtonKind::Secondary),
+                        ),
+                ),
+        )
     });
-
 }

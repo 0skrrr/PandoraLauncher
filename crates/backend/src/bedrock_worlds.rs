@@ -4,12 +4,23 @@
 //! game from before October 2025 has one folder for everything. Backups are made the way those of
 //! Java Edition are, in Pandora's own folder.
 
-use std::{collections::BTreeSet, io, path::{Path, PathBuf}, time::UNIX_EPOCH};
+use std::{
+    collections::BTreeSet,
+    io,
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
 
 use bridge::bedrock::{BedrockWorld, BedrockWorldChange};
 use walkdir::WalkDir;
 
-use crate::{bedrock, cloud_sync::SYNC_LOCK, directories::LauncherDirectories, recently_deleted, worlds::{self, World}};
+use crate::{
+    bedrock,
+    cloud_sync::SYNC_LOCK,
+    directories::LauncherDirectories,
+    recently_deleted,
+    worlds::{self, World},
+};
 
 pub const WORLDS: &str = "minecraftWorlds";
 const NAME_FILE: &str = "levelname.txt";
@@ -24,18 +35,34 @@ const KEPT_BACKUPS: usize = 5;
 /// the packs are in.
 pub fn player_folders(packs: &Path) -> Vec<(String, PathBuf)> {
     let users = packs.ancestors().nth(3).filter(|users| packs == users.join("Shared/games/com.mojang"));
-    let Some(users) = users else { return vec![("Shared".into(), packs.to_path_buf())] };
-    std::fs::read_dir(users).into_iter().flatten().flatten()
+    let Some(users) = users else {
+        return vec![("Shared".into(), packs.to_path_buf())];
+    };
+    std::fs::read_dir(users)
+        .into_iter()
+        .flatten()
+        .flatten()
         .filter_map(|user| Some((user.file_name().into_string().ok()?, user.path().join("games/com.mojang"))))
-        .filter(|(_, folder)| folder.is_dir()).collect()
+        .filter(|(_, folder)| folder.is_dir())
+        .collect()
 }
 
 /// The folder of the player who played last.
 pub fn last_player(packs: &Path) -> Option<PathBuf> {
     let folders = player_folders(packs);
     // The game writes it whenever it's open.
-    let options = |folder: &Path| folder.join("minecraftpe/options.txt").metadata().and_then(|metadata| metadata.modified()).ok();
-    if let Some((_, folder)) = folders.iter().filter(|(_, folder)| options(folder).is_some()).max_by_key(|(_, folder)| options(folder)) {
+    let options = |folder: &Path| {
+        folder
+            .join("minecraftpe/options.txt")
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+    };
+    if let Some((_, folder)) = folders
+        .iter()
+        .filter(|(_, folder)| options(folder).is_some())
+        .max_by_key(|(_, folder)| options(folder))
+    {
         return Some(folder.clone());
     }
     let mut with_worlds = folders.into_iter().filter(|(_, folder)| folder.join(WORLDS).is_dir());
@@ -44,11 +71,17 @@ pub fn last_player(packs: &Path) -> Option<PathBuf> {
 
 /// Every world, by where it is in the folder of the game.
 fn paths(packs: &Path) -> Vec<(String, PathBuf)> {
-    player_folders(packs).into_iter().flat_map(|(player, folder)| {
-        std::fs::read_dir(folder.join(WORLDS)).into_iter().flatten().flatten()
-            .filter(|entry| entry.path().join(LEVEL_FILE).is_file())
-            .filter_map(move |entry| Some((format!("{player}/{}", entry.file_name().to_str()?), entry.path())))
-    }).collect()
+    player_folders(packs)
+        .into_iter()
+        .flat_map(|(player, folder)| {
+            std::fs::read_dir(folder.join(WORLDS))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|entry| entry.path().join(LEVEL_FILE).is_file())
+                .filter_map(move |entry| Some((format!("{player}/{}", entry.file_name().to_str()?), entry.path())))
+        })
+        .collect()
 }
 
 pub fn is_any_open(packs: &Path) -> bool {
@@ -58,15 +91,27 @@ pub fn is_any_open(packs: &Path) -> bool {
 pub fn name(world: &Path) -> String {
     let name = std::fs::read_to_string(world.join(NAME_FILE)).unwrap_or_default();
     let name = bedrock::without_colours(name.trim_start_matches('\u{feff}'));
-    if name.is_empty() { world.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { name }
+    if name.is_empty() {
+        world.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    } else {
+        name
+    }
 }
 
 /// When the world was saved last, in seconds since the Unix epoch. `level.dat` can be older than the
 /// rest of it.
 fn played(world: &Path) -> i64 {
-    let database = std::fs::read_dir(world.join("db")).into_iter().flatten().flatten().filter_map(|entry| entry.metadata().ok());
-    database.chain(world.join(LEVEL_FILE).metadata()).filter_map(|metadata| metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok())
-        .map(|time| time.as_secs() as i64).max().unwrap_or(0)
+    let database = std::fs::read_dir(world.join("db"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.metadata().ok());
+    database
+        .chain(world.join(LEVEL_FILE).metadata())
+        .filter_map(|metadata| metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok())
+        .map(|time| time.as_secs() as i64)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Backs up the worlds that changed since their last backup, and deletes old backups that were made
@@ -96,15 +141,23 @@ pub fn back_up_changed(packs: &Path, backups: &Path) -> io::Result<()> {
 }
 
 pub fn list(packs: &Path, backups: &Path) -> Vec<BedrockWorld> {
-    let mut worlds: Vec<_> = paths(packs).into_iter().map(|(path, folder)| BedrockWorld {
-        path: path.into(),
-        name: name(&folder).into(),
-        icon: std::fs::read(folder.join("world_icon.jpeg")).ok().map(|icon| icon.as_slice().into()),
-        played: played(&folder),
-        size: WalkDir::new(&folder).into_iter().flatten().filter_map(|entry| entry.metadata().ok())
-            .filter(|metadata| metadata.is_file()).map(|metadata| metadata.len()).sum(),
-        backups: World::at(folder, backups.to_path_buf()).map(|world| world.backups()).unwrap_or_default(),
-    }).collect();
+    let mut worlds: Vec<_> = paths(packs)
+        .into_iter()
+        .map(|(path, folder)| BedrockWorld {
+            path: path.into(),
+            name: name(&folder).into(),
+            icon: std::fs::read(folder.join("world_icon.jpeg")).ok().map(|icon| icon.as_slice().into()),
+            played: played(&folder),
+            size: WalkDir::new(&folder)
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| entry.metadata().ok())
+                .filter(|metadata| metadata.is_file())
+                .map(|metadata| metadata.len())
+                .sum(),
+            backups: World::at(folder, backups.to_path_buf()).map(|world| world.backups()).unwrap_or_default(),
+        })
+        .collect();
     worlds.sort_by(|a, b| b.played.cmp(&a.played).then_with(|| a.path.cmp(&b.path)));
     worlds
 }
@@ -151,9 +204,14 @@ fn copy(world: &Path) -> io::Result<()> {
     let result = WalkDir::new(world).into_iter().try_for_each(|entry| {
         let entry = entry?;
         let to = unfinished.join(entry.path().strip_prefix(world).map_err(io::Error::other)?);
-        if entry.file_type().is_dir() { std::fs::create_dir_all(to) } else { std::fs::copy(entry.path(), to).map(|_| ()) }
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(to)
+        } else {
+            std::fs::copy(entry.path(), to).map(|_| ())
+        }
     });
-    let result = result.and_then(|()| rename(&unfinished, &format!("Copy of {}", name(world))))
+    let result = result
+        .and_then(|()| rename(&unfinished, &format!("Copy of {}", name(world))))
         .and_then(|()| std::fs::rename(&unfinished, worlds.join(&id[..12])));
     if result.is_err() {
         _ = std::fs::remove_dir_all(&unfinished);
@@ -162,7 +220,11 @@ fn copy(world: &Path) -> io::Result<()> {
 }
 
 fn export(world: &World, to: &Path) -> io::Result<()> {
-    let to = if to.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mcworld")) { to.to_path_buf() } else { to.with_added_extension("mcworld") };
+    let to = if to.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mcworld")) {
+        to.to_path_buf()
+    } else {
+        to.with_added_extension("mcworld")
+    };
     let unfinished = to.with_added_extension("unfinished");
     let result = world.write_zip(&unfinished, "").and_then(|()| std::fs::rename(&unfinished, &to));
     if result.is_err() {
@@ -171,7 +233,11 @@ fn export(world: &World, to: &Path) -> io::Result<()> {
     result
 }
 
-pub async fn change(path: &str, change: BedrockWorldChange, directories: std::sync::Arc<LauncherDirectories>) -> io::Result<()> {
+pub async fn change(
+    path: &str,
+    change: BedrockWorldChange,
+    directories: std::sync::Arc<LauncherDirectories>,
+) -> io::Result<()> {
     // The game doesn't start while this is locked, and nothing is synced.
     let _guard = SYNC_LOCK.lock().await;
     let path = path.to_string();
@@ -180,18 +246,32 @@ pub async fn change(path: &str, change: BedrockWorldChange, directories: std::sy
         if game.is_running() {
             return Err(io::Error::other("Close the game first"));
         }
-        let packs = bedrock::packs_folder(&game).ok_or_else(|| io::Error::other("Bedrock Edition isn't on this computer"))?;
+        let packs =
+            bedrock::packs_folder(&game).ok_or_else(|| io::Error::other("Bedrock Edition isn't on this computer"))?;
         change_in(packs, &path, change, &bedrock::backups_folder(&game, &directories), &directories)
-    }).await.map_err(io::Error::other)?
+    })
+    .await
+    .map_err(io::Error::other)?
 }
 
-fn change_in(packs: &Path, path: &str, change: BedrockWorldChange, backups: &Path, directories: &LauncherDirectories) -> io::Result<()> {
-    let (_, folder) = paths(packs).into_iter().find(|(known, _)| known == path).ok_or_else(|| io::Error::other("The world is gone"))?;
+fn change_in(
+    packs: &Path,
+    path: &str,
+    change: BedrockWorldChange,
+    backups: &Path,
+    directories: &LauncherDirectories,
+) -> io::Result<()> {
+    let (_, folder) = paths(packs)
+        .into_iter()
+        .find(|(known, _)| known == path)
+        .ok_or_else(|| io::Error::other("The world is gone"))?;
     let world = World::at(folder.clone(), backups.to_path_buf())?;
     match change {
         BedrockWorldChange::BackUp => world.back_up(),
         BedrockWorldChange::Restore { backup } => world.restore(&backup, directories, &shown(&folder)),
-        BedrockWorldChange::DeleteBackup { backup } => recently_deleted::move_in(directories, &world.backup_path(&backup)?).map(|_| ()),
+        BedrockWorldChange::DeleteBackup { backup } => {
+            recently_deleted::move_in(directories, &world.backup_path(&backup)?).map(|_| ())
+        },
         BedrockWorldChange::Rename { name } => rename(&folder, &name),
         BedrockWorldChange::Copy => copy(&folder),
         BedrockWorldChange::Export { to } => export(&world, &to),
@@ -204,7 +284,13 @@ fn change_in(packs: &Path, path: &str, change: BedrockWorldChange, backups: &Pat
 
 /// The name of a world for a file name.
 fn shown(world: &Path) -> String {
-    let name = sanitize_filename::sanitize_with_options(name(world), sanitize_filename::Options { windows: true, ..Default::default() });
+    let name = sanitize_filename::sanitize_with_options(
+        name(world),
+        sanitize_filename::Options {
+            windows: true,
+            ..Default::default()
+        },
+    );
     name.chars().take(40).collect::<String>().trim().to_string()
 }
 
@@ -223,7 +309,14 @@ pub(crate) mod tests {
 
     /// Makes a world for a player, and answers its folder.
     pub(crate) fn make_world(packs: &Path, player: &str, id: &str, name: &str) -> PathBuf {
-        let world = packs.ancestors().nth(3).unwrap().join(player).join("games/com.mojang").join(WORLDS).join(id);
+        let world = packs
+            .ancestors()
+            .nth(3)
+            .unwrap()
+            .join(player)
+            .join("games/com.mojang")
+            .join(WORLDS)
+            .join(id);
         std::fs::create_dir_all(world.join("db")).unwrap();
         std::fs::write(world.join(LEVEL_FILE), level(name)).unwrap();
         std::fs::write(world.join(NAME_FILE), name).unwrap();
@@ -254,7 +347,10 @@ pub(crate) mod tests {
         assert_eq!(last_player(&packs), Some(first));
 
         std::fs::create_dir(second.with_file_name("empty")).unwrap();
-        let mut worlds: Vec<_> = list(&packs, temp.path()).into_iter().map(|world| (world.path.to_string(), world.name.to_string())).collect();
+        let mut worlds: Vec<_> = list(&packs, temp.path())
+            .into_iter()
+            .map(|world| (world.path.to_string(), world.name.to_string()))
+            .collect();
         worlds.sort();
         assert_eq!(worlds, [("1/a=".into(), "First".into()), ("2/b=".into(), "b=".into())]);
 
@@ -281,12 +377,21 @@ pub(crate) mod tests {
 
         back_up_changed(&packs, &backups).unwrap();
         assert_eq!(count(), 6);
-        assert!(!backups.join(&old[0]).exists() && backups.join(&old[1]).exists() && backups.join("2019-01-01_10-00-00_a=.zip").exists());
+        assert!(
+            !backups.join(&old[0]).exists()
+                && backups.join(&old[1]).exists()
+                && backups.join("2019-01-01_10-00-00_a=.zip").exists()
+        );
 
         // Nothing changed since then.
         for file in WalkDir::new(&world).into_iter().flatten().filter(|entry| entry.file_type().is_file()) {
             let an_hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-            std::fs::File::options().write(true).open(file.path()).unwrap().set_modified(an_hour_ago).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(file.path())
+                .unwrap()
+                .set_modified(an_hour_ago)
+                .unwrap();
         }
         back_up_changed(&packs, &backups).unwrap();
         assert!(backups.join(&old[1]).exists());
@@ -306,19 +411,31 @@ pub(crate) mod tests {
         };
 
         change(BedrockWorldChange::BackUp).unwrap();
-        change(BedrockWorldChange::Rename { name: " New\nname ".into() }).unwrap();
+        change(BedrockWorldChange::Rename {
+            name: " New\nname ".into(),
+        })
+        .unwrap();
         assert_eq!(names(), ["Newname"]);
         assert!(change(BedrockWorldChange::Rename { name: " ".into() }).is_err());
         change(BedrockWorldChange::Copy).unwrap();
         assert_eq!(names(), ["Copy of Newname", "Newname"]);
         assert_eq!(std::fs::read_dir(world.parent().unwrap().parent().unwrap()).unwrap().count(), 1);
 
-        let backup = list(&packs, &backups).into_iter().find_map(|world| world.backups.first().cloned()).unwrap();
-        change(BedrockWorldChange::Restore { backup: backup.filename }).unwrap();
+        let backup = list(&packs, &backups)
+            .into_iter()
+            .find_map(|world| world.backups.first().cloned())
+            .unwrap();
+        change(BedrockWorldChange::Restore {
+            backup: backup.filename,
+        })
+        .unwrap();
         assert_eq!(names(), ["Copy of Newname", "World"]);
         assert_eq!(std::fs::read(world.join("db/000003.ldb")).unwrap(), b"World");
 
-        change(BedrockWorldChange::Export { to: temp.path().join("export") }).unwrap();
+        change(BedrockWorldChange::Export {
+            to: temp.path().join("export"),
+        })
+        .unwrap();
         let mut zip = zip::ZipArchive::new(std::fs::File::open(temp.path().join("export.mcworld")).unwrap()).unwrap();
         assert!(zip.by_name(LEVEL_FILE).is_ok() && zip.by_name("db/CURRENT").is_ok());
 

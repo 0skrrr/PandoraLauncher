@@ -1,6 +1,10 @@
 //! Shows how much space downloads that nothing uses take, and deletes them.
 
-use bridge::{handle::BackendHandle, message::MessageToBackend, unused_files::{UnusedFiles, UnusedKind}};
+use bridge::{
+    handle::BackendHandle,
+    message::MessageToBackend,
+    unused_files::{UnusedFiles, UnusedKind},
+};
 use gpui::{prelude::*, *};
 use gpui_component::{ActiveTheme, WindowExt, h_flex, notification::NotificationType, spinner::Spinner, v_flex};
 
@@ -35,7 +39,10 @@ pub fn open(backend_handle: BackendHandle, window: &mut Window, cx: &mut App) {
         }),
     });
     window.open_dialog(cx, move |dialog, _, cx| {
-        dialog.pixel_title(t::unused_files::title(), cx).line_height(rems(1.25)).child(view.clone())
+        dialog
+            .pixel_title(t::unused_files::title(), cx)
+            .line_height(rems(1.25))
+            .child(view.clone())
     });
 }
 
@@ -52,7 +59,10 @@ impl CleanUp {
                 cx.notify();
                 if let Some(deleted) = deleted {
                     window.close_dialog(cx);
-                    window.push_notification((NotificationType::Success, t::unused_files::deleted(&format_size(deleted))), cx);
+                    window.push_notification(
+                        (NotificationType::Success, t::unused_files::deleted(&format_size(deleted))),
+                        cx,
+                    );
                 }
             });
         });
@@ -75,17 +85,28 @@ impl Render for CleanUp {
         let rows = found.sizes.iter().enumerate().map(|(index, (kind, size))| {
             let kind = *kind;
             let (name, description) = describe(kind);
-            h_flex().gap_4()
-                .child(v_flex().flex_1().min_w_0().child(name).child(div().text_sm().text_color(muted).child(description)))
+            h_flex()
+                .gap_4()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(name)
+                        .child(div().text_sm().text_color(muted).child(description)),
+                )
                 .child(format_size(*size))
-                .child(PxToggle::new(("unused", index)).checked(!self.keep.contains(&kind)).disabled(self.deleting)
-                    .on_click(cx.listener(move |view, delete, _, cx| {
-                        view.keep.retain(|keep| *keep != kind);
-                        if !delete {
-                            view.keep.push(kind);
-                        }
-                        cx.notify();
-                    })))
+                .child(
+                    PxToggle::new(("unused", index))
+                        .checked(!self.keep.contains(&kind))
+                        .disabled(self.deleting)
+                        .on_click(cx.listener(move |view, delete, _, cx| {
+                            view.keep.retain(|keep| *keep != kind);
+                            if !delete {
+                                view.keep.push(kind);
+                            }
+                            cx.notify();
+                        })),
+                )
         });
         content = content.children(rows);
         if found.versions_unknown {
@@ -94,12 +115,23 @@ impl Render for CleanUp {
 
         let chosen: Vec<_> = found.sizes.iter().filter(|(kind, _)| !self.keep.contains(kind)).copied().collect();
         let total = chosen.iter().map(|(_, size)| size).sum();
-        content.when(!found.sizes.is_empty(), |this| this.child(h_flex().justify_end().child(
-            PxButton::new("delete-unused").danger().disabled(chosen.is_empty() || self.deleting)
-                .label(if self.deleting { t::unused_files::deleting().into() } else { SharedString::from(t::unused_files::delete(&format_size(total))) })
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    view.delete(chosen.iter().map(|(kind, _)| *kind).collect(), window, cx);
-                })))))
+        content.when(!found.sizes.is_empty(), |this| {
+            this.child(
+                h_flex().justify_end().child(
+                    PxButton::new("delete-unused")
+                        .danger()
+                        .disabled(chosen.is_empty() || self.deleting)
+                        .label(if self.deleting {
+                            t::unused_files::deleting().into()
+                        } else {
+                            SharedString::from(t::unused_files::delete(&format_size(total)))
+                        })
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            view.delete(chosen.iter().map(|(kind, _)| *kind).collect(), window, cx);
+                        })),
+                ),
+            )
+        })
     }
 }
 

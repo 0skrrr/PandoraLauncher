@@ -6,20 +6,30 @@
 //! own folder name, so two computers only have the same one if it was synced.
 
 use std::{
-    io, path::{Path, PathBuf},
-    sync::{Arc, atomic::{AtomicBool, Ordering}},
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
-use bridge::{bedrock::{BedrockPackKind, BedrockSyncWith, BedrockTask}, handle::FrontendHandle};
+use bridge::{
+    bedrock::{BedrockPackKind, BedrockSyncWith, BedrockTask},
+    handle::FrontendHandle,
+};
 use parking_lot::Mutex;
 use schema::backend_config::BackendConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BackendState, bedrock, bedrock_worlds::{self, WORLDS},
+    BackendState, bedrock,
+    bedrock_worlds::{self, WORLDS},
     cloud_sync::{PendingSync, SYNC_LOCK, SyncState, SyncSummary, are_nested, two_way_sync},
-    directories::LauncherDirectories, persistent::Persistent, recently_deleted::FileBatch,
+    directories::LauncherDirectories,
+    persistent::Persistent,
+    recently_deleted::FileBatch,
 };
 
 const TIMER: Duration = Duration::from_secs(5 * 60);
@@ -51,14 +61,27 @@ impl Synced {
 
     /// Syncs the folders `folders` in `local`, which is the folder of a player or the one with the packs.
     /// `player` is empty for the packs.
-    fn sync(local: &Path, cloud: &Path, folders: &[&str], name: &str, player: &str, directories: &LauncherDirectories) -> io::Result<SyncSummary> {
+    fn sync(
+        local: &Path,
+        cloud: &Path,
+        folders: &[&str],
+        name: &str,
+        player: &str,
+        directories: &LauncherDirectories,
+    ) -> io::Result<SyncSummary> {
         let path = Self::path(directories, &format!("{name}{player}"));
         let mut synced: Self = crate::fs::read_json(&path).unwrap_or_default();
         // If the game was removed or reset, that's not a reason to delete everything everywhere.
         let marker = std::fs::read_to_string(local.join(MARKER)).unwrap_or_default();
-        let is_same = !marker.is_empty() && synced.marker == marker && folders.iter().any(|folder| local.join(folder).is_dir());
+        let is_same =
+            !marker.is_empty() && synced.marker == marker && folders.iter().any(|folder| local.join(folder).is_dir());
         if synced.local != local || synced.cloud != cloud || !is_same {
-            synced = Self { local: local.to_path_buf(), cloud: cloud.to_path_buf(), marker, ..Default::default() };
+            synced = Self {
+                local: local.to_path_buf(),
+                cloud: cloud.to_path_buf(),
+                marker,
+                ..Default::default()
+            };
             if synced.marker.is_empty() {
                 synced.marker = uuid::Uuid::new_v4().simple().to_string();
                 std::fs::write(local.join(MARKER), &synced.marker)?;
@@ -81,13 +104,23 @@ fn sync(packs: &Path, cloud: &Path, directories: &LauncherDirectories) -> io::Re
     }
     let mut summaries = Vec::new();
     // The packs first, because the worlds need them.
-    let mut summary = Synced::sync(packs, &cloud.join("packs"), &BedrockPackKind::ALL.map(BedrockPackKind::folder), "packs", "", directories)?;
+    let mut summary = Synced::sync(
+        packs,
+        &cloud.join("packs"),
+        &BedrockPackKind::ALL.map(BedrockPackKind::folder),
+        "packs",
+        "",
+        directories,
+    )?;
     if summary.copied_down > 0 || !summary.conflicts.is_empty() {
         // The game shows only one of two packs with the same id, so there's no reason to keep both.
         bedrock::remove_doubles(packs, directories)?;
         summary.conflicts.clear();
     }
-    summary.waiting.iter_mut().for_each(|pack| *pack = pack.split_once('/').map_or("", |(_, name)| name).to_string());
+    summary
+        .waiting
+        .iter_mut()
+        .for_each(|pack| *pack = pack.split_once('/').map_or("", |(_, name)| name).to_string());
     summaries.push(summary);
 
     if let Some(player) = bedrock_worlds::last_player(packs) {
@@ -108,7 +141,10 @@ fn sync(packs: &Path, cloud: &Path, directories: &LauncherDirectories) -> io::Re
         for world in &mut summary.waiting {
             // The folder names of worlds don't say anything.
             let name = std::fs::read_to_string(cloud.join(&*world).join("levelname.txt")).ok();
-            *world = name.map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).unwrap_or_else(|| "a Bedrock world".into());
+            *world = name
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "a Bedrock world".into());
         }
         summaries.push(summary);
     }
@@ -120,14 +156,20 @@ fn sync(packs: &Path, cloud: &Path, directories: &LauncherDirectories) -> io::Re
 pub fn automatic_folder(cloud_folder: Option<&Path>) -> Option<PathBuf> {
     let parent = cloud_folder?.parent()?;
     // Then the cloud folder is the whole cloud drive, and next to it nothing is synced.
-    let is_outside = parent.parent().is_none() || std::env::home_dir().is_some_and(|home| parent == home)
-        || parent.ends_with("Library/CloudStorage") || parent.ends_with("Library/Mobile Documents");
+    let is_outside = parent.parent().is_none()
+        || std::env::home_dir().is_some_and(|home| parent == home)
+        || parent.ends_with("Library/CloudStorage")
+        || parent.ends_with("Library/Mobile Documents");
     (!is_outside).then(|| parent.join(FOLDER))
 }
 
 /// The folder to sync with, unless that's turned off.
 pub fn folder(settings: &bedrock::Settings, cloud_folder: Option<&Path>) -> Option<PathBuf> {
-    if settings.no_sync { None } else { settings.sync_with.clone().or_else(|| automatic_folder(cloud_folder)) }
+    if settings.no_sync {
+        None
+    } else {
+        settings.sync_with.clone().or_else(|| automatic_folder(cloud_folder))
+    }
 }
 
 #[derive(Clone)]
@@ -139,7 +181,11 @@ pub struct BedrockSync {
 
 impl BedrockSync {
     pub fn new(backend: &BackendState) -> Self {
-        Self { directories: backend.directories.clone(), config: backend.config.clone(), send: backend.send.clone() }
+        Self {
+            directories: backend.directories.clone(),
+            config: backend.config.clone(),
+            send: backend.send.clone(),
+        }
     }
 
     fn cloud_folder(&self) -> Option<PathBuf> {
@@ -156,7 +202,9 @@ impl BedrockSync {
         let (directories, send) = (self.directories.clone(), self.send.clone());
         let result = tokio::task::spawn_blocking(move || {
             let game = bedrock::find_game(&directories);
-            let Some(packs) = bedrock::packs_folder(&game).filter(|packs| !game.is_running() && packs.is_dir()) else { return Ok(Vec::new()) };
+            let Some(packs) = bedrock::packs_folder(&game).filter(|packs| !game.is_running() && packs.is_dir()) else {
+                return Ok(Vec::new());
+            };
             if let Err(err) = bedrock_worlds::back_up_changed(packs, &bedrock::backups_folder(&game, &directories)) {
                 log::error!("Unable to back up the Bedrock worlds: {err}");
                 if show_errors {
@@ -164,14 +212,19 @@ impl BedrockSync {
                 }
             }
             cloud.map_or(Ok(Vec::new()), |cloud| sync(packs, &cloud, &directories))
-        }).await.map_err(io::Error::other).flatten();
+        })
+        .await
+        .map_err(io::Error::other)
+        .flatten();
         match result {
-            Ok(summaries) => for summary in summaries {
-                log::info!("Synced Bedrock Edition: {summary:?}");
-                summary.conflict_messages().for_each(|message| self.send.send_warning(message));
-                if show_errors {
-                    summary.waiting_message().into_iter().for_each(|message| self.send.send_warning(message));
-                    summary.error().into_iter().for_each(|error| self.send.send_error(error));
+            Ok(summaries) => {
+                for summary in summaries {
+                    log::info!("Synced Bedrock Edition: {summary:?}");
+                    summary.conflict_messages().for_each(|message| self.send.send_warning(message));
+                    if show_errors {
+                        summary.waiting_message().into_iter().for_each(|message| self.send.send_warning(message));
+                        summary.error().into_iter().for_each(|error| self.send.send_error(error));
+                    }
                 }
             },
             Err(err) if show_errors => self.send.send_error(format!("Unable to sync Bedrock Edition: {err}")),
@@ -198,22 +251,34 @@ impl BedrockSync {
     pub async fn sync_with(&self, with: BedrockSyncWith) {
         let no_sync = matches!(with, BedrockSyncWith::Nothing);
         let folder = match with {
-            BedrockSyncWith::Folder(folder) => Some(if folder.ends_with(FOLDER) { folder } else { folder.join(FOLDER) }),
+            BedrockSyncWith::Folder(folder) => Some(if folder.ends_with(FOLDER) {
+                folder
+            } else {
+                folder.join(FOLDER)
+            }),
             BedrockSyncWith::Automatic | BedrockSyncWith::Nothing => None,
         };
         // This one can be in the instance sync folder, because it isn't an instance.
         let folder = folder.filter(|folder| automatic_folder(self.cloud_folder().as_deref()).as_ref() != Some(folder));
         if let Some(folder) = &folder {
             // Those would sync the files a second time.
-            let others = [self.cloud_folder(), crate::instance_sync::sync_folder(), Some(self.directories.root_launcher_dir.to_path_buf())];
+            let others = [
+                self.cloud_folder(),
+                crate::instance_sync::sync_folder(),
+                Some(self.directories.root_launcher_dir.to_path_buf()),
+            ];
             if others.into_iter().flatten().any(|other| are_nested(folder, &other)) {
-                self.send.send_warning("Choose a folder that isn't in Pandora's own folder, the cloud folder or the instance sync folder");
+                self.send.send_warning(
+                    "Choose a folder that isn't in Pandora's own folder, the cloud folder or the instance sync folder",
+                );
                 return;
             }
         }
         {
             let _guard = SYNC_LOCK.lock().await;
-            if let Err(err) = bedrock::Settings::change(&self.directories, |settings| (settings.sync_with, settings.no_sync) = (folder, no_sync)) {
+            if let Err(err) = bedrock::Settings::change(&self.directories, |settings| {
+                (settings.sync_with, settings.no_sync) = (folder, no_sync)
+            }) {
                 self.send.send_error(format!("Unable to save the Bedrock sync folder: {err}"));
                 return;
             }
@@ -228,14 +293,20 @@ impl BedrockSync {
         let result = tokio::task::spawn_blocking(start).await.map_err(|err| err.to_string()).flatten();
         PLAYING.store(false, Ordering::SeqCst);
         log::info!("Bedrock Edition ended after {} seconds: {result:?}", started.elapsed().as_secs());
-        _ = bedrock::Settings::change(&self.directories, |settings| settings.seconds_played += started.elapsed().as_secs());
+        _ = bedrock::Settings::change(&self.directories, |settings| {
+            settings.seconds_played += started.elapsed().as_secs()
+        });
         self.sync_now(true).await;
         result
     }
 }
 
 /// Ends when the task does. For `Play` that's when the game is closed.
-pub async fn run(task: BedrockTask, backend: &BackendState, modal_action: bridge::modal_action::ModalAction) -> Result<(), String> {
+pub async fn run(
+    task: BedrockTask,
+    backend: &BackendState,
+    modal_action: bridge::modal_action::ModalAction,
+) -> Result<(), String> {
     let (client, directories) = (backend.http_client_provider.redirecting(), backend.directories.clone());
     match task {
         BedrockTask::Play if crate::data_export::is_running() => Err(crate::data_export::RUNNING.into()),
@@ -280,17 +351,27 @@ mod tests {
         fn new(temp: &TempDir, name: &str) -> Self {
             let packs = temp.path().join(name).join("Users/Shared/games/com.mojang");
             std::fs::create_dir_all(&packs).unwrap();
-            Self { packs, cloud: temp.path().join("cloud").join(FOLDER), directories: LauncherDirectories::new(temp.path().join(name).join("pandora").into()) }
+            Self {
+                packs,
+                cloud: temp.path().join("cloud").join(FOLDER),
+                directories: LauncherDirectories::new(temp.path().join(name).join("pandora").into()),
+            }
         }
 
         fn sync(&self) -> Vec<SyncSummary> {
             let summaries = sync(&self.packs, &self.cloud, &self.directories).unwrap();
-            assert!(summaries.iter().all(|summary| summary.failed.is_empty() && summary.waiting.is_empty()), "{summaries:?}");
+            assert!(
+                summaries.iter().all(|summary| summary.failed.is_empty() && summary.waiting.is_empty()),
+                "{summaries:?}"
+            );
             summaries
         }
 
         fn worlds(&self) -> Vec<String> {
-            let mut names: Vec<_> = bedrock_worlds::list(&self.packs, Path::new("")).into_iter().map(|world| world.name.to_string()).collect();
+            let mut names: Vec<_> = bedrock_worlds::list(&self.packs, Path::new(""))
+                .into_iter()
+                .map(|world| world.name.to_string())
+                .collect();
             names.sort();
             names
         }
@@ -302,12 +383,20 @@ mod tests {
         }
 
         fn packs_with_id(&self, folder: &str, id: &str) {
-            std::fs::write(self.packs.join("resource_packs").join(folder).join("manifest.json"), manifest("Pack", id, "[1]", "resources")).unwrap();
+            std::fs::write(
+                self.packs.join("resource_packs").join(folder).join("manifest.json"),
+                manifest("Pack", id, "[1]", "resources"),
+            )
+            .unwrap();
         }
 
         fn packs(&self) -> Vec<String> {
-            let mut packs: Vec<_> = std::fs::read_dir(self.packs.join("resource_packs")).into_iter().flatten().flatten()
-                .map(|entry| entry.file_name().into_string().unwrap()).collect();
+            let mut packs: Vec<_> = std::fs::read_dir(self.packs.join("resource_packs"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.file_name().into_string().unwrap())
+                .collect();
             packs.sort();
             packs
         }
@@ -321,11 +410,19 @@ mod tests {
     #[test]
     fn finds_the_folder_to_sync_with() {
         let automatic = |cloud: &str| automatic_folder(Some(Path::new(cloud)));
-        assert_eq!(automatic("/x/OneDrive/PandoraSync/synced"), Some(Path::new("/x/OneDrive/PandoraSync").join(FOLDER)));
+        assert_eq!(
+            automatic("/x/OneDrive/PandoraSync/synced"),
+            Some(Path::new("/x/OneDrive/PandoraSync").join(FOLDER))
+        );
         assert_eq!(automatic_folder(None), None);
         // These are the whole cloud drive.
         let home = std::env::home_dir().unwrap().join("Dropbox");
-        for cloud in ["/x/Library/CloudStorage/OneDrive-Personal", "/x/Library/Mobile Documents/com~apple~CloudDocs", "/My Drive", home.to_str().unwrap()] {
+        for cloud in [
+            "/x/Library/CloudStorage/OneDrive-Personal",
+            "/x/Library/Mobile Documents/com~apple~CloudDocs",
+            "/My Drive",
+            home.to_str().unwrap(),
+        ] {
             assert_eq!(automatic(cloud), None);
         }
 
@@ -362,7 +459,8 @@ mod tests {
         let temp = TempDir::new(line!());
         let [mac, pc] = computers(&temp);
         let here = make_world(&mac.packs, "1", "a=", "World");
-        std::fs::create_dir_all(pc.packs.ancestors().nth(3).unwrap().join("2/games/com.mojang/minecraftWorlds")).unwrap();
+        std::fs::create_dir_all(pc.packs.ancestors().nth(3).unwrap().join("2/games/com.mojang/minecraftWorlds"))
+            .unwrap();
         mac.sync();
         pc.sync();
         let there = pc.packs.ancestors().nth(3).unwrap().join("2/games/com.mojang/minecraftWorlds/a=");
@@ -391,8 +489,12 @@ mod tests {
         mac.add_pack("New", "[1]");
         mac.packs_with_id("New", "b");
         mac.sync();
-        assert_eq!((mac.worlds(), mac.packs()), (vec!["New".into(), "World".into()], vec!["New".into(), "Pack".into()]));
-        std::fs::remove_dir_all(mac.packs.ancestors().nth(3).unwrap().join("1/games/com.mojang/minecraftWorlds/n=")).unwrap();
+        assert_eq!(
+            (mac.worlds(), mac.packs()),
+            (vec!["New".into(), "World".into()], vec!["New".into(), "Pack".into()])
+        );
+        std::fs::remove_dir_all(mac.packs.ancestors().nth(3).unwrap().join("1/games/com.mojang/minecraftWorlds/n="))
+            .unwrap();
         mac.sync();
         assert_eq!(mac.worlds(), ["World"]);
 
@@ -405,14 +507,32 @@ mod tests {
         assert_eq!(mac.worlds(), ["Other", "World", "World"]);
 
         // They play in turns, which is no conflict.
-        let folder = |player: &str| mac.packs.ancestors().nth(3).unwrap().join(player).join("games/com.mojang/minecraftWorlds/a=");
+        let folder = |player: &str| {
+            mac.packs
+                .ancestors()
+                .nth(3)
+                .unwrap()
+                .join(player)
+                .join("games/com.mojang/minecraftWorlds/a=")
+        };
         std::fs::write(folder("3").join("db/000003.ldb"), "played by 3").unwrap();
         mac.sync();
         let play_next = |player: &str| {
-            let options = mac.packs.ancestors().nth(3).unwrap().join(player).join("games/com.mojang/minecraftpe/options.txt");
+            let options = mac
+                .packs
+                .ancestors()
+                .nth(3)
+                .unwrap()
+                .join(player)
+                .join("games/com.mojang/minecraftpe/options.txt");
             std::fs::create_dir_all(options.parent().unwrap()).unwrap();
             std::fs::write(&options, "").unwrap();
-            std::fs::File::options().write(true).open(&options).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&options)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+                .unwrap();
         };
         play_next("1");
         assert!(mac.sync().iter().all(|summary| summary.conflicts.is_empty()));
@@ -443,7 +563,10 @@ mod tests {
         }
         // In case that was a mistake.
         for computer in [&mac, &pc] {
-            let kept = walkdir::WalkDir::new(crate::recently_deleted::folder(&computer.directories)).into_iter().flatten().filter(|entry| entry.file_name() == "level.dat");
+            let kept = walkdir::WalkDir::new(crate::recently_deleted::folder(&computer.directories))
+                .into_iter()
+                .flatten()
+                .filter(|entry| entry.file_name() == "level.dat");
             assert_eq!(kept.count(), 2);
         }
         make_world(&pc.packs, "2", "c=", "New");

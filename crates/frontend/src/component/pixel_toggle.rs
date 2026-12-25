@@ -21,7 +21,12 @@ pub struct PxToggle {
 
 impl PxToggle {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), checked: false, disabled: false, on_click: None }
+        Self {
+            id: id.into(),
+            checked: false,
+            disabled: false,
+            on_click: None,
+        }
     }
 
     pub fn checked(mut self, checked: bool) -> Self {
@@ -57,20 +62,33 @@ impl RenderOnce for PxToggle {
         };
         let bevel = token_color("bevel-dark", cx);
 
-        let (width, height, knob_size) = if pixel { (px(34.0), px(20.0), px(14.0)) } else { (px(30.0), px(18.0), px(14.0)) };
+        let (width, height, knob_size) = if pixel {
+            (px(34.0), px(20.0), px(14.0))
+        } else {
+            (px(30.0), px(18.0), px(14.0))
+        };
         let checked = self.checked;
-        let knob = div()
-            .size(knob_size)
-            .bg(knob)
-            .when(!pixel, |this| this.rounded_full())
-            .when_some(bevel.filter(|_| pixel), |this, bevel| this.child(
-                div().size_full().flex().flex_col().justify_end().child(div().h(px(2.0)).w_full().bg(bevel)),
-            ));
+        let knob = div().size(knob_size).bg(knob).when(!pixel, |this| this.rounded_full()).when_some(
+            bevel.filter(|_| pixel),
+            |this, bevel| {
+                this.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .child(div().h(px(2.0)).w_full().bg(bevel)),
+                )
+            },
+        );
 
         let root = div().id(self.id.clone());
-        let root = if self.disabled { root } else { keyboard_focus(root, self.id, window, cx) };
-        root
-            .role(Role::Switch)
+        let root = if self.disabled {
+            root
+        } else {
+            keyboard_focus(root, self.id, window, cx)
+        };
+        root.role(Role::Switch)
             .aria_toggled(if checked { Toggled::True } else { Toggled::False })
             .flex()
             .flex_none()

@@ -6,10 +6,10 @@
 
 use gpui::*;
 use gpui_component::{
+    ActiveTheme,
     input::{Input, NumberInput, Textarea},
     searchable_list::{SearchableListDelegate, SearchableListItem},
     select::Select,
-    ActiveTheme,
 };
 
 use crate::component::pixel::{Frame, FrameColors, is_pixel, move_layout, token_color};
@@ -53,7 +53,10 @@ struct FieldFrame {
 impl RenderOnce for FieldFrame {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Never focused itself: it only tells whether the widget inside is.
-        let handle = window.use_keyed_state(self.id, cx, |_, cx| cx.focus_handle().tab_stop(false)).read(cx).clone();
+        let handle = window
+            .use_keyed_state(self.id, cx, |_, cx| cx.focus_handle().tab_stop(false))
+            .read(cx)
+            .clone();
         let focused = handle.contains_focused(window, cx);
 
         let theme = cx.theme();
@@ -70,7 +73,10 @@ impl RenderOnce for FieldFrame {
         });
         if !focused && self.border.is_none() {
             let hover = token_color("text-faint", cx).unwrap_or(theme.muted_foreground);
-            frame = frame.hover(FrameColors { border: Some(hover), ..Default::default() });
+            frame = frame.hover(FrameColors {
+                border: Some(hover),
+                ..Default::default()
+            });
         }
         frame.decorate("px-field", self.outer, cx).track_focus(&handle).child(self.widget)
     }
@@ -97,7 +103,6 @@ where
         self.appearance(false)
     }
 }
-
 
 impl PixelField for Textarea {
     fn plain(self) -> Self {

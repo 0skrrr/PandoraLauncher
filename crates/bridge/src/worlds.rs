@@ -5,14 +5,24 @@ use std::{path::PathBuf, sync::Arc};
 pub enum WorldChange {
     BackUp,
     /// Puts a backup in place of the world.
-    Restore { backup: Arc<str> },
-    DeleteBackup { backup: Arc<str> },
+    Restore {
+        backup: Arc<str>,
+    },
+    DeleteBackup {
+        backup: Arc<str>,
+    },
     /// Backs up the world and removes the chunks where nobody spent time.
     Trim,
-    AddDataPacks { files: Vec<PathBuf> },
+    AddDataPacks {
+        files: Vec<PathBuf>,
+    },
     /// Turns a data pack on if it's off, or else off.
-    SwitchDataPack { name: Arc<str> },
-    DeleteDataPack { name: Arc<str> },
+    SwitchDataPack {
+        name: Arc<str>,
+    },
+    DeleteDataPack {
+        name: Arc<str>,
+    },
 }
 
 #[derive(Debug, Clone)]

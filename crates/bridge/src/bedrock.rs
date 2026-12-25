@@ -33,7 +33,10 @@ pub enum BedrockSyncWith {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum BedrockGame {
     /// Minecraft for Windows, with the folder that its packs are in.
-    Windows { folder: PathBuf, running: bool },
+    Windows {
+        folder: PathBuf,
+        running: bool,
+    },
     /// A Mac, where Blockintosh runs Minecraft for Windows.
     Mac(BedrockMac),
     /// It's not on this computer, but could be.
@@ -111,17 +114,31 @@ pub enum BedrockTask {
     InstallRosetta,
     SignIn,
     /// The newest version if there's no `version`.
-    Download { version: Option<Arc<str>> },
-    DeleteVersion { folder: PathBuf },
+    Download {
+        version: Option<Arc<str>>,
+    },
+    DeleteVersion {
+        folder: PathBuf,
+    },
     /// Makes Play start this version in the setup that's used.
-    UseVersion { version: Arc<str> },
+    UseVersion {
+        version: Arc<str>,
+    },
     /// Makes a setup, and uses it.
-    NewSetup { name: Arc<str> },
+    NewSetup {
+        name: Arc<str>,
+    },
     /// Copies the setup that's used with its worlds and packs, and uses the copy.
-    CopySetup { name: Arc<str> },
-    UseSetup { id: Arc<str> },
+    CopySetup {
+        name: Arc<str>,
+    },
+    UseSetup {
+        id: Arc<str>,
+    },
     /// These are about the setup that's used.
-    RenameSetup { name: Arc<str> },
+    RenameSetup {
+        name: Arc<str>,
+    },
     RemoveSetup,
     /// Also syncs before the game starts and after it closes.
     Play,
@@ -153,12 +170,20 @@ pub struct BedrockWorld {
 pub enum BedrockWorldChange {
     BackUp,
     /// Puts a backup in place of the world.
-    Restore { backup: Arc<str> },
-    DeleteBackup { backup: Arc<str> },
-    Rename { name: Arc<str> },
+    Restore {
+        backup: Arc<str>,
+    },
+    DeleteBackup {
+        backup: Arc<str>,
+    },
+    Rename {
+        name: Arc<str>,
+    },
     Copy,
     /// Writes a `.mcworld` file, which the game can open on every device.
-    Export { to: PathBuf },
+    Export {
+        to: PathBuf,
+    },
     /// Moves it to Recently deleted.
     Delete,
 }

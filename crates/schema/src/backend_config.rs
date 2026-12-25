@@ -4,45 +4,94 @@ use enumset::{EnumSet, EnumSetType};
 use serde::{Deserialize, Serialize};
 
 use crate::instance::{
-    InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration, InstanceLinuxWrapperConfiguration, InstanceMemoryConfiguration,
-    InstanceWrapperCommandConfiguration, is_default_jvm_binary_configuration, is_default_jvm_flags_configuration,
-    is_default_linux_wrapper_configuration, is_default_memory_configuration, is_default_wrapper_command_configuration,
+    InstanceJvmBinaryConfiguration, InstanceJvmFlagsConfiguration, InstanceLinuxWrapperConfiguration,
+    InstanceMemoryConfiguration, InstanceWrapperCommandConfiguration, is_default_jvm_binary_configuration,
+    is_default_jvm_flags_configuration, is_default_linux_wrapper_configuration, is_default_memory_configuration,
+    is_default_wrapper_command_configuration,
 };
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct BackendConfig {
-    #[serde(default, skip_serializing_if = "is_default_sync_targets", deserialize_with = "try_deserialize_sync_targets")]
+    #[serde(
+        default,
+        skip_serializing_if = "is_default_sync_targets",
+        deserialize_with = "try_deserialize_sync_targets"
+    )]
     pub sync_targets: SyncTargets,
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub proxy: ProxyConfig,
-    #[serde(default, deserialize_with = "crate::try_deserialize", skip_serializing_if = "is_default_memory_configuration")]
+    #[serde(
+        default,
+        deserialize_with = "crate::try_deserialize",
+        skip_serializing_if = "is_default_memory_configuration"
+    )]
     pub memory: Option<InstanceMemoryConfiguration>,
-    #[serde(default, deserialize_with = "crate::try_deserialize", skip_serializing_if = "is_default_jvm_flags_configuration")]
+    #[serde(
+        default,
+        deserialize_with = "crate::try_deserialize",
+        skip_serializing_if = "is_default_jvm_flags_configuration"
+    )]
     pub jvm_flags: Option<InstanceJvmFlagsConfiguration>,
-    #[serde(default, deserialize_with = "crate::try_deserialize", skip_serializing_if = "is_default_jvm_binary_configuration")]
+    #[serde(
+        default,
+        deserialize_with = "crate::try_deserialize",
+        skip_serializing_if = "is_default_jvm_binary_configuration"
+    )]
     pub jvm_binary: Option<InstanceJvmBinaryConfiguration>,
     #[serde(flatten)]
     pub launch_options: LaunchOptions,
     /// Back up an instance's worlds before its mods are updated.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub back_up_worlds: bool,
     /// Sizing preset used on this computer (0 = off, 1-3 = preset). Not synced.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub sizing_preset: u8,
     /// Instances deleted on this computer, so they aren't restored from the backup folder again. Not synced.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub deleted_instances: BTreeSet<String>,
     /// Show on Discord which Minecraft version is running.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub discord_activity: bool,
     /// Cloud folder (e.g. in OneDrive) the synced folder is synced with while no game is running. Not synced.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub cloud_folder: Option<std::path::PathBuf>,
     /// Don't sync the skin library with the cloud folder. Not synced.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub skins_sync_off: bool,
     /// Don't sync the skins of the players the user met with the cloud folder. Not synced.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub skins_met_sync_off: bool,
 }
 
@@ -50,29 +99,65 @@ pub struct BackendConfig {
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct LaunchOptions {
     /// Also for instances where it's off.
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub sandbox: bool,
     /// For instances without their own.
-    #[serde(default, skip_serializing_if = "is_default_wrapper_command_configuration", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "is_default_wrapper_command_configuration",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub wrapper_command: Option<InstanceWrapperCommandConfiguration>,
     /// For instances where none of these were changed.
-    #[serde(default, skip_serializing_if = "is_default_linux_wrapper_configuration", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "is_default_linux_wrapper_configuration",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub linux_wrapper: Option<InstanceLinuxWrapperConfiguration>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct ProxyConfig {
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub enabled: bool,
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub protocol: ProxyProtocol,
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub host: String,
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub port: u16,
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub auth_enabled: bool,
-    #[serde(default, skip_serializing_if = "crate::skip_if_default", deserialize_with = "crate::try_deserialize")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
     pub username: String,
 }
 

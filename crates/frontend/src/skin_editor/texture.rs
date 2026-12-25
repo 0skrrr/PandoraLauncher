@@ -66,7 +66,8 @@ pub fn is_slim(variant: SkinVariant) -> bool {
 pub fn part_is_slim(part: &RgbaImage) -> bool {
     // The right arm, its sleeve, the left arm and its sleeve.
     let has = |columns: std::ops::Range<u32>| {
-        [(40, 20), (40, 36), (32, 52), (48, 52)].into_iter()
+        [(40, 20), (40, 36), (32, 52), (48, 52)]
+            .into_iter()
             .any(|(x, y)| columns.clone().any(|column| (y..y + 12).any(|y| part.get_pixel(x + column, y)[3] > 0)))
     };
     has(11..14) && !has(14..16)
@@ -109,7 +110,16 @@ pub enum Piece {
 }
 
 impl Piece {
-    pub const ALL: [Self; 8] = [Self::Hat, Self::Head, Self::Jacket, Self::Body, Self::Sleeves, Self::Arms, Self::Trousers, Self::Legs];
+    pub const ALL: [Self; 8] = [
+        Self::Hat,
+        Self::Head,
+        Self::Jacket,
+        Self::Body,
+        Self::Sleeves,
+        Self::Arms,
+        Self::Trousers,
+        Self::Legs,
+    ];
 
     pub fn of(face: &Face) -> Self {
         match (face.limb, face.outer) {
@@ -130,7 +140,12 @@ impl Piece {
 
     /// The ones that have anything in them.
     pub fn in_image(image: &RgbaImage, layout: &Layout) -> Vec<Self> {
-        let has = |piece| layout.faces.iter().any(|face| Self::of(face) == piece && face.texels().any(|texel| get(image, texel)[3] > 0));
+        let has = |piece| {
+            layout
+                .faces
+                .iter()
+                .any(|face| Self::of(face) == piece && face.texels().any(|texel| get(image, texel)[3] > 0))
+        };
         Self::ALL.into_iter().filter(|piece| has(*piece)).collect()
     }
 }
@@ -153,7 +168,10 @@ pub fn is_empty(image: &RgbaImage) -> bool {
 /// Whether it's a skin and not a part of one: its body has no holes.
 pub fn is_whole_skin(image: &RgbaImage) -> bool {
     // All of these are on slim arms too.
-    faces(true).iter().filter(|face| !face.outer).all(|face| face.texels().all(|texel| get(image, texel)[3] > 0))
+    faces(true)
+        .iter()
+        .filter(|face| !face.outer)
+        .all(|face| face.texels().all(|texel| get(image, texel)[3] > 0))
 }
 
 /// A part on a grey player, to show what it looks like.
@@ -175,7 +193,12 @@ pub fn blank(slim: bool) -> RgbaImage {
     for face in faces(slim).iter().filter(|face| !face.outer) {
         face.texels().for_each(|texel| set(&mut skin, texel, Rgba([214, 164, 128, 255])));
     }
-    for (x, color) in [(9, [255, 255, 255, 255]), (10, [70, 90, 150, 255]), (13, [70, 90, 150, 255]), (14, [255, 255, 255, 255])] {
+    for (x, color) in [
+        (9, [255, 255, 255, 255]),
+        (10, [70, 90, 150, 255]),
+        (13, [70, 90, 150, 255]),
+        (14, [255, 255, 255, 255]),
+    ] {
         set(&mut skin, texel(x, 12), Rgba(color));
     }
     skin
@@ -234,15 +257,31 @@ mod tests {
         let mut selected = vec![false; 4096];
         selected[texel(40, 8) as usize] = true;
         selected[texel(8, 8) as usize] = true;
-        assert_eq!(cut_out(&skin, &layout, &[Piece::Hat], Some(&selected)).pixels().filter(|pixel| pixel[3] > 0).count(), 1);
+        assert_eq!(
+            cut_out(&skin, &layout, &[Piece::Hat], Some(&selected))
+                .pixels()
+                .filter(|pixel| pixel[3] > 0)
+                .count(),
+            1
+        );
     }
 
     #[test]
     fn slim_parts_are_recognized() {
-        for (slim, piece) in [(false, Piece::Sleeves), (true, Piece::Sleeves), (false, Piece::Arms), (true, Piece::Arms)] {
+        for (slim, piece) in [
+            (false, Piece::Sleeves),
+            (true, Piece::Sleeves),
+            (false, Piece::Arms),
+            (true, Piece::Arms),
+        ] {
             let part = cut_out(&colorful(slim), &Layout::new(slim), &[piece], None);
             assert_eq!(part_is_slim(&part), slim, "{piece:?}");
         }
-        assert!(!part_is_slim(&cut_out(&colorful(true), &Layout::new(true), &[Piece::Hat, Piece::Body, Piece::Legs], None)));
+        assert!(!part_is_slim(&cut_out(
+            &colorful(true),
+            &Layout::new(true),
+            &[Piece::Hat, Piece::Body, Piece::Legs],
+            None
+        )));
     }
 }
