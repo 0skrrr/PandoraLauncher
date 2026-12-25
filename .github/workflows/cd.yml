@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # What releases are called, to tell them apart from the official Pandora Launcher
-      RELEASE_NAME: Pandora OSKRRR fork
+      RELEASE_NAME: Pandora OSKRRR Fork
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v4
