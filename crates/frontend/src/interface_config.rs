@@ -8,7 +8,8 @@ use schema::{curseforge::CurseforgeClassId, modrinth::ModrinthProjectType, quick
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    component::named_dropdown::DropdownName, pages::instance::instance_page::InstanceSubpageType, ui::PageType,
+    component::named_dropdown::DropdownName, pages::instance::instance_page::InstanceSubpageType,
+    skin_renderer::BodyPartType, ui::PageType,
 };
 
 struct InterfaceConfigHolder {
@@ -43,6 +44,14 @@ pub struct InterfaceConfig {
         deserialize_with = "schema::try_deserialize"
     )]
     pub font_size: Option<i32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "schema::try_deserialize"
+    )]
+    pub background_image: Option<String>,
+    #[serde(default = "default_background_opacity", deserialize_with = "schema::try_deserialize")]
+    pub background_opacity: i32,
 
     // Window state
     #[serde(default, deserialize_with = "schema::try_deserialize")]
@@ -147,6 +156,8 @@ pub struct InterfaceConfig {
     pub skin_list_show_3d: bool,
     #[serde(default = "default_zoom", deserialize_with = "schema::try_deserialize")]
     pub player_model_zoom: i32,
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub disabled_layers: Vec<BodyPartType>,
 
     // Quickplay
     #[serde(default, deserialize_with = "schema::try_deserialize")]
@@ -371,6 +382,8 @@ impl Default for InterfaceConfig {
             active_theme: Default::default(),
             font_family: None,
             font_size: None,
+            background_image: None,
+            background_opacity: default_background_opacity(),
             main_window_bounds: Default::default(),
             main_page: Default::default(),
             page_path: Default::default(),
@@ -410,10 +423,15 @@ impl Default for InterfaceConfig {
             skin_list_sort_desc: false,
             skin_list_show_3d: true,
             player_model_zoom: default_zoom(),
+            disabled_layers: vec![],
             quickplay_preset: QuickplayPreset::Vanilla,
             quickplay_minecraft_version: None,
         }
     }
+}
+
+fn default_background_opacity() -> i32 {
+    15
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -489,6 +507,14 @@ impl InterfaceConfig {
             &mut holder.config
         } else {
             &mut cx.global_mut::<InterfaceConfigHolder>().config
+        }
+    }
+
+    pub fn bg_opacity(&self) -> f32 {
+        if self.background_image.is_none() {
+            1.0
+        } else {
+            ((1.0 - self.background_opacity as f32 / 100.0).powi(4) + 0.4) / 1.4
         }
     }
 }

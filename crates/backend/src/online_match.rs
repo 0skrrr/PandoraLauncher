@@ -338,7 +338,7 @@ impl Finder {
         let fingerprints: FxHashMap<u32, [u8; 20]> = tokio::task::spawn_blocking(move || {
             paths
                 .into_iter()
-                .filter_map(|(hash, path)| Some((crate::export::murmur2_32(&std::fs::read(path).ok()?), hash)))
+                .filter_map(|(hash, path)| Some((crate::fs::get_curseforge_hash(&path).ok()?, hash)))
                 .collect()
         })
         .await

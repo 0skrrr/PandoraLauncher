@@ -1,5 +1,5 @@
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
@@ -13,7 +13,9 @@ use bridge::{
     modal_action::ModalAction,
 };
 use gpui::{prelude::*, *};
-use gpui_component::{Root, Theme, WindowExt, notification::NotificationType, scroll::ScrollableElement, v_flex};
+use gpui_component::{
+    ActiveTheme, Root, Theme, WindowExt, notification::NotificationType, scroll::ScrollableElement, v_flex,
+};
 use rustc_hash::FxHashSet;
 use schema::quickplay::QuickplayPreset;
 use ustr::Ustr;
@@ -106,7 +108,8 @@ impl Render for LauncherRoot {
         let dialog_layer = Root::render_dialog_layer(window, cx);
         let notification_layer = Root::render_notification_layer(window, cx);
 
-        v_flex()
+        let config = InterfaceConfig::get(cx);
+        let content = v_flex()
             .size_full()
             .child(self.ui.clone())
             .children(sheet_layer)
@@ -154,7 +157,29 @@ impl Render for LauncherRoot {
                     });
                 }
             })
-            .into_any_element()
+            .into_any_element();
+
+        if let Some(path) = config.background_image.as_deref() {
+            let opacity = config.background_opacity as f32 / 100.0;
+            let image = img(ImageSource::from(PathBuf::from(path)))
+                .size_full()
+                .absolute()
+                .object_fit(ObjectFit::Cover);
+            v_flex()
+                .relative()
+                .size_full()
+                .child(image)
+                .child(
+                    v_flex()
+                        .size_full()
+                        .absolute()
+                        .bg(cx.theme().background.opacity(1.0 - opacity))
+                        .child(content),
+                )
+                .into_any_element()
+        } else {
+            content
+        }
     }
 }
 

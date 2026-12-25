@@ -22,7 +22,7 @@ use futures::TryFutureExt;
 use schema::{
     auxiliary::AuxiliaryContentMeta,
     content::{ContentInstallReason, ContentSource},
-    curseforge::CurseforgeGetModFilesRequest,
+    curseforge::{CurseforgeGetModFilesRequest, CurseforgeHashAlgo},
     loader::Loader,
     minecraft_profile::{MinecraftProfileResponse, SkinVariant},
     modrinth::ModrinthLoader,
@@ -144,6 +144,23 @@ impl BackendState {
             },
             MessageToBackend::RequestLoadServers { id } => {
                 tokio::task::spawn(Instance::load_servers(self.clone(), id));
+            },
+            MessageToBackend::RequestLoadScreenshots { id } => {
+                tokio::task::spawn(Instance::load_screenshots(self.clone(), id));
+            },
+            MessageToBackend::DeleteScreenshots { id, path } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+                        return;
+                    };
+                    if let Err(err) = crate::screenshots::delete(backend.clone(), id, filename.into()).await {
+                        backend.send.send_error(format!("Unable to delete screenshot: {err}"));
+                    }
+                    if let Some(instance) = backend.instance_state.write().instances.get_mut(id) {
+                        instance.mark_screenshots_dirty(&backend, true);
+                    }
+                });
             },
             MessageToBackend::ReorderServers {
                 id,
@@ -973,7 +990,7 @@ impl BackendState {
                                     }
 
                                     let sha1 = file.hashes.iter()
-                                        .find(|hash| hash.algo == 1).map(|hash| &hash.value);
+                                        .find(|hash| hash.algo == CurseforgeHashAlgo::Sha1).map(|hash| &hash.value);
                                     let Some(sha1) = sha1 else {
                                         return Ok(ContentUpdateAction::ErrorInvalidHash);
                                     };
@@ -1130,7 +1147,11 @@ impl BackendState {
                                     new_path = new_path.with_added_extension("disabled");
                                 }
 
-                                let sha1 = file.hashes.iter().find(|hash| hash.algo == 1).map(|hash| &hash.value);
+                                let sha1 = file
+                                    .hashes
+                                    .iter()
+                                    .find(|hash| hash.algo == CurseforgeHashAlgo::Sha1)
+                                    .map(|hash| &hash.value);
                                 let Some(sha1) = sha1 else {
                                     self.send.send_error("Can't update mod in instance, missing sha1 hash");
                                     continue;

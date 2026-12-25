@@ -526,7 +526,7 @@ impl Render for LauncherUI {
             }
         }
 
-        let (page_type, show_skins, iconized_sidebar, show_sidebar_icons, show_quickplay_page) = {
+        let (page_type, show_skins, iconized_sidebar, show_sidebar_icons, show_quickplay_page, bg_opacity) = {
             let config = InterfaceConfig::get(cx);
             (
                 config.main_page.clone(),
@@ -534,6 +534,7 @@ impl Render for LauncherUI {
                 config.sidebar_width == ICONIZED_SIDEBAR_WIDTH,
                 config.show_sidebar_icons,
                 config.show_quickplay_page,
+                config.bg_opacity(),
             )
         };
 
@@ -922,7 +923,7 @@ impl Render for LauncherUI {
             .size_full()
             .min_size_full()
             .max_size_full()
-            .bg(cx.theme().sidebar)
+            .bg(cx.theme().sidebar.opacity(bg_opacity))
             .text_color(cx.theme().sidebar_foreground)
             .child(header)
             .child(sidebar_pages)

@@ -24,6 +24,7 @@ use crate::{
     },
     entity::instance::InstanceEntry,
     icon::PandoraIcon,
+    interface_config::InterfaceConfig,
     root,
 };
 
@@ -202,15 +203,15 @@ impl InstanceLogsSubpage {
 impl Render for InstanceLogsSubpage {
     fn render(&mut self, _window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         let theme = cx.theme();
+        let bg_opacity = InterfaceConfig::get(cx).bg_opacity();
 
         let mut header = h_flex().gap_3().mb_3();
 
-        let mut content = div()
-            .size_full()
-            .border_1()
-            .rounded(theme.radius)
-            .border_color(theme.border)
-            .bg(crate::component::pixel::token_color("bg-sunken", cx).unwrap_or(theme.background));
+        let mut content = div().size_full().border_1().rounded(theme.radius).border_color(theme.border).bg(
+            crate::component::pixel::token_color("bg-sunken", cx)
+                .unwrap_or(theme.background)
+                .opacity(bg_opacity),
+        );
 
         if self.no_available_logs {
             content = content.child(h_flex().justify_center().size_full().text_lg().child(t::instance::logs::none()));

@@ -1784,6 +1784,10 @@ sv = "snabbspel"
 ru = "Быстрый запуск"
 fr = "Lancement rapide"
 it = "Lancio rapido"
+[instance.screenshots]
+en = "Screenshots"
+[instance.screenshots.empty]
+en = "No screenshots yet"
 [instance.quickplay.pinging]
 en = "Pinging..."
 tr = "Yoklanıyor..."
@@ -3718,15 +3722,7 @@ tr = "Uyumlu sürüm bulunamadı"
 hu = "Nem található kompatibilis verzió"
 ru = "Совместимые версии не найдены"
 [instance.content.change_version.installed_manually]
-en = "Installed manually - cannot automatically update"
-tr = "Elle yüklendi - otomatik güncellenemez"
-pl = "Zainstalowano ręcznie - brak możliwości automatycznej aktualizacji"
-de = "Manuell installiert – kann nicht automatisch aktualisiert werden"
-hu = "Telepítés egyedileg - nem lehet autómatikusan frissíteni"
-sv = "Installera manuellt - kan inte automatiskt uppdatera"
-ru = "Установлено вручную - автоматическое обновление невозможно"
-fr = "Installé manuellement - ne peut pas être mis à jour automatiquement"
-it = "Installato manualmente - non può essere aggiornato automaticamente"
+en = "Installed manually. Click to associate with a content source"
 [instance.content.change_version.version]
 en = "${name: &str} (${loader: &str} ${mc_version: &str})"
 tr = "${name: &str} (${loader: &str} ${mc_version: &str})"
@@ -4548,6 +4544,20 @@ sv = "Tema"
 ru = "Тема оформления"
 fr = "Thème"
 it = "Tema"
+[settings.appearance.background_image]
+en = "Background image"
+[settings.appearance.background_image_desc]
+en = "Choose an image to blend with the current theme background"
+[settings.appearance.choose_image]
+en = "Choose image"
+[settings.appearance.change_image]
+en = "Change image"
+[settings.appearance.background_opacity]
+en = "Background opacity"
+[settings.appearance.background_opacity_desc]
+en = "Adjust the opacity of the background image"
+[settings.appearance.choose_background]
+en = "Choose background image"
 [settings.appearance.theme.base_theme]
 en = "Base theme"
 tr = "Temel tema"
@@ -4939,6 +4949,20 @@ de = "Zoom: ${value: i32}%"
 hu = "Zoom: ${value: i32}%"
 ru = "Масштаб: ${value: i32}%"
 fr = "Zoom: ${value: i32}%"
+[skins.player_model.overlay.toggle]
+en = "Toggle Overlay Layers"
+[skins.player_model.overlay.head]
+en = "Head"
+[skins.player_model.overlay.body]
+en = "Body"
+[skins.player_model.overlay.right_arm]
+en = "Right Arm"
+[skins.player_model.overlay.left_arm]
+en = "Left Arm"
+[skins.player_model.overlay.right_leg]
+en = "Right Leg"
+[skins.player_model.overlay.left_leg]
+en = "Left Leg"
 [skins.add_from_file]
 en = "Add from file"
 tr = "Dosyadan ekle"
@@ -5410,9 +5434,9 @@ en = "Link ${name: &str}"
 [link_mod.title_all]
 en = "Link local files"
 [link_mod.intro]
-en = "Pick what this is online, and Pandora can update it. The file itself doesn't change."
+en = "Pick what this is online, and Pandora can update it. Only link what you know is the same, because updates come from whoever made it."
 [link_mod.intro_all]
-en = "Pandora can update these once they are linked. Turn off what isn't right."
+en = "Pandora can update these once they are linked. Turn off what you aren't sure of, because updates come from whoever made it."
 [link_mod.search_placeholder]
 en = "Search for another name"
 [link_mod.search]

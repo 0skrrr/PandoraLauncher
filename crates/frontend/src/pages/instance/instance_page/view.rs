@@ -44,6 +44,7 @@ fn tab_of(page: InstanceSubpageType) -> usize {
         InstanceSubpageType::Mods
         | InstanceSubpageType::ResourcePacks
         | InstanceSubpageType::Shaders
+        | InstanceSubpageType::Screenshots
         | InstanceSubpageType::Files => CONTENT,
         InstanceSubpageType::Quickplay => WORLDS,
         InstanceSubpageType::Logs | InstanceSubpageType::LiveGameOutput => LOGS,
@@ -114,6 +115,11 @@ impl InstancePage {
                         InstanceSubpageType::Shaders,
                     ));
                 }
+                pages.push((
+                    t::instance::screenshots(),
+                    entry.screenshots.read(cx).as_ref().map(|items| items.len()),
+                    InstanceSubpageType::Screenshots,
+                ));
                 pages.push((t::files::title(), None, InstanceSubpageType::Files));
                 Some(Self::segmented("content-views", pages, page_type))
             },

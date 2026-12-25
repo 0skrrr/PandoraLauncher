@@ -16,7 +16,7 @@ use md5::Md5;
 use reqwest::{Client, Url};
 use rustc_hash::FxHashMap;
 use schema::{
-    curseforge::{CurseforgeFile, CurseforgeGetFilesRequest},
+    curseforge::{CurseforgeFile, CurseforgeGetFilesRequest, CurseforgeHashAlgo},
     modification::ModrinthModpackFileDownload,
     modrinth::ModrinthHashes,
     mrpack::ModrinthIndexJson,
@@ -186,7 +186,7 @@ fn check(name: &str, bytes: &[u8], format: &str, hash: &str) -> Result<(), Strin
         "sha512" => hex::encode(Sha512::digest(bytes)),
         "sha1" => hex::encode(Sha1::digest(bytes)),
         "md5" => hex::encode(Md5::digest(bytes)),
-        "murmur2" => crate::export::murmur2_32(bytes).to_string(),
+        "murmur2" => crate::fs::curseforge_hash(bytes).to_string(),
         _ => return Err(format!("{name} has an unknown kind of hash: {format}")),
     };
     if actual.eq_ignore_ascii_case(hash) {
@@ -357,7 +357,11 @@ impl Reader<'_> {
                 .ok_or_else(|| format!("The pack doesn't say where {name} is"))?
                 .file_id;
             let found = curseforge.get(&id).ok_or_else(|| format!("{name} isn't on CurseForge anymore"))?;
-            let sha1 = found.hashes.iter().find(|hash| hash.algo == 1).map(|hash| &hash.value);
+            let sha1 = found
+                .hashes
+                .iter()
+                .find(|hash| hash.algo == CurseforgeHashAlgo::Sha1)
+                .map(|hash| &hash.value);
             return Ok(found
                 .download_url
                 .as_ref()

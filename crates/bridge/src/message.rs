@@ -27,8 +27,8 @@ use crate::{
     import::{ImportFromOtherLauncherJob, OtherLauncher},
     install::ContentInstall,
     instance::{
-        ContentFolder, InstanceContentID, InstanceContentSummary, InstanceID, InstancePlaytime, InstanceServerSummary,
-        InstanceStatus, InstanceWorldSummary,
+        ContentFolder, InstanceContentID, InstanceContentSummary, InstanceID, InstancePlaytime,
+        InstanceScreenshotSummary, InstanceServerSummary, InstanceStatus, InstanceWorldSummary,
     },
     manual_download::ManualCurseforgeDownloadRequest,
     meta::{MetadataRequest, MetadataResult},
@@ -238,6 +238,13 @@ pub enum MessageToBackend {
     },
     RequestLoadServers {
         id: InstanceID,
+    },
+    RequestLoadScreenshots {
+        id: InstanceID,
+    },
+    DeleteScreenshots {
+        id: InstanceID,
+        path: Arc<Path>,
     },
     ReorderServers {
         id: InstanceID,
@@ -621,6 +628,7 @@ pub enum MessageToFrontend {
         playtime: InstancePlaytime,
         worlds_state: BridgeDataLoadState,
         servers_state: BridgeDataLoadState,
+        screenshots_state: BridgeDataLoadState,
         content_states: enum_map::EnumMap<ContentFolder, BridgeDataLoadState>,
     },
     InstanceRemoved {
@@ -673,6 +681,10 @@ pub enum MessageToFrontend {
     InstanceServersUpdated {
         id: InstanceID,
         servers: Arc<[InstanceServerSummary]>,
+    },
+    InstanceScreenshotsUpdated {
+        id: InstanceID,
+        screenshots: Arc<[InstanceScreenshotSummary]>,
     },
     InstanceContentUpdated {
         id: InstanceID,
