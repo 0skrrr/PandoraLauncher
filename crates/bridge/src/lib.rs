@@ -14,6 +14,7 @@ pub mod meta;
 pub mod data_export;
 pub mod dependencies;
 pub mod local_file;
+pub mod online_match;
 pub mod mod_list;
 pub mod mod_search;
 pub mod undo_update;

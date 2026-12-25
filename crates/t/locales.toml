@@ -5401,6 +5401,42 @@ en = "Replaces ${name: &str} ${version: &str} (${file: &str})"
 en = "Added next to ${name: &str} ${version: &str} (${file: &str})"
 [local_file.add]
 en = "Add"
+[link_mod.tooltip]
+en = "Added by hand, so it gets no updates. Click to link it to Modrinth or CurseForge."
+[link_mod.menu]
+en = "Link local files"
+[link_mod.title]
+en = "Link ${name: &str}"
+[link_mod.title_all]
+en = "Link local files"
+[link_mod.intro]
+en = "Pick what this is online, and Pandora can update it. The file itself doesn't change."
+[link_mod.intro_all]
+en = "Pandora can update these once they are linked. Turn off what isn't right."
+[link_mod.search_placeholder]
+en = "Search for another name"
+[link_mod.search]
+en = "Search"
+[link_mod.looking]
+en = "Looking on Modrinth and CurseForge"
+[link_mod.same_file]
+en = "Same file"
+[link_mod.same_name]
+en = "Same name"
+[link_mod.similar_name]
+en = "Similar name"
+[link_mod.nothing_similar]
+en = "Nothing with a similar name was found. Try another name above."
+[link_mod.not_found]
+en = "Not found (${count: usize}):"
+[link_mod.failed]
+en = "${site: &str} didn't answer: ${error: &str}"
+[link_mod.link]
+en = "Link"
+[link_mod.link_count]
+en = "Link ${count: usize}"
+[link_mod.unlink]
+en = "Remove link"
 [unused_mods.title]
 en = "Remove mods you don't need?"
 [unused_mods.intro]

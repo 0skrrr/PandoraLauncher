@@ -694,6 +694,7 @@ impl BackendState {
                     let sources = self.mod_metadata_manager.read_content_sources();
                     for summary in content.iter() {
                         let source = sources.get(&summary.content_summary.hash);
+                        let linked = sources.is_linked(&summary.content_summary.hash);
                         let semaphore = &semaphore;
                         let meta = &meta;
                         let tracker = &tracker;
@@ -749,7 +750,8 @@ impl BackendState {
                                     tracker.add_count(1);
 
                                     if let Err(MetaLoadError::NonOK(404)) = result {
-                                        return Ok(ContentUpdateAction::ErrorNotFound);
+                                        let _permit = semaphore.acquire().await.unwrap();
+                                        return crate::online_match::modrinth_update(meta, summary, &source, instance_modrinth_loader, version, update_channel).await;
                                     }
 
                                     let result = result?;
@@ -846,10 +848,14 @@ impl BackendState {
                                     if latest_hash == summary.content_summary.hash {
                                         Ok(ContentUpdateAction::AlreadyUpToDate)
                                     } else {
-                                        Ok(ContentUpdateAction::Curseforge {
+                                        let update = ContentUpdateAction::Curseforge {
                                             file: file.clone(),
                                             project_id,
-                                        })
+                                        };
+                                        if linked {
+                                            return Ok(crate::online_match::if_newer_file(meta, summary, &file.file_name, update).await);
+                                        }
+                                        Ok(update)
                                     }
                                 }
                             }
@@ -2240,6 +2246,13 @@ impl BackendState {
             MessageToBackend::FindOldVersions { content } => {
                 tokio::spawn(crate::local_file::find_old_versions(self.clone(), content));
             },
+            MessageToBackend::FindOnlineMatches { id, content_ids, query, channel } => {
+                let backend = self.clone();
+                tokio::spawn(async move {
+                    _ = channel.send(crate::online_match::find(backend, id, content_ids, query).await);
+                });
+            },
+            MessageToBackend::LinkContent { links } => crate::online_match::link(self, links),
             MessageToBackend::UndoLastUpdate { id } => crate::undo_update::undo(self, id),
             MessageToBackend::RestoreDeletedInstance { entry } => {
                 crate::recently_deleted::restore_instance(self, &entry);

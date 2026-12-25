@@ -250,6 +250,15 @@ impl ModMetadataManager {
         self.content_sources.write().set(&hash, source);
     }
 
+    /// Sets what the user says a file is online, or undoes that.
+    pub fn link_content(&self, hash: [u8; 20], source: Option<ContentSource>) {
+        let mut sources = self.content_sources.write();
+        match source {
+            Some(source) => sources.link(&hash, source),
+            None => sources.unlink(&hash),
+        }
+    }
+
     pub fn set_cached_curseforge_info(&self, file_id: u32, info: CachedCurseforgeFileInfo) {
         self.cached_curseforge_info.write().insert(file_id, info);
         self.curseforge_info_dirty.store(true, Ordering::Release);
@@ -1089,13 +1098,20 @@ fn create_authors_string(authors: &[Person]) -> Option<String> {
 #[derive(Debug)]
 pub struct ContentSources {
     by_first_byte: Box<[Vec<([u8; 19], ContentSource)>; 256]>,
+    /// The files whose source the user picked.
+    linked: FxHashSet<[u8; 20]>,
     dirty: [u32; 8],
 }
+
+/// Added to the type of source in the file for those that the user picked. Versions of Pandora
+/// that don't know it skip these sources.
+const LINKED: u8 = 0x80;
 
 impl Default for ContentSources {
     fn default() -> Self {
         Self {
             by_first_byte: Box::new([const { Vec::new() }; 256]),
+            linked: Default::default(),
             dirty: [0; 8],
         }
     }
@@ -1111,6 +1127,28 @@ impl ContentSources {
         let values = &self.by_first_byte.get(first_byte as usize)?;
         let index = values.binary_search_by_key(&&hash[1..], |v| &v.0).ok()?;
         Some(values[index].1.clone())
+    }
+
+    pub fn is_linked(&self, hash: &[u8; 20]) -> bool {
+        self.linked.contains(hash)
+    }
+
+    pub fn link(&mut self, hash: &[u8; 20], source: ContentSource) {
+        // A source that is certain stays.
+        if source == ContentSource::Manual || (!self.is_linked(hash) && !self.get(hash).can_be_replaced()) {
+            return;
+        }
+        self.set(hash, source);
+        self.linked.insert(*hash);
+    }
+
+    pub fn unlink(&mut self, hash: &[u8; 20]) {
+        if !self.linked.remove(hash) {
+            return;
+        }
+        let first_byte = hash[0];
+        self.by_first_byte[first_byte as usize].retain(|(key, _)| key != &hash[1..]);
+        self.dirty[(first_byte >> 5) as usize] |= 1 << (first_byte & 0b11111);
     }
 
     pub fn set(&mut self, hash: &[u8; 20], value: ContentSource) {
@@ -1130,7 +1168,9 @@ impl ContentSources {
                     },
                     _ => old_source == &value
                 };
-                if !skip {
+                // Knowing only that it's from Modrinth doesn't make a link certain.
+                let was_linked = value != ContentSource::ModrinthUnknown && self.linked.remove(hash);
+                if !skip || was_linked {
                     values[existing].1 = value;
                     self.dirty[(first_byte >> 5) as usize] |= 1 << (first_byte & 0b11111);
                 }
@@ -1151,7 +1191,7 @@ impl ContentSources {
 
                 let mut data = Vec::new();
                 for (key, source) in values {
-                    Self::write(&mut data, key, source);
+                    Self::write(&mut data, key, source, self.is_linked(&full_hash(first_byte as u8, key)));
                 }
                 _ = crate::fs::write_safe(&path, &data);
             }
@@ -1176,14 +1216,15 @@ impl ContentSources {
         let mut data = Vec::new();
         let values = &self.by_first_byte[first_byte as usize];
         for (key, source) in values {
-            Self::write(&mut data, key, source);
+            Self::write(&mut data, key, source, self.is_linked(&full_hash(first_byte, key)));
         }
 
         _ = crate::fs::write_safe(&path, &data);
     }
 
-    fn write(data: &mut Vec<u8>, key: &[u8], source: &ContentSource) {
+    fn write(data: &mut Vec<u8>, key: &[u8], source: &ContentSource, linked: bool) {
         data.extend_from_slice(key);
+        let type_index = data.len();
         match source {
             ContentSource::Manual => {
                 data.push(0_u8);
@@ -1207,6 +1248,9 @@ impl ContentSources {
                 data.extend_from_slice(&project_id.to_le_bytes());
             }
         }
+        if linked {
+            data[type_index] |= LINKED;
+        }
     }
 
     fn from_legacy(legacy: LegacyDeserializedContentSources) -> Self {
@@ -1227,6 +1271,7 @@ impl ContentSources {
 
         Self {
             by_first_byte,
+            linked: Default::default(),
             dirty: [0; 8],
         }
     }
@@ -1235,6 +1280,7 @@ impl ContentSources {
         let read_dir = std::fs::read_dir(sources_dir)?;
 
         let mut by_first_byte = Box::new([const { Vec::<([u8; 19], ContentSource)>::new() }; 256]);
+        let mut linked = FxHashSet::default();
 
         for entry in read_dir {
             let Ok(entry) = entry else {
@@ -1272,6 +1318,11 @@ impl ContentSources {
                 }
                 if cursor.read_exact(&mut type_and_size_buf).is_err() {
                     break;
+                }
+
+                if type_and_size_buf[0] & LINKED != 0 {
+                    type_and_size_buf[0] &= !LINKED;
+                    linked.insert(full_hash(first_byte[0], &key_buf));
                 }
 
                 let source = match type_and_size_buf[0] {
@@ -1325,9 +1376,16 @@ impl ContentSources {
 
         Ok(Self {
             by_first_byte,
+            linked,
             dirty: [0; 8]
         })
     }
+}
+
+fn full_hash(first_byte: u8, rest: &[u8; 19]) -> [u8; 20] {
+    let mut hash = [first_byte; 20];
+    hash[1..].copy_from_slice(rest);
+    hash
 }
 
 fn create_version_string(ver: &str) -> Arc<str> {
@@ -1360,4 +1418,50 @@ impl<'de> DeserializeAs<'de, [u8; 20]> for DeserializeAsHex {
 pub enum LegacyContentSource {
     Manual,
     Modrinth,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MODRINTH: fn(&str) -> ContentSource = |id| ContentSource::ModrinthProject { project_id: id.into() };
+    const CURSEFORGE: ContentSource = ContentSource::CurseforgeProject { project_id: 7 };
+
+    #[test]
+    fn links_are_kept_and_can_be_undone() {
+        let folder = std::env::temp_dir().join(format!("pandora-content-sources-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // In the same file.
+        let (linked, mut downloaded) = ([3; 20], [3; 20]);
+        downloaded[19] = 4;
+        let mut sources = ContentSources::default();
+        sources.set(&downloaded, MODRINTH("sodium"));
+        sources.link(&linked, CURSEFORGE);
+        // It's certain what this is, so it can't be linked to something else.
+        sources.link(&downloaded, CURSEFORGE);
+        sources.write_dirty_to_folder(&folder);
+
+        let mut sources = ContentSources::load_all(&folder).unwrap();
+        assert_eq!((sources.get(&linked), sources.is_linked(&linked)), (CURSEFORGE, true));
+        assert_eq!((sources.get(&downloaded), sources.is_linked(&downloaded)), (MODRINTH("sodium"), false));
+        sources.unlink(&linked);
+        sources.unlink(&downloaded);
+        sources.write_dirty_to_folder(&folder);
+
+        let sources = ContentSources::load_all(&folder).unwrap();
+        assert_eq!((sources.get(&linked), sources.is_linked(&linked)), (ContentSource::Manual, false));
+        assert_eq!(sources.get(&downloaded), MODRINTH("sodium"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_download_makes_a_link_certain() {
+        let hash = [3; 20];
+        let mut sources = ContentSources::default();
+        sources.link(&hash, MODRINTH("sodium"));
+        sources.set(&hash, ContentSource::ModrinthUnknown);
+        assert_eq!((sources.get(&hash), sources.is_linked(&hash)), (MODRINTH("sodium"), true));
+        sources.set(&hash, MODRINTH("sodium"));
+        assert_eq!((sources.get(&hash), sources.is_linked(&hash)), (MODRINTH("sodium"), false));
+    }
 }

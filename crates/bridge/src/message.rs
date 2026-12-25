@@ -554,6 +554,15 @@ pub enum MessageToBackend {
     RemoveUnusedMods { id: InstanceID, files: Vec<Arc<str>> },
     /// Asks which files are new versions of what the instance has. Answered with `OldVersionsFound`.
     FindOldVersions { content: ContentInstall },
+    /// Looks for what files are on Modrinth and CurseForge, by `query` instead of their own names if set.
+    FindOnlineMatches {
+        id: InstanceID,
+        content_ids: Vec<InstanceContentID>,
+        query: Option<Arc<str>>,
+        channel: tokio::sync::oneshot::Sender<crate::online_match::FoundMatches>,
+    },
+    /// Links files to what they are online, or undoes that.
+    LinkContent { links: Vec<crate::online_match::ContentLink> },
     /// Moves an entry of the Recently deleted folder back into the instances folder.
     RestoreDeletedInstance {
         entry: Arc<str>,

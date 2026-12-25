@@ -89,6 +89,8 @@ pub struct InstanceContentSummary {
     pub can_toggle: bool,
     pub enabled: bool,
     pub content_source: ContentSource,
+    /// The user picked the source, so the site may not have this file.
+    pub linked: bool,
     pub update: ContentUpdateContext,
     pub disabled_children: Arc<AuxDisabledChildren>,
 }

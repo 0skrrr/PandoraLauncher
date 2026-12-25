@@ -39,6 +39,7 @@ mod data_export;
 mod data_packs;
 mod dependencies;
 mod local_file;
+mod online_match;
 mod mod_groups;
 mod mod_list;
 mod mod_search;
