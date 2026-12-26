@@ -488,7 +488,7 @@ impl ContentListDelegate {
 
             expand_control.into_any_element()
         } else {
-            div().w(px(24.0)).into_any_element()
+            div().flex_none().w(px(24.0)).into_any_element()
         };
 
         let mut item_content = h_flex()
@@ -518,7 +518,16 @@ impl ContentListDelegate {
         }
         right_buttons.push(delete_button.into_any_element());
         right_buttons.push(toggle_control.into_any_element());
-        item_content = item_content.child(h_flex().absolute().right_4().gap_1().items_center().children(right_buttons));
+        item_content = item_content.child(
+            h_flex()
+                .flex_none()
+                .ml_auto()
+                .pl_2()
+                .pr_4()
+                .gap_1()
+                .items_center()
+                .children(right_buttons),
+        );
 
         ListItem::new(("item", element_id)).p_1().child(item_content).on_click(cx.listener(
             move |this, click: &ClickEvent, _, cx| {
@@ -634,7 +643,7 @@ impl ContentListDelegate {
 
         let mut item_content = h_flex()
             .gap_1()
-            .pl_4()
+            .px_4()
             .child(
                 crate::component::pixel_toggle::PxToggle::new(("toggle", element_id))
                     .checked(enabled && !child.disabled_third_party_downloads)
@@ -668,10 +677,12 @@ impl ContentListDelegate {
                         },
                     ),
             )
-            .child(icon.size_16().min_w_16().min_h_16().grayscale(!visually_enabled))
+            .child(icon.size_8().min_w_8().min_h_8().grayscale(!visually_enabled))
             .line_height(rems(1.2))
             .child(desc1.pl_2().when(!visually_enabled, |this| this.line_through()))
-            .when_some(desc2, |div, desc2| div.child(desc2.when(!visually_enabled, |this| this.line_through())));
+            .when_some(desc2, |div, desc2| {
+                div.child(desc2.text_sm().when(!visually_enabled, |this| this.line_through()))
+            });
 
         if child.disabled_third_party_downloads {
             item_content = item_content.child(
@@ -684,6 +695,7 @@ impl ContentListDelegate {
         } else if child.is_missing {
             item_content = item_content.child(
                 Button::new("download")
+                    .flex_none()
                     .label(t::instance::content::download())
                     .success()
                     .on_click({
@@ -1157,18 +1169,16 @@ fn create_descriptions(
             let description1 = v_flex()
                 .min_w_2_5()
                 .gap_2()
-                .whitespace_nowrap()
-                .overflow_x_hidden()
+                .truncate()
                 .line_height(relative(1.0))
                 .child(SharedString::from(filename))
-                .child(div().h_8().line_clamp(2).child(styled_text)); // Every row is as high as the first one
+                .child(div().h_8().whitespace_normal().line_clamp(2).child(styled_text)); // Every row is as high as the first one
             return (description1, None);
         }
 
         let description1 = v_flex()
             .min_w_1_5()
-            .whitespace_nowrap()
-            .overflow_x_hidden()
+            .truncate()
             .child(SharedString::from(filename))
             .child(div().text_color(secondary).child(SharedString::from(version)));
         return (description1, None);
@@ -1176,12 +1186,16 @@ fn create_descriptions(
 
     let description1 = v_flex()
         .min_w_1_5()
-        .whitespace_nowrap()
-        .overflow_x_hidden()
+        .truncate()
         .child(SharedString::from(name.clone().unwrap_or(filename.clone())))
         .child(div().text_color(secondary).child(SharedString::from(version)));
 
-    let mut description2 = v_flex().text_color(secondary).child(SharedString::from(authors));
+    let mut description2 = v_flex()
+        .flex_1()
+        .min_w_1_5()
+        .truncate()
+        .text_color(secondary)
+        .child(SharedString::from(authors));
 
     if name.is_some() {
         description2 = description2.child(SharedString::from(filename));
