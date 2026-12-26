@@ -332,6 +332,9 @@ pub enum MessageToBackend {
     SetBackUpWorlds {
         on: bool,
     },
+    SetAskBeforeUpdating {
+        on: bool,
+    },
     SetSizingPreset {
         preset: u8,
     },
@@ -715,6 +718,10 @@ pub enum MessageToFrontend {
     },
     UpdateAvailable {
         update: UpdatePrompt,
+    },
+    /// The new version is at `path`, but this one keeps running until it's restarted.
+    UpdateInstalled {
+        path: PathBuf,
     },
     OpenOrFocusMainWindow,
     ManualCurseforgeDownloadsRequired {

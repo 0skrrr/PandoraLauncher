@@ -2,6 +2,9 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use serde::Deserialize;
 
+/// Whether this build can update itself. Releases can, they know the key that newer ones are signed with.
+pub const SUPPORTED: bool = option_env!("PANDORA_UPDATE_PUBKEY").is_some();
+
 #[derive(Debug, Clone)]
 pub enum UpdateInstallType {
     AppImage(PathBuf),

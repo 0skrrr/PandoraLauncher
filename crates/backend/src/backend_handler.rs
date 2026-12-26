@@ -1547,6 +1547,9 @@ impl BackendState {
                 self.config.lock().modify(|config| config.launch_options = options)
             },
             MessageToBackend::SetBackUpWorlds { on } => self.config.lock().modify(|config| config.back_up_worlds = on),
+            MessageToBackend::SetAskBeforeUpdating { on } => {
+                self.config.lock().modify(|config| config.ask_before_updating = on)
+            },
             MessageToBackend::CleanupOldLogFiles { instance: id } => {
                 let mut deleted = 0;
 

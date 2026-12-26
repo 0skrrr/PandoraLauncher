@@ -9,6 +9,10 @@ fi
 version=${1#v}
 export PANDORA_RELEASE_VERSION=$version
 
+# What the downloads are called, the release names them the same way
+download_name=${RELEASE_NAME:-PandoraLauncher}
+downloads=${GITHUB_REPOSITORY_URL:-https://github.com/Moulberry/PandoraLauncher}/releases/download/v$version/${download_name// /-}
+
 cargo build --release --frozen --target aarch64-apple-darwin
 cargo build --release --frozen --target x86_64-apple-darwin
 
@@ -50,8 +54,15 @@ codesign --verify --deep --strict dist/PandoraLauncher.app
 
 mv -f dist/PandoraLauncher-macOS-Universal dist/PandoraLauncher-macOS-Universal-Portable
 mv -f dist/PandoraLauncher*.dmg dist/PandoraLauncher.dmg
-tar -czf dist/PandoraLauncher.app.tar.gz -C dist PandoraLauncher.app
+# Without the ._ files that macOS adds, which would end up in the app and break its signature
+COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname wheel -czf dist/PandoraLauncher.app.tar.gz -C dist PandoraLauncher.app
 rm -r dist/PandoraLauncher.app
+
+# Unpacked with something else than the tar of macOS, like Pandora does when it updates itself
+unpacked=$(mktemp -d)
+python3 -m tarfile -e dist/PandoraLauncher.app.tar.gz "$unpacked"
+codesign --verify --deep --strict "$unpacked/PandoraLauncher.app"
+rm -r "$unpacked"
 
 if [[ -n "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ]]; then
     cargo packager signer sign dist/PandoraLauncher-macOS-Universal-Portable
@@ -63,13 +74,13 @@ if [[ -n "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ]]; then
     \"downloads\": {
         \"universal\": {
             \"executable\": {
-                \"download\": \"https://github.com/Moulberry/PandoraLauncher/releases/download/v$version/PandoraLauncher-macOS-Universal-Portable\",
+                \"download\": \"$downloads-macOS-Universal-Portable\",
                 \"size\": $(wc -c < dist/PandoraLauncher-macOS-Universal-Portable),
                 \"sha1\": \"$(sha1sum dist/PandoraLauncher-macOS-Universal-Portable | cut -d ' ' -f 1)\",
                 \"sig\": \"$(cat dist/PandoraLauncher-macOS-Universal-Portable.sig)\"
             },
             \"app\": {
-                \"download\": \"https://github.com/Moulberry/PandoraLauncher/releases/download/v$version/PandoraLauncher.app.tar.gz\",
+                \"download\": \"$downloads.app.tar.gz\",
                 \"size\": $(wc -c < dist/PandoraLauncher.app.tar.gz),
                 \"sha1\": \"$(sha1sum dist/PandoraLauncher.app.tar.gz | cut -d ' ' -f 1)\",
                 \"sig\": \"$(cat dist/PandoraLauncher.app.tar.gz.sig)\"

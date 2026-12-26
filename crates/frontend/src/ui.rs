@@ -11,7 +11,6 @@ use gpui_component::{
     v_flex,
 };
 use rustc_hash::FxHashMap;
-use schema::pandora_update::UpdatePrompt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -46,7 +45,6 @@ use crate::{
 pub struct LauncherUI {
     data: DataEntities,
     page: LauncherPage,
-    pub update: Option<UpdatePrompt>,
     sidebar_state: ResizePanelState,
     recent_instances: heapless::Vec<InstanceEntry, 3>,
     page_history_backwards: VecDeque<(PageType, Arc<[PageType]>)>,
@@ -188,7 +186,6 @@ impl LauncherPage {
         let title_bar = MainTitleBar {
             page_path,
             controls,
-            update: ui.update.clone(),
             send: ui.data.backend_handle.clone(),
         };
 
@@ -334,7 +331,6 @@ impl LauncherUI {
         Self {
             data: data.clone(),
             page,
-            update: None,
             sidebar_state,
             recent_instances,
             page_history_backwards: VecDeque::with_capacity(32),

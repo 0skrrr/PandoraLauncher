@@ -1497,6 +1497,8 @@ hu = "Elérhető egy frissítés"
 ru = "Доступно обновление"
 fr = "Mise à jour disponible"
 it = "Aggiornamento disponibile"
+[system.update.restart]
+en = "Restart to update"
 [system.update.title]
 en = "Update Pandora?"
 tr = "Pandora güncellensin mi?"
@@ -4403,6 +4405,10 @@ hu = "Hol jelenjen meg a játék élő kimenete"
 en = "Back up worlds before updating mods"
 [settings.general.general.back_up_worlds_desc]
 en = "Worlds that changed since their last backup are copied first. You can restore them in the Worlds tab. Big worlds take time and space"
+[settings.general.general.automatic_updates]
+en = "Update Pandora automatically"
+[settings.general.general.automatic_updates_desc]
+en = "New versions are installed in the background and used from the next start on. When off, Pandora asks first"
 [settings.general.general.live_game_output_display.tab_on_instance_page]
 en = "Tab on Instance Page"
 tr = "Profil Sayfasında Sekme"
