@@ -27,6 +27,7 @@ use crate::{
     root::{LauncherRoot, LauncherRootGlobal},
 };
 
+pub mod app_update;
 pub mod component;
 pub mod controller;
 pub mod data_asset_loader;
@@ -189,13 +190,7 @@ pub fn start(
                 KeyBinding::new("enter", Confirm, None),
             ]);
 
-            cx.on_action(|_: &Quit, cx| {
-                for window in cx.windows() {
-                    _ = window.update(cx, |_, window, _| {
-                        window.remove_window();
-                    });
-                }
-            });
+            cx.on_action(|_: &Quit, cx| close_all_windows(cx));
 
             let instances = cx.new(|_| InstanceEntries {
                 entries: IndexMap::new(),
@@ -230,6 +225,15 @@ pub fn start(
             })
             .detach();
         });
+}
+
+/// Pandora quits once nothing else needs it anymore, such as a running game.
+pub fn close_all_windows(cx: &mut App) {
+    for window in cx.windows() {
+        _ = window.update(cx, |_, window, _| {
+            window.remove_window();
+        });
+    }
 }
 
 pub fn open_main_window(data: &DataEntities, cx: &mut App) -> AnyWindowHandle {

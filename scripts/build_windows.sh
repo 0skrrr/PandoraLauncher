@@ -9,6 +9,10 @@ fi
 version=${1#v}
 export PANDORA_RELEASE_VERSION=$version
 
+# What the downloads are called, the release names them the same way
+download_name=${RELEASE_NAME:-PandoraLauncher}
+downloads=${GITHUB_REPOSITORY_URL:-https://github.com/Moulberry/PandoraLauncher}/releases/download/v$version/${download_name// /-}
+
 cargo build --release --frozen --target x86_64-pc-windows-msvc
 strip target/x86_64-pc-windows-msvc/release/pandora_launcher.exe
 
@@ -40,7 +44,7 @@ if [[ -n "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ]]; then
     \"downloads\": {
         \"x86_64\": {
             \"executable\": {
-                \"download\": \"https://github.com/Moulberry/PandoraLauncher/releases/download/v$version/PandoraLauncher-Windows-x86_64-Portable.exe\",
+                \"download\": \"$downloads-Windows-x86_64-Portable.exe\",
                 \"size\": $(wc -c < dist/PandoraLauncher-Windows-x86_64-Portable.exe),
                 \"sha1\": \"$(sha1sum dist/PandoraLauncher-Windows-x86_64-Portable.exe | cut -d ' ' -f 1)\",
                 \"sig\": \"$(cat dist/PandoraLauncher-Windows-x86_64-Portable.exe.sig)\"

@@ -64,7 +64,9 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
                         ..Default::default()
                     },
                 ]
-                .into(),
+                .into_iter()
+                .chain(automatic_updates())
+                .collect(),
                 searched_items: None,
             },
             SettingGroup {
@@ -105,6 +107,24 @@ pub(super) fn create_page(window: &mut Window, cx: &mut App) -> SettingPage {
         .into(),
         searched_groups: None,
     }
+}
+
+/// Only in builds that can update themselves.
+fn automatic_updates() -> Option<SettingItem> {
+    schema::pandora_update::SUPPORTED.then(|| SettingItem {
+        title: t::settings::general::general::automatic_updates,
+        description: t::settings::general::general::automatic_updates_desc,
+        widget: SettingItemWidget::Backend(Rc::new(|backend, _, cx| {
+            PxToggle::new("automatic-updates")
+                .checked(!backend.ask_before_updating)
+                .on_click(cx.listener(|root, on: &bool, _, cx| {
+                    root.backend_handle.send(MessageToBackend::SetAskBeforeUpdating { on: !*on });
+                    root.update_backend_configuration(cx);
+                }))
+                .into_any_element()
+        })),
+        ..Default::default()
+    })
 }
 
 /// Off until the user turns it on, and only in builds that have an application on Discord.

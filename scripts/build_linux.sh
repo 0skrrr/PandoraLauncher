@@ -9,6 +9,10 @@ fi
 version=${1#v}
 export PANDORA_RELEASE_VERSION=$version
 
+# What the downloads are called, the release names them the same way
+download_name=${RELEASE_NAME:-PandoraLauncher}
+downloads=${GITHUB_REPOSITORY_URL:-https://github.com/Moulberry/PandoraLauncher}/releases/download/v$version/${download_name// /-}
+
 sudo apt-get update --yes && sudo apt-get install --yes libssl-dev libdbus-1-dev libx11-xcb1 libxkbcommon-x11-dev pkg-config libseccomp-dev libfontconfig-dev libudev-dev
 cargo build --release --frozen --target x86_64-unknown-linux-gnu
 strip target/x86_64-unknown-linux-gnu/release/pandora_launcher
@@ -48,13 +52,13 @@ if [[ -n "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ]]; then
     \"downloads\": {
         \"x86_64\": {
             \"executable\": {
-                \"download\": \"https://github.com/Moulberry/PandoraLauncher/releases/download/v$version/PandoraLauncher-Linux-x86_64-Portable\",
+                \"download\": \"$downloads-Linux-x86_64-Portable\",
                 \"size\": $(wc -c < dist/PandoraLauncher-Linux-x86_64-Portable),
                 \"sha1\": \"$(sha1sum dist/PandoraLauncher-Linux-x86_64-Portable | cut -d ' ' -f 1)\",
                 \"sig\": \"$(cat dist/PandoraLauncher-Linux-x86_64-Portable.sig)\"
             },
             \"appimage\": {
-                \"download\": \"https://github.com/Moulberry/PandoraLauncher/releases/download/v$version/PandoraLauncher-Linux-x86_64.AppImage\",
+                \"download\": \"$downloads-Linux-x86_64.AppImage\",
                 \"size\": $(wc -c < dist/PandoraLauncher-Linux-x86_64.AppImage),
                 \"sha1\": \"$(sha1sum dist/PandoraLauncher-Linux-x86_64.AppImage | cut -d ' ' -f 1)\",
                 \"sig\": \"$(cat dist/PandoraLauncher-Linux-x86_64.AppImage.sig)\"

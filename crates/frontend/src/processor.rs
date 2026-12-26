@@ -7,11 +7,12 @@ use bridge::{
 };
 use gpui::{AnyWindowHandle, App, SharedString, Window};
 use gpui_component::{
-    Root, WindowExt,
+    WindowExt,
     notification::{Notification, NotificationType},
 };
 
 use crate::{
+    app_update::AppUpdate,
     entity::{
         DataEntities,
         account::AccountEntries,
@@ -19,7 +20,6 @@ use crate::{
         metadata::FrontendMetadata,
     },
     interface_config::InterfaceConfig,
-    root::LauncherRoot,
 };
 
 pub struct Processor {
@@ -242,7 +242,11 @@ impl Processor {
                 });
             },
             MessageToFrontend::Quit => {
-                cx.quit();
+                if let Some(AppUpdate::Restarting) = cx.try_global() {
+                    cx.restart();
+                } else {
+                    cx.quit();
+                }
             },
             MessageToFrontend::CloseModal => {
                 let Some(handle) = self.main_window_handle else {
@@ -265,23 +269,14 @@ impl Processor {
             MessageToFrontend::SkinLibraryUpdated { skin_library } => {
                 self.data.set_skin_library(skin_library, cx);
             },
-            MessageToFrontend::UpdateAvailable { .. } => {
-                self.with_main_window(message, cx, |_, message, window, cx| {
-                    let MessageToFrontend::UpdateAvailable { update } = message else {
-                        unreachable!();
-                    };
-
-                    if let Some(root) = window.root::<Root>().flatten() {
-                        if let Ok(launcher_root) = root.read(cx).view().clone().downcast::<LauncherRoot>() {
-                            launcher_root.update(cx, |launcher_root, cx| {
-                                launcher_root.ui.update(cx, |ui, cx| {
-                                    ui.update = Some(update);
-                                    cx.notify();
-                                });
-                            });
-                        }
-                    }
-                });
+            MessageToFrontend::UpdateAvailable { update } => {
+                cx.set_global(AppUpdate::Available(update));
+                cx.refresh_windows();
+            },
+            MessageToFrontend::UpdateInstalled { path } => {
+                cx.set_restart_path(path);
+                cx.set_global(AppUpdate::Installed);
+                cx.refresh_windows();
             },
             MessageToFrontend::ManualCurseforgeDownloadsRequired { request: _ } => {
                 self.with_main_window(message, cx, |_processor, message, window, cx| {
@@ -292,6 +287,9 @@ impl Processor {
                 });
             },
             MessageToFrontend::OpenOrFocusMainWindow => {
+                if let Some(AppUpdate::Restarting) = cx.try_global() {
+                    cx.set_global(AppUpdate::Installed);
+                }
                 self.quit_coordinator.set_can_quit(false);
 
                 if let Some(handle) = self.main_window_handle {

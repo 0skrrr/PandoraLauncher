@@ -51,6 +51,13 @@ pub struct BackendConfig {
         deserialize_with = "crate::try_deserialize"
     )]
     pub back_up_worlds: bool,
+    /// Don't install new versions of Pandora before the user agreed. Not synced.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::skip_if_default",
+        deserialize_with = "crate::try_deserialize"
+    )]
+    pub ask_before_updating: bool,
     /// Sizing preset used on this computer (0 = off, 1-3 = preset). Not synced.
     #[serde(
         default,

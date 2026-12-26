@@ -14,6 +14,10 @@ on:
       - "scripts/**"
       - "package/**"
 
+env:
+  # What releases are called, to tell them apart from the official Pandora Launcher
+  RELEASE_NAME: Pandora OSKRRR Fork
+
 jobs:
   build:
     strategy:
@@ -75,9 +79,6 @@ jobs:
     needs: [build]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    env:
-      # What releases are called, to tell them apart from the official Pandora Launcher
-      RELEASE_NAME: Pandora OSKRRR Fork
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v4

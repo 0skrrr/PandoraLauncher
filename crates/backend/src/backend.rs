@@ -370,9 +370,11 @@ impl BackendState {
     async fn start(self, recv: BackendReceiver, watcher_rx: Receiver<notify_debouncer_full::DebounceEventResult>) {
         log::info!("Starting backend");
 
-        tokio::task::spawn(crate::update::check_for_updates(
-            self.http_client_provider.redirecting(),
+        tokio::task::spawn(crate::update::keep_up_to_date(
+            self.http_client_provider.clone(),
+            self.directories.clone(),
             self.send.clone(),
+            self.config.clone(),
         ));
 
         // Pre-fetch version manifest
