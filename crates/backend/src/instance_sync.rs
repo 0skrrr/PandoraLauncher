@@ -11,6 +11,8 @@
 //!   theirs to Recently deleted, unless it was played there since the last sync.
 //! - `info_v1.json` is merged setting by setting, and settings that only make sense on one
 //!   computer (see [`COMPUTER_SETTINGS`]) stay there.
+//! - Which mods are on, and which version of a mod is used if there are more, is up to each
+//!   computer, see [`crate::mod_switches`].
 //! - Playtime from all computers is added up.
 //! - Where mods and other content came from is shared too, in one file for all instances
 //!   ([`SOURCES_FILE`]), because Pandora keeps that by the hash of the file and not in the instance.
@@ -35,10 +37,13 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
     BackendState, BackendStateFileWatching, BackendStateInstances,
-    cloud_sync::{PendingSync, SYNC_LOCK, SyncState, SyncSummary, are_nested, is_protected, scan, two_way_sync},
+    cloud_sync::{
+        PendingSync, SYNC_LOCK, SyncState, SyncSummary, are_nested, is_protected, scan_instance, two_way_sync_instance,
+    },
     directories::LauncherDirectories,
     instance::{Instance, InstanceStats},
     mod_metadata::{ModMetadataManager, SyncedSources},
+    mod_switches::Switches,
     persistent::Persistent,
     recently_deleted::{self, FileBatch},
 };
@@ -56,7 +61,13 @@ const STATS_FILE: &str = "stats_v1.json";
 const SOURCES_FILE: &str = ".pandora_content_sources.json";
 
 /// Settings in `info_v1.json` that point at files on this computer or only fit this computer.
-const COMPUTER_SETTINGS: &[&str] = &["jvm_binary", "system_libraries", "wrapper_command", "linux_wrapper"];
+const COMPUTER_SETTINGS: &[&str] = &[
+    "jvm_binary",
+    "system_libraries",
+    "wrapper_command",
+    "linux_wrapper",
+    "mod_versions",
+];
 
 type Settings = serde_json::Map<String, serde_json::Value>;
 
@@ -70,6 +81,9 @@ struct InstanceSyncState {
     settings: Settings,
     #[serde(default)]
     stats: InstanceStats,
+    /// Which mods were on.
+    #[serde(default)]
+    switches: Switches,
 }
 
 /// Changes made on other computers that were followed here, and what couldn't be followed.
@@ -234,11 +248,12 @@ impl InstanceSync<'_> {
     }
 
     fn is_unchanged(&self, instance: &Path, state: &InstanceSyncState) -> io::Result<bool> {
-        let files = scan(instance)?.files;
+        let files = scan_instance(instance)?.files;
+        let before = state.files.instance_files();
         // Files that a `.voxy` database removed itself are still known.
-        Ok(state.files.files.keys().all(|path| files.contains_key(path) || is_protected(path))
+        Ok(before.keys().all(|path| files.contains_key(path) || is_protected(path))
             && files.iter().all(|(path, stamp)| {
-                is_synced_separately(path) || state.files.files.get(path).is_some_and(|before| before.same_as(stamp))
+                is_synced_separately(path) || before.get(path).is_some_and(|before| before.same_as(stamp))
             }))
     }
 
@@ -497,7 +512,7 @@ impl InstanceSync<'_> {
             // Copied to a temporary folder first, so the launcher only sees it once it's complete.
             let temp = self.directories.temp_dir.join("instance_sync").join(name);
             _ = fs::remove_dir_all(&temp);
-            let (state, summary) = self.sync_contents(name, &temp, &cloud, None)?;
+            let (state, summary, _) = self.sync_contents(name, &temp, &cloud, None)?;
             if let Some(error) = summary.error() {
                 return Err(io::Error::other(error));
             }
@@ -524,12 +539,13 @@ impl InstanceSync<'_> {
         }
 
         fs::create_dir_all(&cloud)?;
-        let (state, summary) = self.sync_contents(name, &local, &cloud, state)?;
+        let (state, summary, turned_off) = self.sync_contents(name, &local, &cloud, state)?;
         write_json(&self.state_path(name), &state)?;
         followed.conflicts.extend(
             summary
                 .conflict_messages()
                 .chain(summary.waiting_message())
+                .chain(turned_off)
                 .map(|message| format!("Instance '{name}': {message}")),
         );
         summary.error().map_or(Ok(()), |error| Err(io::Error::other(error)))
@@ -541,7 +557,7 @@ impl InstanceSync<'_> {
         local: &Path,
         cloud: &Path,
         before: Option<InstanceSyncState>,
-    ) -> io::Result<(InstanceSyncState, SyncSummary)> {
+    ) -> io::Result<(InstanceSyncState, SyncSummary, Vec<String>)> {
         let (settings_here, settings_there) = (read_settings(local), read_settings(cloud).map(shared_settings));
         let trash = FileBatch::new(self.directories, local, format!("{name} (files replaced by sync)"));
         let stats_before = before.as_ref().map(|before| before.stats.clone());
@@ -553,7 +569,7 @@ impl InstanceSync<'_> {
             // side that was used last are copied as they are. That's done by treating the mods of
             // the other side as what both had before.
             None if settings_here.is_some() && settings_there.is_some() => {
-                let (here, there) = (scan(local)?, scan(cloud)?);
+                let (here, there) = (scan_instance(local)?, scan_instance(cloud)?);
                 let newest = |files: &BTreeMap<String, crate::cloud_sync::FileStamp>| {
                     files
                         .iter()
@@ -599,7 +615,9 @@ impl InstanceSync<'_> {
             (None, None) => state.id,
         };
 
-        let summary = two_way_sync(local, cloud, &mut state.files, &is_synced_separately, &trash)?;
+        state.switches.read(local);
+        let summary = two_way_sync_instance(local, cloud, &mut state.files, &is_synced_separately, &trash)?;
+        let turned_off = state.switches.keep(local);
         if summary != Default::default() {
             log::info!("Synced instance {name:?}: {summary:?}");
         }
@@ -644,7 +662,7 @@ impl InstanceSync<'_> {
         if read_settings(cloud).as_ref() != Some(&state.settings) {
             write_json(&cloud.join(INFO_FILE), &state.settings)?;
         }
-        Ok((state, summary))
+        Ok((state, summary, turned_off))
     }
 }
 
@@ -1465,5 +1483,234 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    /// Writes a Fabric mod as a real `.jar` file.
+    fn write_mod(path: PathBuf, id: &str, version: &str, seconds_ago: u64) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut jar = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        jar.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        io::Write::write_all(&mut jar, format!(r#"{{"id":"{id}","version":"{version}"}}"#).as_bytes()).unwrap();
+        jar.finish().unwrap();
+        let time = SystemTime::now() - Duration::from_secs(seconds_ago);
+        fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+    }
+
+    impl Computer {
+        fn mods(&self) -> PathBuf {
+            self.instance("One").join(".minecraft/mods")
+        }
+
+        fn add_mod(&self, file: &str, version: &str, seconds_ago: u64) {
+            let id = file.split('-').next().unwrap();
+            write_mod(self.mods().join(file), id, version, seconds_ago);
+        }
+
+        fn turn(&self, file: &str, on: bool) {
+            let (path_on, path_off) = (self.mods().join(file), self.mods().join(format!("{file}.disabled")));
+            if on {
+                fs::rename(path_off, path_on).unwrap();
+            } else {
+                fs::rename(path_on, path_off).unwrap();
+            }
+        }
+
+        fn remove(&self, file: &str) {
+            fs::remove_file(self.mods().join(file)).unwrap();
+        }
+
+        /// The mods except for the one that every test instance has.
+        fn mod_files(&self) -> Vec<String> {
+            files_in(&self.mods())
+        }
+    }
+
+    fn files_in(folder: &Path) -> Vec<String> {
+        let mut files: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|file| file != "a.jar")
+            .collect();
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn every_computer_has_its_own_mods_on() {
+        let computers = Computers::new("switches");
+        let (mut a, mut b) = synced_pair(&computers);
+        a.add_mod("iris-1.jar", "1", 100);
+        a.sync();
+        b.sync();
+        // A new mod is on, like where it's from.
+        assert_eq!(b.mod_files(), ["iris-1.jar"]);
+
+        a.turn("iris-1.jar", false);
+        for _ in 0..2 {
+            assert_eq!(a.sync(), Followed::default());
+            assert_eq!(b.sync(), Followed::default());
+            assert_eq!(a.mod_files(), ["iris-1.jar.disabled"]);
+            assert_eq!(b.mod_files(), ["iris-1.jar"]);
+        }
+        // Nothing is replaced or thrown away for that.
+        assert!(a.recently_deleted().is_empty() && b.recently_deleted().is_empty());
+
+        // An update keeps the switches as they are, on the computer where it's on and where it's off.
+        b.remove("iris-1.jar");
+        b.add_mod("iris-2.jar", "2", 50);
+        b.sync();
+        a.sync();
+        assert_eq!(a.mod_files(), ["iris-2.jar.disabled"]);
+        a.remove("iris-2.jar.disabled");
+        a.add_mod("iris-3.jar.disabled", "3", 20);
+        a.sync();
+        b.sync();
+        assert_eq!(b.mod_files(), ["iris-3.jar"]);
+
+        // Also when the file itself changed, under the same name.
+        b.add_mod("iris-3.jar", "3.1", 10);
+        b.sync();
+        a.sync();
+        assert_eq!(a.mod_files(), ["iris-3.jar.disabled"]);
+        assert_eq!(
+            fs::read(a.mods().join("iris-3.jar.disabled")).unwrap(),
+            fs::read(b.mods().join("iris-3.jar")).unwrap()
+        );
+
+        // Removing it reaches the other computer, on or off.
+        a.remove("iris-3.jar.disabled");
+        a.sync();
+        b.sync();
+        assert_eq!(b.mod_files(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_computer_uses_its_own_version_of_a_mod() {
+        let computers = Computers::new("versions");
+        let (mut a, mut b) = synced_pair(&computers);
+        a.add_mod("voxy-20.jar", "20", 100);
+        a.sync();
+        b.sync();
+
+        // Another version for this computer. The other one gets the file, but keeps using its own.
+        a.turn("voxy-20.jar", false);
+        a.add_mod("voxy-21.jar", "21", 50);
+        for _ in 0..2 {
+            a.sync();
+            assert_eq!(b.sync(), Followed::default());
+            assert_eq!(a.mod_files(), ["voxy-20.jar.disabled", "voxy-21.jar"]);
+            assert_eq!(b.mod_files(), ["voxy-20.jar", "voxy-21.jar.disabled"]);
+        }
+
+        // A third computer gets both files, and only one is on.
+        let mut c = computers.computer("c");
+        c.sync();
+        assert_eq!(c.mod_files(), ["voxy-20.jar.disabled", "voxy-21.jar"]);
+
+        // An update of one of them replaces it where it's used, and nowhere else.
+        a.remove("voxy-21.jar");
+        a.add_mod("voxy-22.jar", "22", 20);
+        a.sync();
+        b.sync();
+        c.sync();
+        assert_eq!(b.mod_files(), ["voxy-20.jar", "voxy-22.jar.disabled"]);
+        assert_eq!(c.mod_files(), ["voxy-20.jar.disabled", "voxy-22.jar"]);
+
+        // The one that is used on another computer is removed.
+        a.remove("voxy-20.jar.disabled");
+        a.sync();
+        let followed = b.sync();
+        assert_eq!(b.mod_files(), ["voxy-22.jar.disabled"]);
+        assert_eq!(followed.conflicts.len(), 1, "{followed:?}");
+        assert!(followed.conflicts[0].contains("voxy-20.jar was removed"));
+        assert_eq!(b.sync(), Followed::default());
+    }
+
+    #[test]
+    fn a_mod_that_was_off_stays_off_when_it_comes_back() {
+        let computers = Computers::new("switch-back");
+        let (mut a, mut b) = synced_pair(&computers);
+        a.add_mod("iris-1.jar", "1", 100);
+        a.sync();
+        b.sync();
+        b.turn("iris-1.jar", false);
+        b.sync();
+        // Like an update of which the new file can't be downloaded yet.
+        a.remove("iris-1.jar");
+        a.sync();
+        b.sync();
+        b.sync();
+        assert_eq!(b.mod_files(), Vec::<String>::new());
+        a.add_mod("iris-2.jar", "2", 50);
+        a.sync();
+        b.sync();
+        assert_eq!(b.mod_files(), ["iris-2.jar.disabled"]);
+        assert_eq!(a.mod_files(), ["iris-2.jar"]);
+    }
+
+    #[test]
+    fn switches_of_earlier_versions_of_pandora_are_kept() {
+        let computers = Computers::new("old-switches");
+        let (mut a, mut b) = synced_pair(&computers);
+        a.add_mod("iris-1.jar.disabled", "1", 100);
+        a.add_mod("sodium-1.jar", "1", 100);
+        a.sync();
+        b.sync();
+        // Those had the mods that are off under their own name.
+        for computer in [&a, &b] {
+            let path = state_dir(&computer.directories).join("One.json");
+            let mut state: serde_json::Value = read_json(&path).unwrap();
+            state.as_object_mut().unwrap().remove("switches");
+            let files = state["files"].as_object_mut().unwrap();
+            let stamp = files.remove(".minecraft/mods/iris-1.jar").unwrap();
+            files.insert(".minecraft/mods/iris-1.jar.disabled".into(), stamp);
+            write_json(&path, &state).unwrap();
+        }
+        b.turn("iris-1.jar", true);
+        for _ in 0..2 {
+            assert_eq!(b.sync(), Followed::default());
+            assert_eq!(a.sync(), Followed::default());
+        }
+        assert_eq!(a.mod_files(), ["iris-1.jar.disabled", "sodium-1.jar"]);
+        assert_eq!(b.mod_files(), ["iris-1.jar", "sodium-1.jar"]);
+        assert_eq!(
+            files_in(&computers.cloud().join("One/.minecraft/mods")),
+            ["iris-1.jar.disabled", "sodium-1.jar"]
+        );
+
+        // One of those that still runs somewhere renames the file in the cloud.
+        let mods = computers.cloud().join("One/.minecraft/mods");
+        fs::rename(mods.join("sodium-1.jar"), mods.join("sodium-1.jar.disabled")).unwrap();
+        a.sync();
+        b.sync();
+        assert_eq!(a.mod_files(), ["iris-1.jar.disabled", "sodium-1.jar"]);
+        assert!(a.recently_deleted().is_empty() && b.recently_deleted().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_instance_is_deleted_everywhere_although_mods_were_switched() {
+        let computers = Computers::new("switch-delete");
+        let (mut a, mut b) = synced_pair(&computers);
+        a.add_mod("iris-1.jar", "1", 100);
+        a.sync();
+        b.sync();
+        b.turn("iris-1.jar", false);
+        b.sync();
+        b.turn("iris-1.jar", true);
+        a.delete("One");
+        a.sync();
+        assert_eq!(b.sync().deleted, 1);
+    }
+
+    #[test]
+    fn the_chosen_versions_stay_on_this_computer() {
+        let computers = Computers::new("chosen");
+        let (mut a, mut b) = synced_pair(&computers);
+        let info = r#"{"minecraft_version":"1.21","mod_versions":{"voxy":"voxy-21.jar"}}"#;
+        write(a.instance("One").join(INFO_FILE), info, 5);
+        a.sync();
+        b.sync();
+        assert!(read_settings(&a.instance("One")).unwrap().contains_key("mod_versions"));
+        assert!(!read_settings(&b.instance("One")).unwrap().contains_key("mod_versions"));
     }
 }

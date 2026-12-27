@@ -155,8 +155,8 @@ impl InstanceContentSubpage {
                     if let Some(content) = page.content.read(cx).clone() {
                         let mods = content.iter().filter_map(|summary| {
                             summary
-                                .update
-                                .can_update(page.instance_loader, page.instance_version.as_str())
+                                .update_all_status(page.instance_loader, page.instance_version.as_str())
+                                .can_update()
                                 .then_some((summary.id, summary.filename_hash))
                         });
                         crate::root::update_mods(page.instance, mods, &page.updating, &page.backend_handle, window, cx);

@@ -1,6 +1,7 @@
 use crate::component::pixel_button::{PixelButton as _, PxButtonKind};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -26,7 +27,7 @@ use gpui_component::{
     v_flex,
 };
 use parking_lot::Mutex;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use schema::{content::ContentSource, loader::Loader, mod_groups::ModGroup, text_component::FlatTextComponent};
 use strum::IntoEnumIterator;
 use ustr::Ustr;
@@ -104,6 +105,8 @@ pub struct ContentListDelegate {
     content: Vec<InstanceContentSummary>,
     searched: Option<Vec<SummaryOrChild>>,
     children: Vec<Vec<ContentEntryChild>>,
+    /// All versions of the mods that have more than one, by the hash of the one that is used.
+    versions: FxHashMap<u64, Rc<[InstanceContentSummary]>>,
     expanded: Arc<AtomicUsize>,
     confirming_delete: Arc<Mutex<FxHashSet<u64>>>,
     updating: Arc<Mutex<FxHashSet<u64>>>,
@@ -143,6 +146,7 @@ impl ContentListDelegate {
             content: Vec::new(),
             searched: None,
             children: Vec::new(),
+            versions: FxHashMap::default(),
             expanded: Arc::new(AtomicUsize::new(0)),
             confirming_delete: Default::default(),
             updating,
@@ -196,14 +200,37 @@ impl ContentListDelegate {
             !summary.enabled,
             summary.filename.clone(),
             cx.theme().muted_foreground,
+            self.versions.get(&summary.filename_hash).map(|versions| {
+                crate::modals::mod_versions::menu(
+                    self.id,
+                    versions.clone(),
+                    self.backend_handle.clone(),
+                    cx.theme().muted_foreground,
+                    {
+                        let (summary, data) = (summary.clone(), self.data.clone());
+                        let (updating, list) = (self.updating.clone(), cx.entity());
+                        let id = self.id;
+                        move |window, cx| {
+                            let (updating, list) = (updating.clone(), list.clone());
+                            crate::modals::change_version::open(id, &summary, &data, updating, list, window, cx);
+                        }
+                    },
+                )
+            }),
         );
 
         let id = self.id;
         let content_id = summary.id;
         let element_id = summary.filename_hash;
 
+        let all_ids = self.all_versions(summary);
         let delete_button = if self.confirming_delete.lock().contains(&element_id) {
-            Button::new(("delete", element_id)).danger().icon(PandoraIcon::Check).on_click({
+            let button = Button::new(("delete", element_id)).danger().icon(PandoraIcon::Check);
+            let button = match summary.version_count {
+                1 => button,
+                count => button.label(t::mod_versions::delete_all(count)),
+            };
+            button.on_click({
                 let backend_handle = self.backend_handle.clone();
                 cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -212,14 +239,15 @@ impl ContentListDelegate {
                         let content_ids = delegate
                             .content
                             .iter()
-                            .filter_map(|summary| delegate.is_selected(summary.filename_hash).then(|| summary.id))
+                            .filter(|summary| delegate.is_selected(summary.filename_hash))
+                            .flat_map(|summary| delegate.all_versions(summary))
                             .collect();
 
                         backend_handle.send(MessageToBackend::DeleteContent { id, content_ids });
                     } else {
                         backend_handle.send(MessageToBackend::DeleteContent {
                             id,
-                            content_ids: vec![content_id],
+                            content_ids: all_ids.clone(),
                         });
                     }
                 })
@@ -240,14 +268,15 @@ impl ContentListDelegate {
                             let content_ids = delegate
                                 .content
                                 .iter()
-                                .filter_map(|summary| delegate.is_selected(summary.filename_hash).then(|| summary.id))
+                                .filter(|summary| delegate.is_selected(summary.filename_hash))
+                                .flat_map(|summary| delegate.all_versions(summary))
                                 .collect();
 
                             backend_handle.send(MessageToBackend::DeleteContent { id, content_ids });
                         } else {
                             backend_handle.send(MessageToBackend::DeleteContent {
                                 id,
-                                content_ids: vec![content_id],
+                                content_ids: all_ids.clone(),
                             });
                         }
                         return;
@@ -266,6 +295,7 @@ impl ContentListDelegate {
 
         let status = summary.update.status_if_matches(self.for_loader, self.for_version.as_str());
         let is_loading = self.updating.lock().contains(&element_id);
+        let has_versions = summary.version_count > 1;
         let open_change_version = {
             let summary = summary.clone();
             let data = self.data.clone();
@@ -360,7 +390,8 @@ impl ContentListDelegate {
                         .on_click(cx.listener(move |this, click: &ClickEvent, window, cx| {
                             cx.stop_propagation();
 
-                            if !click.modifiers().shift {
+                            // With more versions, there it's decided which ones to keep.
+                            if !click.modifiers().shift || has_versions {
                                 open_change_version(click, window, cx);
                                 return;
                             }
@@ -370,8 +401,8 @@ impl ContentListDelegate {
                                 let mods = delegate.content.iter().filter_map(|summary| {
                                     (delegate.is_selected(summary.filename_hash)
                                         && summary
-                                            .update
-                                            .can_update(delegate.for_loader, delegate.for_version.as_str()))
+                                            .update_all_status(delegate.for_loader, delegate.for_version.as_str())
+                                            .can_update())
                                     .then_some((summary.id, summary.filename_hash))
                                 });
                                 crate::root::update_mods(id, mods, &updating, &backend_handle, window, cx);
@@ -639,6 +670,7 @@ impl ContentListDelegate {
             !visually_enabled,
             child.path.clone(),
             cx.theme().muted_foreground,
+            None,
         );
 
         let mut item_content = h_flex()
@@ -738,7 +770,15 @@ impl ContentListDelegate {
 
         let mut items = Vec::with_capacity(new_content.len());
 
+        self.versions.clear();
         for modification in new_content.iter() {
+            if modification.other_version {
+                continue;
+            }
+            if modification.version_count > 1 {
+                let versions = crate::modals::mod_versions::all(new_content, modification);
+                self.versions.insert(modification.filename_hash, versions.into());
+            }
             let key = crate::pages::instance::content_subpage::groups::key(modification);
             if self.only.as_ref().is_some_and(|only| !only.contains(&key)) {
                 continue;
@@ -1014,6 +1054,14 @@ impl ContentListDelegate {
         self.selected.contains(&element_id) || self.selected_range.contains(&element_id)
     }
 
+    /// The ids of all versions of a mod, which are deleted together.
+    fn all_versions(&self, summary: &InstanceContentSummary) -> Vec<InstanceContentID> {
+        match self.versions.get(&summary.filename_hash) {
+            Some(versions) => versions.iter().map(|version| version.id).collect(),
+            None => vec![summary.id],
+        }
+    }
+
     pub fn selected_content(&self) -> impl Iterator<Item = &InstanceContentSummary> {
         self.content.iter().filter(|summary| self.is_selected(summary.filename_hash))
     }
@@ -1161,8 +1209,9 @@ fn create_descriptions(
     grayscale: bool,
     filename: Arc<str>,
     secondary: Hsla,
+    version_menu: Option<AnyElement>,
 ) -> (Div, Option<Div>) {
-    if name.is_none() && authors.is_empty() {
+    if name.is_none() && authors.is_empty() && version_menu.is_none() {
         if let Some(rich_description) = rich_description {
             let styled_text = super::create_styled_text(&*rich_description, grayscale);
 
@@ -1184,11 +1233,13 @@ fn create_descriptions(
         return (description1, None);
     }
 
+    let version = version_menu
+        .unwrap_or_else(|| div().text_color(secondary).child(SharedString::from(version)).into_any_element());
     let description1 = v_flex()
         .min_w_1_5()
         .truncate()
         .child(SharedString::from(name.clone().unwrap_or(filename.clone())))
-        .child(div().text_color(secondary).child(SharedString::from(version)));
+        .child(version);
 
     let mut description2 = v_flex()
         .flex_1()

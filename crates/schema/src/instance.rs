@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -97,6 +101,14 @@ pub struct InstanceConfiguration {
         deserialize_with = "crate::try_deserialize"
     )]
     pub group: Option<Arc<str>>,
+    /// For mods with more than one version: the file this computer uses, by mod id. Only needed
+    /// while the mod is off, because otherwise it's the file that is on.
+    #[serde(
+        default,
+        deserialize_with = "crate::try_deserialize",
+        skip_serializing_if = "crate::skip_if_default"
+    )]
+    pub mod_versions: BTreeMap<Arc<str>, Arc<str>>,
 }
 
 impl InstanceConfiguration {
@@ -121,6 +133,7 @@ impl InstanceConfiguration {
             show_shader_tab: false,
             sandbox: false, // todo: for now, off by default. In the future, turn this on by default
             group: None,
+            mod_versions: BTreeMap::new(),
         }
     }
 }

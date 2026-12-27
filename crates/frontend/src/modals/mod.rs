@@ -17,6 +17,7 @@ pub mod link_mod;
 pub mod local_file;
 pub mod manual_curseforge_downloads;
 pub mod mod_list;
+pub mod mod_versions;
 pub mod modrinth_install;
 pub mod move_instance_to_group;
 pub mod screenshot;

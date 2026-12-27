@@ -260,6 +260,11 @@ pub enum MessageToBackend {
         content_ids: Vec<InstanceContentID>,
         enabled: bool,
     },
+    /// Uses this version of a mod on this computer, instead of the other versions in the instance.
+    UseModVersion {
+        id: InstanceID,
+        content_id: InstanceContentID,
+    },
     SetContentChildEnabled {
         id: InstanceID,
         content_id: InstanceContentID,

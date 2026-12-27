@@ -130,7 +130,7 @@ pub struct FileStamp {
 }
 
 impl FileStamp {
-    fn of(metadata: &std::fs::Metadata) -> Self {
+    pub fn of(metadata: &std::fs::Metadata) -> Self {
         let modified = metadata
             .modified()
             .ok()
@@ -299,6 +299,55 @@ impl SyncSummary {
     }
 }
 
+/// The folder of an instance with mods, which each computer turns on and off for itself.
+pub(crate) const MODS: &str = ".minecraft/mods/";
+
+/// The path that a mod is synced as, if `relative` is a mod that's turned off. It's the path it has
+/// while it's on, so that turning it off isn't a change.
+pub(crate) fn path_when_on(relative: &str) -> Option<&str> {
+    let on = relative.strip_suffix(".disabled")?;
+    let name = on.strip_prefix(MODS)?;
+    let is_mod = [".jar", ".zip", ".mrpack"].iter().any(|extension| name.ends_with(extension));
+    (is_mod && !name.contains('/')).then_some(on)
+}
+
+/// The mods of which there is a file that's on and another one that's off. Those are synced as two
+/// files, under their own names.
+fn double_mods<'a>(files: impl Iterator<Item = &'a BTreeMap<String, FileStamp>>) -> BTreeSet<String> {
+    files
+        .flat_map(|files| files.keys().filter_map(|path| path_when_on(path).filter(|on| files.contains_key(*on))))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Gives the mods in `files` that are off the path they have while they're on. Returns the paths that changed.
+fn as_if_on(files: &mut BTreeMap<String, FileStamp>, double: &BTreeSet<String>) -> Vec<(String, String)> {
+    let off: Vec<(String, String)> = files
+        .keys()
+        .filter_map(|path| {
+            path_when_on(path)
+                .filter(|on| !double.contains(*on))
+                .map(|on| (path.clone(), on.to_string()))
+        })
+        .collect();
+    for (off, on) in &off {
+        if let Some(stamp) = files.remove(off) {
+            files.insert(on.clone(), stamp);
+        }
+    }
+    off
+}
+
+impl SyncState {
+    /// What both sides held, like [`scan_instance`] lists it.
+    pub fn instance_files(&self) -> BTreeMap<String, FileStamp> {
+        let mut files = self.files.clone();
+        let double = double_mods([&files].into_iter());
+        as_if_on(&mut files, &double);
+        files
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Scan {
     /// Every regular file, by its path relative to the scanned folder with `/` separators.
@@ -312,6 +361,14 @@ pub struct Scan {
 }
 
 impl Scan {
+    /// Lists mods that are off as if they were on.
+    fn ignore_switches(&mut self, double: &BTreeSet<String>) {
+        for (off, on) in as_if_on(&mut self.files, double) {
+            let real = self.spelled.remove(&off).unwrap_or(off);
+            self.spelled.insert(on, real);
+        }
+    }
+
     /// Whether `relative` is a link, or is reached through one.
     fn is_behind_link(&self, relative: &str) -> bool {
         !self.links.is_empty()
@@ -329,6 +386,14 @@ impl Scan {
             None => root.join(relative),
         }
     }
+}
+
+/// Like [`scan`], for an instance. Mods that are off are listed as if they were on.
+pub fn scan_instance(root: &Path) -> io::Result<Scan> {
+    let mut scan = scan(root)?;
+    let double = double_mods([&scan.files].into_iter());
+    scan.ignore_switches(&double);
+    Ok(scan)
 }
 
 pub fn scan(root: &Path) -> io::Result<Scan> {
@@ -453,6 +518,10 @@ fn rename_in(files: &mut BTreeMap<String, FileStamp>, from: &str, to: &str) {
 struct Side<'a> {
     root: &'a Path,
     scan: Scan,
+    /// Set for an instance: see [`double_mods`].
+    double: Option<BTreeSet<String>>,
+    /// Where files go that are only on the other side, if that's not under their own name.
+    new: BTreeMap<String, String>,
 }
 
 impl<'a> Side<'a> {
@@ -460,27 +529,71 @@ impl<'a> Side<'a> {
         Ok(Self {
             root,
             scan: scan(root)?,
+            double: None,
+            new: BTreeMap::new(),
         })
     }
 
     fn path(&self, relative: &str) -> PathBuf {
-        self.scan.path(self.root, relative)
+        match self.new.get(relative) {
+            Some(path) => self.root.join(path),
+            None => self.scan.path(self.root, relative),
+        }
+    }
+
+    fn ignore_switches(&mut self, double: &BTreeSet<String>) {
+        self.scan.ignore_switches(double);
+        self.double = Some(double.clone());
+    }
+
+    /// Whether the mod `relative` is listed as if it was on, but is off.
+    fn is_off(&self, relative: &str) -> bool {
+        self.scan
+            .spelled
+            .get(relative)
+            .is_some_and(|spelled| spelled.ends_with(".disabled") && !relative.ends_with(".disabled"))
+    }
+
+    /// Mods that `other` gets from this side are on there if they're on here.
+    fn pass_on_switches(&self, other: &mut Side) {
+        for path in self
+            .scan
+            .files
+            .keys()
+            .filter(|path| !other.scan.files.contains_key(*path) && self.is_off(path))
+        {
+            let new = other.scan.path(Path::new(""), path).to_string_lossy().into_owned() + ".disabled";
+            other.new.insert(path.clone(), new);
+        }
     }
 
     /// Gives the file or folder `relative` another name, in the same folder.
     fn rename(&mut self, relative: &str, name: &str) -> io::Result<()> {
         let path = self.path(relative);
-        std::fs::rename(&path, path.with_file_name(name))?;
+        std::fs::rename(&path, path.with_file_name(self.name_like(relative, name)))?;
         self.scan = scan(self.root)?;
+        if let Some(double) = &self.double {
+            self.scan.ignore_switches(double);
+        }
         Ok(())
+    }
+
+    /// The name for `relative` to be renamed to `name`, so that a mod that's off stays off.
+    fn name_like(&self, relative: &str, name: &str) -> String {
+        if self.is_off(relative) {
+            format!("{name}.disabled")
+        } else {
+            name.to_string()
+        }
     }
 
     /// Whether there is something called exactly `name` next to `relative`. On Macs and Windows a
     /// name that only differs in case also seems to exist, but it's the same file.
     fn has_next_to(&self, relative: &str, name: &str) -> io::Result<bool> {
         let path = self.path(relative);
+        let name = self.name_like(relative, name);
         for entry in std::fs::read_dir(path.parent().unwrap_or(self.root))? {
-            if entry?.file_name() == name {
+            if entry?.file_name() == *name {
                 return Ok(true);
             }
         }
@@ -951,6 +1064,8 @@ impl TwoWaySync<'_> {
         let databases = self.databases();
         self.check_lists(&databases);
         self.keep_units_whole(&databases);
+        self.here.pass_on_switches(&mut self.there);
+        self.there.pass_on_switches(&mut self.here);
 
         // The files of a world or database together, and every other file by itself.
         let mut groups: BTreeMap<String, BTreeMap<String, Step>> = BTreeMap::new();
@@ -1102,6 +1217,29 @@ pub fn two_way_sync(
     skip: &dyn Fn(&str) -> bool,
     trash: &FileBatch,
 ) -> io::Result<SyncSummary> {
+    sync_folders(local, cloud, state, skip, trash, false)
+}
+
+/// Like [`two_way_sync`], for an instance. Turning a mod on or off isn't a change, so every computer
+/// has its own mods on. A mod that is new on one side starts there like it is on the other.
+pub fn two_way_sync_instance(
+    local: &Path,
+    cloud: &Path,
+    state: &mut SyncState,
+    skip: &dyn Fn(&str) -> bool,
+    trash: &FileBatch,
+) -> io::Result<SyncSummary> {
+    sync_folders(local, cloud, state, skip, trash, true)
+}
+
+fn sync_folders(
+    local: &Path,
+    cloud: &Path,
+    state: &mut SyncState,
+    skip: &dyn Fn(&str) -> bool,
+    trash: &FileBatch,
+    is_instance: bool,
+) -> io::Result<SyncSummary> {
     if state.origin.is_empty() {
         state.origin = format!("{:016x}", rand::random::<u64>());
     }
@@ -1110,7 +1248,14 @@ pub fn two_way_sync(
         return Err(io::Error::other(format!("The cloud folder {cloud:?} isn't there")));
     }
     std::fs::create_dir_all(local)?;
-    let (here, there) = (Side::new(local)?, Side::new(cloud)?);
+    let (mut here, mut there) = (Side::new(local)?, Side::new(cloud)?);
+    if is_instance {
+        let double = double_mods([&here.scan.files, &there.scan.files, &state.files].into_iter());
+        here.ignore_switches(&double);
+        there.ignore_switches(&double);
+        // Earlier versions of Pandora wrote these down under their own names.
+        as_if_on(&mut state.files, &double);
+    }
 
     // An empty side that held files at the last sync is far more likely an unmounted or
     // unsynced folder than a deliberate delete of everything, so stop instead.

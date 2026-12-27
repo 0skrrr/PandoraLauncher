@@ -5431,6 +5431,40 @@ en = "Replaces ${name: &str} ${version: &str} (${file: &str})"
 en = "Added next to ${name: &str} ${version: &str} (${file: &str})"
 [local_file.add]
 en = "Add"
+[mod_versions.manage]
+en = "Add or remove versions..."
+[mod_versions.menu_tooltip]
+en = "Choose the version to use"
+[mod_versions.delete_all]
+en = "Delete ${count: usize} versions"
+[mod_versions.downloaded]
+en = "Your versions"
+[mod_versions.in_use]
+en = "In use"
+[mod_versions.selected]
+en = "Chosen, but the mod is off"
+[mod_versions.remove]
+en = "Remove this version"
+[mod_versions.get_another]
+en = "Get another version"
+[mod_versions.per_computer]
+en = "Your computers share these files, but each one remembers for itself which version it uses and whether the mod is on."
+[mod_versions.keep]
+en = "Keep ${version: &str} too"
+[mod_versions.keep_about]
+en = "You choose which one to use in the mod list."
+[mod_versions.download_only]
+en = "Download only"
+[mod_versions.download_and_use]
+en = "Download and use"
+[mod_versions.use_version]
+en = "Use ${version: &str}"
+[mod_versions.use_this]
+en = "Use"
+[mod_versions.have]
+en = "${version: &str} - you have it"
+[mod_versions.added_by_hand]
+en = "This mod was added by hand. To add another version, drop its file on the mod list and keep both."
 [link_mod.tooltip]
 en = "Added by hand, so it gets no updates. Click to link it to Modrinth or CurseForge."
 [link_mod.menu]

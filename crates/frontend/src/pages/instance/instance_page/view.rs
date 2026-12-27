@@ -99,7 +99,12 @@ impl InstancePage {
         // A second row under the tabs, only where a tab has more than one view.
         let views = match tab_of(page_type) {
             CONTENT => {
-                let count = |folder: ContentFolder| entry.content[folder].read(cx).as_ref().map(|items| items.len());
+                let count = |folder: ContentFolder| {
+                    entry.content[folder]
+                        .read(cx)
+                        .as_ref()
+                        .map(|items| items.iter().filter(|item| !item.other_version).count())
+                };
                 let mut pages = vec![
                     (t::instance::content::mods(), count(ContentFolder::Mods), InstanceSubpageType::Mods),
                     (
@@ -217,7 +222,7 @@ impl InstancePage {
         if let Some(mods) = entry.content[ContentFolder::Mods].read(cx).as_ref()
             && !mods.is_empty()
         {
-            facts.push(t::shell::mods_count(mods.len()).to_string());
+            facts.push(t::shell::mods_count(mods.iter().filter(|item| !item.other_version).count()).to_string());
         }
         facts.push(if entry.playtime.total_secs > 0 {
             t::shell::played(&format_playtime(entry.playtime.total_secs)).to_string()

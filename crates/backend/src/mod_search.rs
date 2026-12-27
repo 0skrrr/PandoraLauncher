@@ -224,6 +224,19 @@ pub fn parse_fabric_json(mut bytes: Vec<u8>) -> Option<serde_json::Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
+/// The id of a mod, without looking at the mods inside its file.
+pub fn read_mod_id(path: &Path) -> Option<String> {
+    let mut archive = ZipArchive::new(io::BufReader::new(std::fs::File::open(path).ok()?)).ok()?;
+    let fabric = read_entry(&mut archive, "fabric.mod.json").and_then(parse_fabric_json);
+    if let Some(id) = fabric.as_ref().and_then(|json| json["id"].as_str()) {
+        return Some(id.to_string());
+    }
+    ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"].iter().find_map(|file| {
+        let toml: toml::Value = toml::from_slice(&read_entry(&mut archive, file)?).ok()?;
+        Some(toml.get("mods")?.as_array()?.first()?.get("modId")?.as_str()?.to_string())
+    })
+}
+
 pub fn read_mod_file<R: Read + Seek>(reader: R, inside_other: bool, out: &mut ModFile) {
     let Ok(mut archive) = ZipArchive::new(reader) else {
         return;

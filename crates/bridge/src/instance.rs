@@ -114,9 +114,35 @@ pub struct InstanceContentSummary {
     pub linked: bool,
     pub update: ContentUpdateContext,
     pub disabled_children: Arc<AuxDisabledChildren>,
+    /// How many versions of this mod the instance has, with this one.
+    pub version_count: usize,
+    /// Another version of this mod is the one that is used on this computer.
+    pub other_version: bool,
 }
 
 impl InstanceContentSummary {
+    /// Whether both are versions of the same mod.
+    pub fn is_same_mod(&self, other: &Self) -> bool {
+        self.content_folder == ContentFolder::Mods
+            && other.content_folder == ContentFolder::Mods
+            && self.content_summary.is_same_mod(&other.content_summary)
+    }
+
+    /// What to offer to someone who updates many files at once. The versions of a mod that has more
+    /// than one were picked by the user, so those are only updated one by one.
+    pub fn update_all_status(&self, loader: Loader, version: &'static str) -> ContentUpdateStatus {
+        if self.version_count > 1 {
+            ContentUpdateStatus::AlreadyUpToDate
+        } else {
+            self.update.status_if_matches(loader, version)
+        }
+    }
+
+    /// The file name without what tells that it's turned off.
+    pub fn filename_when_on(&self) -> &str {
+        self.filename.strip_suffix(".disabled").unwrap_or(&self.filename)
+    }
+
     pub fn instance_path(&self) -> InstancePath {
         InstancePath::InContentFolder {
             folder: self.content_folder,
@@ -212,6 +238,18 @@ impl InstancePath {
 impl ContentSummary {
     pub fn is_unknown(summary: &Arc<Self>) -> bool {
         Arc::ptr_eq(summary, &*UNKNOWN_CONTENT_SUMMARY)
+    }
+
+    /// Whether both are versions of the same mod, of which the game can only load one.
+    pub fn is_same_mod(&self, other: &Self) -> bool {
+        let is_mod = matches!(
+            self.extra,
+            ContentType::Fabric | ContentType::LegacyForge | ContentType::Forge | ContentType::NeoForge
+        );
+        is_mod
+            && self.id.is_some()
+            && self.id == other.id
+            && std::mem::discriminant(&self.extra) == std::mem::discriminant(&other.extra)
     }
 }
 

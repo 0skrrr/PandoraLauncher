@@ -521,42 +521,12 @@ impl BackendState {
                     return;
                 };
 
-                let original_mods_dir = instance.frozen_mods_folder.then(|| instance.root_path.join("original_mods"));
-                let mut original_mod_changes = instance.frozen_mods_folder.then(|| FolderChanges::no_changes());
-
-                for mod_id in mod_ids {
-                    if let Some((instance_mod, folder)) = instance.try_get_content(mod_id) {
-                        if instance_mod.enabled == enabled {
-                            continue;
-                        }
-
-                        let relative_path = &instance_mod.relative_path;
-                        let new_relative_path = relative_path.with_toggled_extension("disabled");
-
-                        let folder_path = if folder == ContentFolder::Mods
-                            && let Some(ref orig) = original_mods_dir
-                        {
-                            orig
-                        } else {
-                            &*instance.content_state[folder].path
-                        };
-
-                        let current_path = relative_path.to_path(folder_path);
-                        let new_path = new_relative_path.to_path(folder_path);
-
-                        if std::fs::rename(&current_path, &new_path).is_ok() {
-                            if folder == ContentFolder::Mods
-                                && let Some(changes) = &mut original_mod_changes
-                            {
-                                changes.dirty_path(relative_path.clone());
-                                changes.dirty_path(new_relative_path);
-                            }
-                        }
-                    }
-                }
-
-                if let Some(original_mod_changes) = original_mod_changes {
-                    instance.mark_content_dirty(self, ContentFolder::Mods, original_mod_changes, false);
+                crate::mod_versions::set_enabled(self, instance, &mod_ids, enabled);
+            },
+            MessageToBackend::UseModVersion { id, content_id } => {
+                let mut instance_state = self.instance_state.write();
+                if let Some(instance) = instance_state.instances.get_mut(id) {
+                    crate::mod_versions::use_version(self, instance, content_id);
                 }
             },
             MessageToBackend::SetContentChildEnabled {
