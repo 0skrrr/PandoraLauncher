@@ -1183,7 +1183,8 @@ impl BackendState {
         let content_library_dir = self.directories.content_library_dir.clone();
 
         for summary in &*mods {
-            if !summary.enabled {
+            // The game only loads one version of a mod, or doesn't start with two of them.
+            if !summary.enabled || summary.other_version {
                 continue;
             }
 

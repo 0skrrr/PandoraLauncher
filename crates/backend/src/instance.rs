@@ -102,7 +102,7 @@ pub struct ContentFolderState {
     dirty_paths: FolderChanges,
     generation: usize,
     pending_load: Option<KeepAliveNotifySignalHandle>,
-    summaries: Option<Arc<[InstanceContentSummary]>>,
+    pub summaries: Option<Arc<[InstanceContentSummary]>>,
 }
 
 impl ContentFolderState {
@@ -897,6 +897,10 @@ impl Instance {
                 }
             }
 
+            if content_folder == ContentFolder::Mods {
+                crate::mod_versions::find_versions(&mut result, &this.configuration.get().mod_versions);
+            }
+
             let result: Arc<[InstanceContentSummary]> = result.into();
             state.summaries = Some(result.clone());
             state.pending_load = None;
@@ -1409,6 +1413,8 @@ fn create_instance_content_summary(
         linked,
         update: ContentUpdateContext::new(update_status, for_loader, for_version.as_str()),
         disabled_children: Arc::new(disabled_children),
+        version_count: 1,
+        other_version: false,
     })
 }
 
@@ -1462,6 +1468,8 @@ fn try_load_resourcepack_folder(
         linked: false,
         update: ContentUpdateContext::new(ContentUpdateStatus::ManualInstall, Loader::Vanilla, ""),
         disabled_children: Default::default(),
+        version_count: 1,
+        other_version: false,
     });
 }
 

@@ -105,6 +105,7 @@ impl InstanceContentSubpage {
         let mods: Vec<(String, &InstanceContentSummary)> = content
             .iter()
             .flat_map(|content| content.iter())
+            .filter(|summary| !summary.other_version)
             .map(|summary| (key(summary), summary))
             .collect();
         let in_group = |group: &ModGroup| {

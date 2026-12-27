@@ -216,7 +216,7 @@ impl ModrinthSearchPage {
 
                             let installed_content = InstalledContent {
                                 content_id: summary.id,
-                                status: summary.update.status_if_matches(loader, minecraft_version.as_str()),
+                                status: summary.update_all_status(loader, minecraft_version.as_str()),
                             };
 
                             let installed = all_installed_content_by_project.entry(project_id.clone()).or_default();
@@ -244,7 +244,7 @@ impl ModrinthSearchPage {
                                 let installed = specific.entry(project_id.clone()).or_default();
                                 installed.push(InstalledContent {
                                     content_id: summary.id,
-                                    status: summary.update.status_if_matches(loader, minecraft_version.as_str()),
+                                    status: summary.update_all_status(loader, minecraft_version.as_str()),
                                 })
                             }
                         }

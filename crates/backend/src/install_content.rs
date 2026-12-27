@@ -233,6 +233,13 @@ impl BackendState {
         let loader = content.loader;
         let minecraft_version = content.minecraft_version;
 
+        // To keep other versions of the same mods apart.
+        let old_mods = if let InstallTarget::Instance(id) = content.target {
+            Instance::load_content(self.clone(), id, ContentFolder::Mods).await.unwrap_or_default()
+        } else {
+            Default::default()
+        };
+
         let mut instance_lock_guard = None;
 
         let content_directories = if let bridge::install::InstallTarget::Instance(instance_id) = content.target {
@@ -290,14 +297,23 @@ impl BackendState {
                 crate::dependencies::remember(instance, &added);
             }
 
-            for install in files {
+            for mut install in files {
+                let mods_dir = &content_directories.content_folders[ContentFolder::Mods];
+                if let InstancePath::InContentFolder {
+                    folder: ContentFolder::Mods,
+                    path,
+                } = &mut install.install_path
+                    && install.replace.is_none()
+                {
+                    *path = crate::mod_versions::free_path(path, mods_dir, install.mod_summary.hash);
+                }
                 let target_path = content_directories.resolve(install.install_path.clone());
 
                 _ = std::fs::create_dir_all(target_path.parent().unwrap());
 
                 if let Some(parent) = target_path.parent()
                     && let bridge::install::InstallTarget::Instance(instance_id) = content.target
-                    && let InstancePath::InContentFolder { folder, path } = install.install_path
+                    && let InstancePath::InContentFolder { folder, path } = install.install_path.clone()
                     && let Some(instance) = instance_state.instances.get_mut(instance_id)
                     && self.file_watching.read().get_target(parent).is_none()
                 {
@@ -305,6 +321,13 @@ impl BackendState {
                     instance.mark_content_dirty(self, folder, FolderChanges::single(path), false);
                 }
 
+                let replaced = match &install.replace {
+                    Some(InstancePath::InContentFolder {
+                        folder: ContentFolder::Mods,
+                        path,
+                    }) => Some(path.clone()),
+                    _ => None,
+                };
                 match crate::fs::fastcopy(&install.from, &target_path, true, true) {
                     Ok(()) => {
                         if let Some(replace) = install.replace {
@@ -317,6 +340,27 @@ impl BackendState {
                             let replace_path: &Path = &replace;
                             if replace_path != target_path.as_path() {
                                 let _ = std::fs::remove_file(&replace);
+                            }
+                        }
+                        if let InstancePath::InContentFolder {
+                            folder: ContentFolder::Mods,
+                            path,
+                        } = &install.install_path
+                            && let InstallTarget::Instance(instance_id) = content.target
+                            && let Some(instance) = instance_state.instances.get_mut(instance_id)
+                        {
+                            crate::mod_versions::installed(
+                                instance,
+                                &old_mods,
+                                &install.mod_summary,
+                                mods_dir,
+                                path,
+                                replaced.as_ref(),
+                            );
+                            if instance.frozen_mods_folder {
+                                // The folder with the original mods isn't watched.
+                                let changes = FolderChanges::all_dirty();
+                                instance.mark_content_dirty(self, ContentFolder::Mods, changes, false);
                             }
                         }
                     },

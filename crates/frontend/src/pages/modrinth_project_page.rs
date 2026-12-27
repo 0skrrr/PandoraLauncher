@@ -89,7 +89,7 @@ impl ModrinthProjectPage {
 
                             let installed_content = InstalledContent {
                                 content_id: summary.id,
-                                status: summary.update.status_if_matches(loader, minecraft_version.as_str()),
+                                status: summary.update_all_status(loader, minecraft_version.as_str()),
                             };
                             all_installed_content.push(installed_content);
                             specific_installed_content[content_folder].push(installed_content);
@@ -118,7 +118,7 @@ impl ModrinthProjectPage {
 
                                 specific.push(InstalledContent {
                                     content_id: summary.id,
-                                    status: summary.update.status_if_matches(loader, minecraft_version.as_str()),
+                                    status: summary.update_all_status(loader, minecraft_version.as_str()),
                                 });
                             }
                         }

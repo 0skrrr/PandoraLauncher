@@ -41,6 +41,8 @@ mod mod_groups;
 mod mod_list;
 mod mod_metadata;
 mod mod_search;
+mod mod_switches;
+mod mod_versions;
 mod online_match;
 mod own_synced;
 mod packwiz;

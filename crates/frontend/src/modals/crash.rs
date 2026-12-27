@@ -75,7 +75,7 @@ impl CrashedInstance {
         self.mods
             .as_ref()?
             .iter()
-            .find(|summary| summary.content_summary.id.as_deref() == Some(id))
+            .find(|summary| summary.content_summary.id.as_deref() == Some(id) && !summary.other_version)
     }
 
     fn find_file(&self, file: &str) -> Option<&InstanceContentSummary> {

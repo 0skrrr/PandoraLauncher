@@ -334,7 +334,7 @@ fn calculate_update_count(loader: Loader, version: Ustr, content: &Arc<[Instance
     let mut update_count = 0;
 
     for content in content.iter() {
-        let status = content.update.status_if_matches(loader, version.as_str());
+        let status = content.update_all_status(loader, version.as_str());
         match status {
             bridge::instance::ContentUpdateStatus::Unknown => {
                 return (true, 0);
@@ -430,8 +430,8 @@ impl Render for InstanceContentSubpage {
                                 if let Some(content) = page.content.read(cx).clone() {
                                     let mods = content.iter().filter_map(|summary| {
                                         summary
-                                            .update
-                                            .can_update(page.instance_loader, page.instance_version.as_str())
+                                            .update_all_status(page.instance_loader, page.instance_version.as_str())
+                                            .can_update()
                                             .then_some((summary.id, summary.filename_hash))
                                     });
                                     crate::root::update_mods(

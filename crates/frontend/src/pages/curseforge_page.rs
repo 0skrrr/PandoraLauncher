@@ -190,7 +190,7 @@ impl CurseforgeSearchPage {
 
                             let installed_content = InstalledContent {
                                 content_id: summary.id,
-                                status: summary.update.status_if_matches(loader, minecraft_version.as_str()),
+                                status: summary.update_all_status(loader, minecraft_version.as_str()),
                             };
 
                             let installed = all_installed_content_by_project.entry(project).or_default();
@@ -219,7 +219,7 @@ impl CurseforgeSearchPage {
                                 let installed = specific.entry(project).or_default();
                                 installed.push(InstalledContent {
                                     content_id: summary.id,
-                                    status: summary.update.status_if_matches(loader, minecraft_version.as_str()),
+                                    status: summary.update_all_status(loader, minecraft_version.as_str()),
                                 })
                             }
                         }

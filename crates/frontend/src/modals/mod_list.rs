@@ -66,6 +66,7 @@ fn csv_field(text: &str) -> String {
 fn by_name(content: &[InstanceContentSummary]) -> Vec<(&str, &InstanceContentSummary)> {
     let mut content: Vec<_> = content
         .iter()
+        .filter(|summary| !summary.other_version)
         .map(|summary| (&**summary.content_summary.name.as_ref().unwrap_or(&summary.filename), summary))
         .collect();
     content.sort_by_key(|(name, _)| name.to_lowercase());
