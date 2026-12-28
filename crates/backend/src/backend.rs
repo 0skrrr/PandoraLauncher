@@ -688,6 +688,9 @@ impl BackendState {
 
             self.restore_mods_folder_if_stopped(instance);
             if killed && instance.processes.is_empty() && instance.closing_processes.is_empty() {
+                if let Some(applied) = instance.applied_sizing.take() {
+                    crate::syncing::save_sizing_changes(&applied, &self.directories, &instance.dot_minecraft_path);
+                }
                 let sync = crate::instance_sync::InstanceSyncContext::new(self).sync_one(instance.root_path.clone());
                 let pending = PendingSync::new();
                 tokio::task::spawn(async move {
@@ -978,14 +981,14 @@ impl BackendState {
             return;
         };
 
-        if disable {
+        let applied_sizing = if disable {
             crate::syncing::apply_to_instance(
                 &SyncTargets::default(),
                 0,
                 &self.directories,
                 path.clone(),
                 &mut instances,
-            );
+            )
         } else {
             crate::syncing::apply_to_instance(
                 &sync_targets,
@@ -993,7 +996,10 @@ impl BackendState {
                 &self.directories,
                 path.clone(),
                 &mut instances,
-            );
+            )
+        };
+        if let Some(instance) = instances.instances.get_mut(id) {
+            instance.applied_sizing = applied_sizing;
         }
 
         if hide_starter_tips {

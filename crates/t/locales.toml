@@ -4166,7 +4166,7 @@ en = "Sizing preset on this computer"
 [instance.sync.sizing_preset_off]
 en = "Off"
 [instance.sync.sizing_preset_desc]
-en = "Keeps GUI scale and chat size per computer. Presets sync, the choice doesn't. Changes made in game are saved to the preset on next launch"
+en = "Keeps GUI scale and chat size per computer. Presets sync, the choice doesn't. Changes made in game are saved to the preset when the game closes"
 [instance.sync.targets.servers]
 en = "Sync servers.dat"
 tr = "servers.dat dosyasını eşitle"
