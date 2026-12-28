@@ -160,6 +160,9 @@ impl Processor {
                     crate::modals::crash::open(id, report, processor.data.clone(), window, cx);
                 });
             },
+            MessageToFrontend::VersionFixesFound { id, fixes } => {
+                crate::modals::version_fix::set_found(id, fixes, cx);
+            },
             MessageToFrontend::ModSearchUpdated { id, status } => {
                 crate::modals::find_broken_mod::set_status(id, status, cx);
             },

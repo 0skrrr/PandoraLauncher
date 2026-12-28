@@ -529,6 +529,13 @@ impl BackendState {
                     crate::mod_versions::use_version(self, instance, content_id);
                 }
             },
+            MessageToBackend::UseVersionFix { id, fix, modal_action } => {
+                let this = self.clone();
+                tokio::spawn(async move {
+                    crate::version_fix::apply(&this, id, fix, &modal_action).await;
+                    modal_action.set_finished();
+                });
+            },
             MessageToBackend::SetContentChildEnabled {
                 id,
                 content_id: mod_id,

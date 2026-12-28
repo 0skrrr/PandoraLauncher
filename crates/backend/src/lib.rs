@@ -22,6 +22,7 @@ mod directories;
 mod discord_activity;
 mod duplicate;
 mod export;
+mod fabric_version;
 mod folder_import;
 mod fs;
 mod id_slab;
@@ -62,6 +63,7 @@ mod syncing;
 mod undo_update;
 mod unused_files;
 mod update;
+mod version_fix;
 mod world_scan;
 mod worlds;
 

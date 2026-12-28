@@ -29,4 +29,5 @@ pub mod skin_parts;
 pub mod skins_met;
 pub mod undo_update;
 pub mod unused_files;
+pub mod version_fix;
 pub mod worlds;

@@ -265,6 +265,12 @@ pub enum MessageToBackend {
         id: InstanceID,
         content_id: InstanceContentID,
     },
+    /// Downloads and uses the versions in `fix` on this computer. The old versions stay.
+    UseVersionFix {
+        id: InstanceID,
+        fix: crate::version_fix::VersionFix,
+        modal_action: ModalAction,
+    },
     SetContentChildEnabled {
         id: InstanceID,
         content_id: InstanceContentID,
@@ -655,6 +661,11 @@ pub enum MessageToFrontend {
     InstanceCrashed {
         id: InstanceID,
         report: crate::crash::CrashReport,
+    },
+    /// The result for a crash with `finds_versions`.
+    VersionFixesFound {
+        id: InstanceID,
+        fixes: crate::version_fix::VersionFixes,
     },
     ModSearchUpdated {
         id: InstanceID,

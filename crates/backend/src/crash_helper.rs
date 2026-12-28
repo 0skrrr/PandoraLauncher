@@ -15,9 +15,11 @@ use std::{
 use bridge::{
     crash::{CrashCause, CrashMod, CrashReport, WeakGraphics},
     message::MessageToFrontend,
+    version_fix::short_version,
 };
 use once_cell::sync::Lazy;
 use regex::{Captures, Regex};
+use schema::loader::Loader;
 
 use crate::{BackendState, instance::Instance};
 
@@ -28,7 +30,7 @@ const MAX_READ: u64 = 4 * 1024 * 1024;
 const MAX_CAUSES: usize = 5;
 
 /// Looks into a game that just exited by itself, and tells the frontend if it crashed.
-pub fn check_exit(backend: &BackendState, instance: &mut Instance) {
+pub fn check_exit(backend: &Arc<BackendState>, instance: &mut Instance) {
     let started = instance
         .stats
         .get()
@@ -40,14 +42,20 @@ pub fn check_exit(backend: &BackendState, instance: &mut Instance) {
     let memory_max = configuration.memory.filter(|memory| memory.enabled).map(|memory| memory.max);
     let id = instance.id;
     let dot_minecraft = instance.dot_minecraft_path.clone();
-    let send = backend.send.clone();
+    let is_fabric = configuration.loader == Loader::Fabric;
+    let backend = backend.clone();
     tokio::task::spawn_blocking(move || {
-        let report = CrashReport {
-            memory_max,
-            ..inspect(&dot_minecraft, started)
-        };
+        let mut report = inspect(&dot_minecraft, started);
+        report.memory_max = memory_max;
         log::info!("The game crashed. Likely causes: {:?}", report.causes);
-        send.send(MessageToFrontend::InstanceCrashed { id, report });
+        let conflicts = crate::version_fix::conflicts(&report.causes);
+        report.finds_versions = is_fabric && !conflicts.is_empty();
+        let (finds_versions, log) = (report.finds_versions, report.file.clone());
+        backend.send.send(MessageToFrontend::InstanceCrashed { id, report });
+        if finds_versions {
+            let loader_version = log.as_deref().and_then(read_end).as_deref().and_then(fabric_version);
+            crate::version_fix::look(backend, id, conflicts, loader_version);
+        }
     });
 }
 
@@ -68,6 +76,7 @@ fn inspect(dot_minecraft: &Path, started: SystemTime) -> CrashReport {
         description: report.as_deref().and_then(describe),
         file: report_path.or(jvm_path).or(log.map(|_| log_path)).map(Into::into),
         memory_max: None,
+        finds_versions: false,
         weak_graphics: report.as_deref().and_then(weak_graphics),
     }
 }
@@ -123,8 +132,14 @@ macro_rules! regex {
     }};
 }
 
+/// The version of Fabric Loader, from the first line of the log.
+fn fabric_version(log: &str) -> Option<String> {
+    let captures = regex!(r"Loading Minecraft [^\n]*? with Fabric Loader (\S+)").captures(log)?;
+    Some(captures[1].to_string())
+}
+
 /// Fabric names a mod as `mod 'Sodium' (sodium)`, or just `sodium` when it isn't installed.
-const FABRIC_BY: &str = r"(?i)mod '(?P<by_name>[^\n]+?)' \((?P<by>[\w.-]+)\) \S+ ";
+const FABRIC_BY: &str = r"(?i)mod '(?P<by_name>[^\n]+?)' \((?P<by>[\w.-]+)\) (?P<by_version>\S+) ";
 const FABRIC_OTHER: &str = r"(?:(?:mod )?'(?P<other_name>[^\n]+?)' \((?P<other>[\w.-]+)\)|(?P<other_id>[\w.-]+)), ";
 
 fn crash_mod(captures: &Captures, id: &str, name: &str) -> Option<CrashMod> {
@@ -176,7 +191,7 @@ fn find_causes(log: &str, report: &str, jvm: &str) -> Vec<CrashCause> {
     )).unwrap()
     });
     static FABRIC_BREAKS: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(&format!(r"{FABRIC_BY}is incompatible with [^\n]+? of {FABRIC_OTHER}(?:yet|but)")).unwrap()
+        Regex::new(&format!(r"{FABRIC_BY}is incompatible with (?P<range>[^\n]+?) of {FABRIC_OTHER}(?:yet|but)(?:[^\n]+? present: (?P<has>[^\n]+?)!)?")).unwrap()
     });
     for captures in FABRIC_DEPENDS.captures_iter(log) {
         let (Some(by), Some(needs)) = (
@@ -209,7 +224,14 @@ fn find_causes(log: &str, report: &str, jvm: &str) -> Vec<CrashCause> {
             crash_mod(&captures, "by", "by_name"),
             crash_mod(&captures, "other", "other_name").or_else(|| crash_mod(&captures, "other_id", "other_name")),
         ) {
-            add(CrashCause::Incompatible { a, b });
+            let version = |name| captures.name(name).map_or("", |version| short_version(version.as_str())).into();
+            add(CrashCause::Incompatible {
+                a,
+                b,
+                a_version: version("by_version"),
+                b_version: version("has"),
+                range: captures["range"].into(),
+            });
         }
     }
 
@@ -391,7 +413,10 @@ More details:
                 },
                 CrashCause::Incompatible {
                     a: named("indium", "Indium"),
-                    b: named("sodium", "Sodium")
+                    b: named("sodium", "Sodium"),
+                    a_version: "1.0".into(),
+                    b_version: "0.6.0".into(),
+                    range: "any version".into(),
                 },
             ]
         );
