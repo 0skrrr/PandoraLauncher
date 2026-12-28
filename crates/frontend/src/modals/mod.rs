@@ -29,4 +29,5 @@ pub mod unused_files;
 pub mod unused_mods;
 pub mod unzip_modpack;
 pub mod update_prompt;
+pub mod version_fix;
 pub mod world;

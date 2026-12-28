@@ -5343,8 +5343,46 @@ en = "${by: &str} needs ${needs: &str}, which isn't installed."
 en = "${by: &str} needs ${needs: &str}, which was turned off."
 [crash.wrong_version]
 en = "${by: &str} needs ${range: &str} of ${needs: &str}. This instance has ${has: &str}."
+[crash.title_start]
+en = "${name: &str} couldn't start"
 [crash.incompatible]
 en = "${a: &str} and ${b: &str} don't work together."
+[crash.incompatible_range]
+en = "${a: &str} doesn't work with ${range: &str} of ${b: &str}."
+[version_fix.looking]
+en = "Looking for versions that work together"
+[version_fix.choose]
+en = "Choose how to fix it"
+[version_fix.use_version]
+en = "Use ${name: &str} ${version: &str}"
+[version_fix.instead_of]
+en = "Instead of ${version: &str}."
+[version_fix.with_others]
+en = "Instead of ${version: &str}. These need to change with it:"
+[version_fix.off_with_others]
+en = "These need to change with it:"
+[version_fix.also_changes]
+en = "Also changes ${names: &str}."
+[version_fix.also_turns_off]
+en = "Also turns off ${names: &str}."
+[version_fix.change]
+en = "${from: &str} \u2192 ${to: &str}"
+[version_fix.off]
+en = "Turned off"
+[version_fix.old_stay]
+en = "You keep your current versions and can switch back in the mod list."
+[version_fix.per_computer]
+en = "Your other computers keep the versions they use."
+[version_fix.incomplete]
+en = "Pandora couldn't look up all versions. Check your internet connection for more ways to fix it."
+[version_fix.no_version]
+en = "There is no other version that works with all of your mods."
+[version_fix.fix_and_play]
+en = "Fix and play"
+[version_fix.fixing]
+en = "Fixing..."
+[version_fix.error]
+en = "Unable to change the versions"
 [crash.duplicate]
 en = "${name: &str} is installed more than once: ${files: &str}"
 [crash.broken_file]

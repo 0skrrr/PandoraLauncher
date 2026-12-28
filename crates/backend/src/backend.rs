@@ -605,14 +605,14 @@ impl BackendState {
         self.send.send(MessageToFrontend::Quit);
     }
 
-    fn handle_tick(&self) {
+    fn handle_tick(self: &Arc<Self>) {
         self.meta.expire();
         self.mod_metadata_manager.write_changes();
         self.check_child_processes();
         crate::discord_activity::tick(self);
     }
 
-    fn check_child_processes(&self) {
+    fn check_child_processes(self: &Arc<Self>) {
         let mut any_process_alive = false;
         let mut closed_any = false;
         let mut collecting = Vec::new();

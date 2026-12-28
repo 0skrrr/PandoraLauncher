@@ -251,6 +251,28 @@ pub async fn find(
     }
 }
 
+/// Where a file is from that wasn't downloaded with Pandora, or was on another computer. `None` if no
+/// site has it.
+pub async fn source_of(
+    backend: &BackendState,
+    content: &InstanceContentSummary,
+    path: PathBuf,
+) -> Result<Option<ContentSource>, String> {
+    let finder = Finder {
+        meta: backend.meta.clone(),
+        requests: Semaphore::new(4),
+        failed: Default::default(),
+    };
+    let same = finder.same_files(&[(content.clone(), path)]).await;
+    if let Some(online) = same.into_values().flatten().next() {
+        return Ok(Some(online.source));
+    }
+    match finder.failed.into_inner().pop() {
+        Some((site, error)) => Err(format!("{site} didn't answer: {error}")),
+        None => Ok(None),
+    }
+}
+
 impl Finder {
     /// The answer of a site, or `None` if it didn't give one, which the user is told once.
     fn answer<T>(&self, site: &'static str, result: Result<T, MetaLoadError>) -> Option<T> {

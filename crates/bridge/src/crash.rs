@@ -30,9 +30,14 @@ pub enum CrashCause {
         range: Arc<str>,
         has: Arc<str>,
     },
+    /// `a` doesn't work with `b` in the versions in `range`, in the mod loader's words. The versions
+    /// that are installed are empty if the log doesn't have them.
     Incompatible {
         a: CrashMod,
         b: CrashMod,
+        a_version: Arc<str>,
+        b_version: Arc<str>,
+        range: Arc<str>,
     },
     /// The same mod is in more than one file.
     Duplicate {
@@ -67,4 +72,6 @@ pub struct CrashReport {
     pub memory_max: Option<u32>,
     /// Set if the game ran on the graphics chip in the processor of a computer that has a graphics card.
     pub weak_graphics: Option<WeakGraphics>,
+    /// Whether Pandora looks for versions of the mods that work together. The result comes later.
+    pub finds_versions: bool,
 }

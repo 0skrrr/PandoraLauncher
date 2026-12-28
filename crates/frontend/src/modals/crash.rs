@@ -18,6 +18,7 @@ use crate::{
     component::{pixel_button::PxButton, pixel_dialog::PixelDialog},
     entity::{DataEntities, instance::InstanceEntry},
     interface_config::InterfaceConfig,
+    modals::version_fix,
     pages::instance::instance_page::InstanceSubpageType,
     ui::PageType,
 };
@@ -192,7 +193,7 @@ impl CrashedInstance {
                 t::crash::wrong_version(&self.name_of(by), range, &self.name_of(needs), has).into(),
                 self.get_mod(first, needs, cx).into_iter().chain(self.turn_off_mod(second, by)).collect(),
             ),
-            CrashCause::Incompatible { a, b } => (
+            CrashCause::Incompatible { a, b, .. } => (
                 t::crash::incompatible(&self.name_of(a), &self.name_of(b)).into(),
                 self.turn_off_mod(first, a).into_iter().chain(self.turn_off_mod(second, b)).collect(),
             ),
@@ -275,9 +276,16 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
     if crate::modals::find_broken_mod::game_crashed(id, &data, window, cx) {
         return;
     }
-    let title: SharedString = t::crash::title(&entry.read(cx).name).into();
+    let title: SharedString = if report.finds_versions {
+        version_fix::start(id, cx);
+        t::crash::title_start(&entry.read(cx).name).into()
+    } else {
+        t::crash::title(&entry.read(cx).name).into()
+    };
+    let fix_state = cx.new(|_| version_fix::FixState::default());
 
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let fixes = report.finds_versions.then(|| version_fix::section(id, &fix_state, window, cx)).flatten();
         let (instance, muted) = (entry.read(cx), cx.theme().muted_foreground);
         // Needed to know which files the mods are in.
         instance.content_states.observe(ContentFolder::Mods);
@@ -294,6 +302,11 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
             Some(_) => t::crash::subtitle_certain(),
         };
         let causes = report.causes.iter().enumerate().map(|(index, cause)| {
+            if fixes.is_some()
+                && let Some(conflict) = version_fix::conflict(cause, |crash_mod| crashed.name_of(crash_mod), cx)
+            {
+                return conflict;
+            }
             let (text, buttons) = crashed.explain(index, cause, &report, cx);
             v_flex()
                 .gap_2()
@@ -301,13 +314,19 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
                 .when(!buttons.is_empty(), |this| this.child(h_flex().flex_wrap().gap_2().children(buttons)))
         });
 
+        let causes: Vec<_> = causes.collect();
+        let is_conflict = fixes.is_some();
+
         let (name, data) = (instance.name.clone(), data.clone());
-        dialog.pixel_title(title.clone(), cx).line_height(rems(1.25)).child(
+        let fix_button = version_fix::button(id, name.clone(), &fix_state, &data, cx).filter(|_| is_conflict);
+        dialog.pixel_title(title.clone(), cx).width(px(520.0)).line_height(rems(1.25)).child(
             v_flex()
                 .w_full()
                 .gap_4()
-                .child(div().text_color(muted).child(subtitle))
+                // A conflict is certain, and says it all.
+                .when(!is_conflict, |this| this.child(div().text_color(muted).child(subtitle)))
                 .children(causes)
+                .children(fixes)
                 .when_some(report.description.clone(), |this, description| {
                     this.child(div().text_sm().text_color(muted).child(SharedString::from(description)))
                 })
@@ -334,25 +353,29 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
                 })
                 .child(
                     h_flex()
-                        .w_full()
                         .flex_wrap()
                         .gap_2()
-                        .justify_end()
                         .when_some(report.file.clone(), |this, file| {
                             let backend_handle = data.backend_handle.clone();
-                            this.child(PxButton::new("crash-upload").label(t::crash::upload()).on_click(
-                                move |_, window, cx| {
-                                    crate::root::upload_log_file(file.clone(), &backend_handle, window, cx);
-                                },
-                            ))
+                            // The text of the first button lines up with the text above.
+                            this.ml(px(-12.0)).child(open_report(file.clone())).child(
+                                PxButton::new("crash-upload").ghost().label(t::crash::upload()).on_click(
+                                    move |_, window, cx| {
+                                        crate::root::upload_log_file(file.clone(), &backend_handle, window, cx);
+                                    },
+                                ),
+                            )
                         })
-                        .when_some(report.file.clone(), |this, file| this.child(open_report(file)))
-                        .child(PxButton::new("crash-play-again").primary().label(t::crash::play_again()).on_click(
-                            move |_, window, cx| {
+                        .child(div().flex_1())
+                        .child(fix_button.unwrap_or_else(|| {
+                            let button = PxButton::new("crash-play-again").label(t::crash::play_again());
+                            // While Pandora is still looking for a fix, playing again doesn't help.
+                            let button = if is_conflict { button } else { button.primary() };
+                            button.on_click(move |_, window, cx| {
                                 window.close_dialog(cx);
                                 crate::root::start_instance(id, name.clone(), None, &data, window, cx);
-                            },
-                        )),
+                            })
+                        })),
                 ),
         )
     });
@@ -361,6 +384,7 @@ pub fn open(id: InstanceID, report: CrashReport, data: DataEntities, window: &mu
 fn open_report(file: Arc<Path>) -> PxButton {
     let is_report = file.extension().is_some_and(|extension| extension == "txt");
     PxButton::new("crash-open-report")
+        .ghost()
         .label(if is_report {
             t::crash::open_report()
         } else {
