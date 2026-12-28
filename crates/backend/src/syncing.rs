@@ -16,13 +16,15 @@ use schema::backend_config::SyncTargets;
 
 use crate::{BackendStateInstances, directories::LauncherDirectories};
 
+/// Returns the sizes that the instance has now, if a sizing preset set them.
 pub fn apply_to_instance(
     sync_targets: &SyncTargets,
     sizing_preset: u8,
     directories: &LauncherDirectories,
     dot_minecraft: Arc<Path>,
     instances: &mut BackendStateInstances,
-) {
+) -> Option<AppliedSizing> {
+    let mut applied_sizing = None;
     _ = std::fs::create_dir_all(&dot_minecraft);
 
     let mut dir_iterator = walkdir::WalkDir::new(&dot_minecraft).into_iter();
@@ -73,7 +75,7 @@ pub fn apply_to_instance(
             let target = dot_minecraft.join("options.txt");
             let mut values = create_combined_options_txt(fallback, &target, instances);
             if sizing_preset != 0 {
-                apply_sizing_preset(sizing_preset, directories, &mut values);
+                applied_sizing = Some(apply_sizing_preset(sizing_preset, directories, &mut values));
             }
             let combined = create_options_txt(values);
             _ = crate::fs::write_safe(&fallback, combined.as_bytes());
@@ -110,6 +112,8 @@ pub fn apply_to_instance(
             _ = linking::link_dir(&target_dir, &path);
         }
     }
+
+    applied_sizing
 }
 
 /// When what's in a file last changed. When it was created says nothing: a copy that instance sync
@@ -191,33 +195,73 @@ const SIZING_KEYS: &[&str] = &[
     "forceUnicodeFont",
 ];
 
+/// The sizes that a preset gave an instance.
+#[derive(Debug)]
+pub struct AppliedSizing {
+    preset: u8,
+    values: FxHashMap<String, String>,
+}
+
 /// Sets the sizing keys in `values` from the chosen preset. Presets live in the synced
 /// folder (keys like `2.guiScale`), so all computers share them, while each computer picks
-/// its own preset. Values changed in game since the last launch are saved into the preset first.
-fn apply_sizing_preset(preset: u8, directories: &LauncherDirectories, values: &mut FxHashMap<String, String>) {
-    let presets_path = directories.synced_dir.join("sizing_presets.txt");
-    let last_applied_path = directories.root_launcher_dir.join("sizing_last_applied.txt");
-    let mut presets = read_options_txt(&presets_path);
-    let last_applied = read_options_txt(&last_applied_path);
+/// its own preset. Sizes that the preset doesn't have yet are taken from `values`.
+///
+/// `values` can come from another computer, because sync brings its options.txt. So sizes that
+/// differ from the preset say nothing about this computer, see [`save_sizing_changes`] for those.
+fn apply_sizing_preset(
+    preset: u8,
+    directories: &LauncherDirectories,
+    values: &mut FxHashMap<String, String>,
+) -> AppliedSizing {
     let mut applied = FxHashMap::default();
 
-    for key in SIZING_KEYS {
-        let preset_key = format!("{preset}.{key}");
-        let current = values.get(*key);
-        let changed_in_game = current.is_some() && last_applied.get(*key).is_some_and(|last| Some(last) != current);
-        if let Some(current) = current
-            && (changed_in_game || !presets.contains_key(&preset_key))
-        {
-            presets.insert(preset_key.clone(), current.clone());
+    change_sizing_presets(directories, |presets| {
+        for key in SIZING_KEYS {
+            let preset_key = format!("{preset}.{key}");
+            if !presets.contains_key(&preset_key)
+                && let Some(current) = values.get(*key)
+            {
+                presets.insert(preset_key.clone(), current.clone());
+            }
+            if let Some(value) = presets.get(&preset_key) {
+                values.insert(key.to_string(), value.clone());
+                applied.insert(key.to_string(), value.clone());
+            }
         }
-        if let Some(value) = presets.get(&preset_key) {
-            values.insert(key.to_string(), value.clone());
-            applied.insert(key.to_string(), value.clone());
-        }
-    }
+    });
 
-    _ = crate::fs::write_safe(&presets_path, create_options_txt(presets).as_bytes());
-    _ = crate::fs::write_safe(&last_applied_path, create_options_txt(applied).as_bytes());
+    AppliedSizing {
+        preset,
+        values: applied,
+    }
+}
+
+/// Saves the sizes that were changed in game to the preset that the game started with. Call this
+/// when the game closed, before a sync can replace its options.txt.
+pub fn save_sizing_changes(applied: &AppliedSizing, directories: &LauncherDirectories, dot_minecraft: &Path) {
+    let options = read_options_txt(&dot_minecraft.join("options.txt"));
+
+    change_sizing_presets(directories, |presets| {
+        for key in SIZING_KEYS {
+            if let Some(value) = options.get(*key)
+                && applied.values.get(*key) != Some(value)
+            {
+                presets.insert(format!("{}.{key}", applied.preset), value.clone());
+            }
+        }
+    });
+}
+
+/// Only writes the presets if they changed. Otherwise every launch would look like a change to sync,
+/// and could replace what another computer did change.
+fn change_sizing_presets(directories: &LauncherDirectories, change: impl FnOnce(&mut FxHashMap<String, String>)) {
+    let path = directories.synced_dir.join("sizing_presets.txt");
+    let before = read_options_txt(&path);
+    let mut presets = before.clone();
+    change(&mut presets);
+    if presets != before {
+        _ = crate::fs::write_safe(&path, create_options_txt(presets).as_bytes());
+    }
 }
 
 /// Turns off Minecraft's tutorial toasts ("Move with WASD", "Open your inventory", ...) for one instance
@@ -662,6 +706,60 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
     }
 
+    #[test]
+    fn each_computer_keeps_its_own_sizing_preset() {
+        let root = std::env::temp_dir().join(format!("pandora-sizing-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&root);
+        let directories = LauncherDirectories::new(root.clone().into());
+        let dot_minecraft = directories.instances_dir.join("One/.minecraft");
+        std::fs::create_dir_all(&dot_minecraft).unwrap();
+        std::fs::create_dir_all(&directories.synced_dir).unwrap();
+        let (options, presets) = (dot_minecraft.join("options.txt"), directories.synced_dir.join("sizing_presets.txt"));
+        std::fs::write(&presets, "1.guiScale:4\n2.guiScale:2\n").unwrap();
+
+        let mut instances = BackendStateInstances {
+            instances: Default::default(),
+            instances_generation: 0,
+        };
+        let targets = SyncTargets {
+            files: [Arc::from("options.txt")].into(),
+            folders: Default::default(),
+        };
+        let mut launch = |preset| {
+            // There are no instances loaded here, so the options come from the fallback.
+            std::fs::copy(&options, directories.synced_dir.join("fallback_options.txt")).unwrap();
+            let applied =
+                apply_to_instance(&targets, preset, &directories, dot_minecraft.clone().into(), &mut instances);
+            (applied.unwrap(), read_options_txt(&options)["guiScale"].clone())
+        };
+        let preset = |key: &str| read_options_txt(&presets)[key].clone();
+
+        // The options.txt from the PC arrives on the Mac again and again.
+        for _ in 0..2 {
+            std::fs::write(&options, "guiScale:4\nfov:0.5\n").unwrap();
+            let (applied, scale) = launch(2);
+            assert_eq!(scale, "2");
+            save_sizing_changes(&applied, &directories, &dot_minecraft);
+            assert_eq!((preset("1.guiScale"), preset("2.guiScale")), ("4".into(), "2".into()));
+        }
+
+        // A change in game goes to the preset that the game started with, and only to that one.
+        let (applied, _) = launch(2);
+        std::fs::write(&options, "guiScale:3\nfov:0.5\n").unwrap();
+        save_sizing_changes(&applied, &directories, &dot_minecraft);
+        assert_eq!((preset("1.guiScale"), preset("2.guiScale")), ("4".into(), "3".into()));
+        assert_eq!(launch(1).1, "4");
+        assert_eq!(launch(2).1, "3");
+
+        // Without a change, the file isn't written again.
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::options().write(true).open(&presets).unwrap().set_modified(old).unwrap();
+        let (applied, _) = launch(2);
+        save_sizing_changes(&applied, &directories, &dot_minecraft);
+        assert_eq!(changed_at(&std::fs::metadata(&presets).unwrap()), old);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn turning_a_sync_off_removes_the_link_and_keeps_the_files() {
@@ -678,7 +776,7 @@ mod tests {
                 files: Default::default(),
                 folders: folders.iter().map(|folder| Arc::from(*folder)).collect(),
             };
-            apply_to_instance(&targets, 0, &directories, dot_minecraft.clone().into(), &mut instances);
+            _ = apply_to_instance(&targets, 0, &directories, dot_minecraft.clone().into(), &mut instances);
         };
         apply(&["saves", "config"]);
         std::fs::create_dir_all(dot_minecraft.join("saves/World")).unwrap();

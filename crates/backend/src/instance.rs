@@ -84,6 +84,8 @@ pub struct Instance {
     pub frozen_mods_folder: bool,
     /// The last sync before a launch is done, so the files belong to the game from now on.
     pub synced_for_launch: bool,
+    /// What the sizing preset set at the last launch.
+    pub applied_sizing: Option<crate::syncing::AppliedSizing>,
     pub content_state: enum_map::EnumMap<ContentFolder, ContentFolderState>,
 }
 
@@ -1107,6 +1109,7 @@ impl Instance {
 
             frozen_mods_folder: false,
             synced_for_launch: false,
+            applied_sizing: None,
             content_state,
         })
     }
