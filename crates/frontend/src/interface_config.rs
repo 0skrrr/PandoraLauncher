@@ -82,6 +82,9 @@ pub struct InterfaceConfig {
     pub instance_mods_sort_enabled_first: bool,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_mods_by_group: bool,
+    /// The names of the mod groups that only show their name, in every instance. Empty for the mods without a group.
+    #[serde(default, deserialize_with = "schema::try_deserialize")]
+    pub instance_mod_groups_closed: FxHashSet<String>,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
     pub instance_resourcepacks_sort_key: InstanceContentSortKey,
     #[serde(default, deserialize_with = "schema::try_deserialize")]
@@ -396,6 +399,7 @@ impl Default for InterfaceConfig {
             instance_mods_sort_key: Default::default(),
             instance_mods_sort_enabled_first: Default::default(),
             instance_mods_by_group: Default::default(),
+            instance_mod_groups_closed: Default::default(),
             instance_resourcepacks_sort_key: Default::default(),
             instance_resourcepacks_sort_enabled_first: Default::default(),
             instance_shaders_sort_key: Default::default(),

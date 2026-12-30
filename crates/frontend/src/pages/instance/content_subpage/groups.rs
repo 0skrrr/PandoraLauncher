@@ -1,4 +1,4 @@
-//! Groups of mods: a row above the mod list that shows all mods, all mods under the name of their
+//! Groups of mods: a dropdown above the mod list that shows all mods, all mods under the name of their
 //! group, or one group, which it turns on or off with one switch. Mods are put in a group by selecting them in the list.
 
 use std::{collections::BTreeSet, rc::Rc};
@@ -22,8 +22,11 @@ use schema::mod_groups::{ModGroup, mod_key, move_mods, rename};
 use super::{ContentType, InstanceContentSubpage};
 use crate::{
     component::{
-        pixel::display_font, pixel_button::PxButton, pixel_dialog::PixelDialog, pixel_field::PixelField,
-        pixel_tabs::PxSegmented, pixel_toggle::PxToggle,
+        content_list::GroupSwitch,
+        pixel::display_font,
+        pixel_button::{PixelButton as _, PxButton, PxButtonKind},
+        pixel_dialog::PixelDialog,
+        pixel_field::PixelField,
     },
     icon::PandoraIcon,
     interface_config::InterfaceConfig,
@@ -116,42 +119,86 @@ impl InstanceContentSubpage {
         };
 
         let shown = groups.iter().position(|group| Some(&group.name) == self.group.as_ref());
-        let mut names = PxSegmented::new("mod-groups")
-            .item(t::mod_groups::all(), Some(mods.len()))
-            .item(t::mod_groups::by_group(), None)
-            .selected(shown.map_or(InterfaceConfig::get(cx).instance_mods_by_group as usize, |index| index + 2));
-        for group in &groups {
-            names = names.item(group.name.clone(), Some(in_group(group).len()));
-        }
+        let by_group = InterfaceConfig::get(cx).instance_mods_by_group;
+        // The name, the number of mods, and what to show: a group, or all mods with or without the group names.
+        let mut choices: Vec<(SharedString, Option<usize>, Option<String>, bool)> = vec![
+            (t::mod_groups::all().into(), Some(mods.len()), None, false),
+            (t::mod_groups::by_group().into(), None, None, true),
+        ];
+        choices.extend(groups.iter().map(|group| {
+            let count = in_group(group).len();
+            (group.name.clone().into(), Some(count), Some(group.name.clone()), by_group)
+        }));
+        let current = shown.map_or(by_group as usize, |index| index + 2);
         let page = cx.entity();
-        let targets: Vec<String> = groups.iter().map(|group| group.name.clone()).collect();
-        let names = names.on_select(move |index, _, cx| {
-            let name = index.checked_sub(2).and_then(|index| targets.get(index).cloned());
-            if name.is_none() {
-                InterfaceConfig::get_mut(cx).instance_mods_by_group = index == 1;
-            }
-            page.update(cx, |page, cx| page.show_group(name, cx));
-        });
+        let show = Button::new("mod-groups")
+            .label(t::mod_groups::show(&choices[current].0))
+            .dropdown_caret(true)
+            .pixel(PxButtonKind::Secondary)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (index, (name, count, group, by_group)) in choices.iter().cloned().enumerate() {
+                    if index == 2 {
+                        menu = menu.separator();
+                    }
+                    let page = page.clone();
+                    let item = PopupMenuItem::element(move |_, cx| {
+                        h_flex()
+                            // Shortens long names, and stays clear of the scrollbar.
+                            .w(px(240.0))
+                            .gap_4()
+                            .justify_between()
+                            .child(div().min_w_0().truncate().child(name.clone()))
+                            .children(count.map(|count| {
+                                div().flex_none().text_color(cx.theme().muted_foreground).child(count.to_string())
+                            }))
+                    });
+                    menu = menu.item(item.checked(index == current).on_click(move |_, _, cx| {
+                        InterfaceConfig::get_mut(cx).instance_mods_by_group = by_group;
+                        page.update(cx, |page, cx| page.show_group(group.clone(), cx));
+                    }));
+                }
+                menu.min_w(px(292.0)).scrollable(true)
+            });
 
         let actions = if !selected.is_empty() {
             Some(self.group_selected_button(&groups, selected, cx))
+        } else if let Some(index) = shown {
+            Some(self.group_actions(&groups[index], in_group(&groups[index]), cx))
         } else {
-            shown.map(|index| self.group_actions(&groups[index], in_group(&groups[index]), cx))
+            self.open_all_button(cx)
         };
 
         Some(
             h_flex()
                 .gap_2()
                 .mb_3()
-                .child(
-                    div()
-                        .id("mod-groups-scroll")
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_x_scroll()
-                        .when(!groups.is_empty(), |this| this.child(h_flex().child(names))),
-                )
+                .when(!groups.is_empty(), |this| this.child(show))
+                .child(div().flex_1())
                 .children(actions)
+                .into_any_element(),
+        )
+    }
+
+    /// Closes all groups, so that only their names show, or opens them again.
+    fn open_all_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let any_open = self.content_list.read(cx).delegate().any_group_open(cx)?;
+        let list = self.content_list.clone();
+        Some(
+            Button::new("open-groups")
+                .ghost()
+                .label(if any_open {
+                    t::mod_groups::close_all()
+                } else {
+                    t::mod_groups::open_all()
+                })
+                .font_family(display_font(cx))
+                .font_weight(FontWeight::MEDIUM)
+                .on_click(move |_, _, cx| {
+                    list.update(cx, |list, cx| {
+                        list.delegate_mut().set_all_groups_open(!any_open, cx);
+                        cx.notify();
+                    });
+                })
                 .into_any_element(),
         )
     }
@@ -177,6 +224,7 @@ impl InstanceContentSubpage {
             .font_family(display_font(cx))
             .font_weight(FontWeight::MEDIUM)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                menu = menu.scrollable(true);
                 let move_to = |to: Option<String>| {
                     let (page, selected) = (page.clone(), selected.clone());
                     move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -220,11 +268,7 @@ impl InstanceContentSubpage {
         mods: Vec<&InstanceContentSummary>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mods: Vec<_> = mods.into_iter().filter(|summary| summary.can_toggle).collect();
-        let on = mods.iter().filter(|summary| summary.enabled).count();
-        let all_on = !mods.is_empty() && on == mods.len();
-        let content_ids: Vec<_> = mods.iter().map(|summary| summary.id).collect();
-        let (id, backend_handle) = (self.instance, self.backend_handle.clone());
+        let switch = GroupSwitch::new(mods.into_iter());
 
         let (page, name) = (cx.entity(), group.name.clone());
         let menu = Button::new("group-more").ghost().icon(PandoraIcon::Ellipsis).dropdown_menu_with_anchor(
@@ -240,6 +284,10 @@ impl InstanceContentSubpage {
                         move |name, cx| {
                             page.update(cx, |page, cx| {
                                 page.group = Some(name.to_string());
+                                let closed = &mut InterfaceConfig::get_mut(cx).instance_mod_groups_closed;
+                                if closed.contains(&from) {
+                                    closed.insert(name.to_string());
+                                }
                                 page.change_groups(|groups| rename(groups, &from, name), cx);
                             });
                         },
@@ -260,20 +308,9 @@ impl InstanceContentSubpage {
             .child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .child(t::mod_groups::on_count(on, mods.len())),
+                    .child(t::mod_groups::on_count(switch.on, switch.content_ids.len())),
             )
-            .child(
-                PxToggle::new("group-toggle")
-                    .checked(all_on)
-                    .disabled(mods.is_empty())
-                    .on_click(move |_, _, _| {
-                        backend_handle.send(MessageToBackend::SetContentEnabled {
-                            id,
-                            content_ids: content_ids.clone(),
-                            enabled: !all_on,
-                        });
-                    }),
-            )
+            .child(switch.toggle("group-toggle", self.instance, self.backend_handle.clone()))
             .child(menu)
             .into_any_element()
     }

@@ -531,7 +531,7 @@ impl Render for InstanceContentSubpage {
                     let content_list = self.content_list.clone();
                     move |_: &SelectAll, _, cx| {
                         cx.update_entity(&content_list, |list, cx| {
-                            list.delegate_mut().select_all();
+                            list.delegate_mut().select_all(cx);
                             cx.notify();
                         })
                     }

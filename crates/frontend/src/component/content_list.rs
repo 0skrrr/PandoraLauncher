@@ -19,7 +19,7 @@ use bridge::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme, IndexPath, Sizable,
+    ActiveTheme, Icon, IndexPath, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
     list::{ListDelegate, ListItem, ListState},
@@ -33,7 +33,11 @@ use strum::IntoEnumIterator;
 use ustr::Ustr;
 
 use crate::{
-    component::{error_alert::ErrorAlert, pixel::display_font},
+    component::{
+        error_alert::ErrorAlert,
+        pixel::{display_font, keyboard_focus},
+        pixel_toggle::PxToggle,
+    },
     entity::DataEntities,
     icon::PandoraIcon,
     interface_config::{InstanceContentSortKey, InterfaceConfig},
@@ -91,6 +95,41 @@ struct Section {
     mods: usize,
     /// The mods, and the files of modpacks that a search found.
     rows: usize,
+}
+
+/// The switch that turns all mods of a group off, or on if none of them is.
+pub struct GroupSwitch {
+    pub content_ids: Vec<InstanceContentID>,
+    /// How many of them are on.
+    pub on: usize,
+}
+
+impl GroupSwitch {
+    pub fn new<'a>(mods: impl Iterator<Item = &'a InstanceContentSummary>) -> Self {
+        let mut this = Self {
+            content_ids: Vec::new(),
+            on: 0,
+        };
+        for summary in mods.filter(|summary| summary.can_toggle) {
+            this.content_ids.push(summary.id);
+            this.on += summary.enabled as usize;
+        }
+        this
+    }
+
+    pub fn toggle(self, id: impl Into<ElementId>, instance: InstanceID, backend_handle: BackendHandle) -> PxToggle {
+        PxToggle::new(id)
+            .checked(self.on > 0)
+            .disabled(self.content_ids.is_empty())
+            .on_click(move |enabled, _, cx| {
+                cx.stop_propagation();
+                backend_handle.send(MessageToBackend::SetContentEnabled {
+                    id: instance,
+                    content_ids: self.content_ids.clone(),
+                    enabled: *enabled,
+                });
+            })
+    }
 }
 
 pub struct ContentListDelegate {
@@ -457,7 +496,7 @@ impl ContentListDelegate {
 
         let backend_handle = self.backend_handle.clone();
 
-        let toggle_control = crate::component::pixel_toggle::PxToggle::new(("toggle", element_id))
+        let toggle_control = PxToggle::new(("toggle", element_id))
             .checked(summary.enabled)
             .disabled(!summary.can_toggle)
             .on_click(cx.listener(move |this, checked, window, cx| {
@@ -618,8 +657,10 @@ impl ContentListDelegate {
                             let min_index = from_index.min(to_index);
                             let max_index = from_index.max(to_index);
 
-                            for add in delegate.content[min_index..=max_index].iter() {
-                                delegate.selected_range.insert(add.filename_hash);
+                            for index in min_index..=max_index {
+                                if delegate.is_open(delegate.content_groups[index], cx) {
+                                    delegate.selected_range.insert(delegate.content[index].filename_hash);
+                                }
                             }
                         }
                     } else if click.modifiers().secondary() || click.modifiers().shift {
@@ -677,7 +718,7 @@ impl ContentListDelegate {
             .gap_1()
             .px_4()
             .child(
-                crate::component::pixel_toggle::PxToggle::new(("toggle", element_id))
+                PxToggle::new(("toggle", element_id))
                     .checked(enabled && !child.disabled_third_party_downloads)
                     .when_else(
                         child.is_missing || child.disabled_third_party_downloads,
@@ -1050,6 +1091,76 @@ impl ContentListDelegate {
         rows + self.children[expanded - 1].len()
     }
 
+    /// What the config remembers a group by, which is empty for the mods without a group.
+    fn group_name(&self, group: usize) -> &str {
+        self.groups.get(group).map_or("", |group| &group.name)
+    }
+
+    /// Whether the mods of a group are shown, and not just its name. A search looks in all groups.
+    fn is_open(&self, group: usize, cx: &App) -> bool {
+        self.groups.is_empty()
+            || self.searched.is_some()
+            || !InterfaceConfig::get(cx).instance_mod_groups_closed.contains(self.group_name(group))
+    }
+
+    /// Whether any of the groups that are shown is open, or `None` if there is nothing to open or close.
+    pub fn any_group_open(&self, cx: &App) -> Option<bool> {
+        if self.sections.is_empty() || self.searched.is_some() {
+            return None;
+        }
+        Some(self.sections.iter().any(|section| self.is_open(section.group, cx)))
+    }
+
+    pub fn set_all_groups_open(&mut self, open: bool, cx: &mut App) {
+        let groups: Vec<_> = self.sections.iter().map(|section| section.group).collect();
+        for group in groups {
+            self.set_group_open(group, open, cx);
+        }
+    }
+
+    fn set_group_open(&mut self, group: usize, open: bool, cx: &mut App) {
+        let name = self.group_name(group).to_string();
+        let closed = &mut InterfaceConfig::get_mut(cx).instance_mod_groups_closed;
+        if open {
+            closed.remove(&name);
+            return;
+        }
+        closed.insert(name);
+
+        // Mods that can't be seen shouldn't be changed or deleted along with the selected ones.
+        let mut confirming_delete = self.confirming_delete.lock();
+        for (summary, _) in self.content.iter().zip(&self.content_groups).filter(|(_, of)| **of == group) {
+            let id = summary.filename_hash;
+            self.selected.remove(&id);
+            self.selected_range.remove(&id);
+            confirming_delete.remove(&id);
+            self.last_clicked_non_range.take_if(|last| *last == id);
+        }
+    }
+
+    /// Turns all mods of a group off, or on if none of them is.
+    fn group_switch(&self, group: usize, muted: Hsla) -> Div {
+        let mods = self
+            .content
+            .iter()
+            .zip(&self.content_groups)
+            .filter(|(_, of)| **of == group)
+            .map(|(mods, _)| mods);
+        let switch = GroupSwitch::new(mods);
+        h_flex()
+            .ml_auto()
+            .pr(px(13.0))
+            .gap_2()
+            .when(switch.on > 0 && switch.on < switch.content_ids.len(), |this| {
+                this.child(
+                    div()
+                        .text_color(muted)
+                        .child(t::mod_groups::on_count(switch.on, switch.content_ids.len())),
+                )
+            })
+            .child(switch.toggle(("group-toggle", group), self.id, self.backend_handle.clone()))
+    }
+
     fn is_selected(&self, element_id: u64) -> bool {
         self.selected.contains(&element_id) || self.selected_range.contains(&element_id)
     }
@@ -1073,7 +1184,7 @@ impl ContentListDelegate {
         self.confirming_delete.lock().clear();
     }
 
-    pub fn select_all(&mut self) {
+    pub fn select_all(&mut self, cx: &App) {
         self.clear_selection();
 
         if let Some(searched) = &self.searched {
@@ -1083,8 +1194,10 @@ impl ContentListDelegate {
                 }
             }
         } else {
-            for summary in &self.content {
-                self.selected.insert(summary.filename_hash);
+            for (summary, group) in self.content.iter().zip(&self.content_groups) {
+                if self.is_open(*group, cx) {
+                    self.selected.insert(summary.filename_hash);
+                }
             }
         }
     }
@@ -1100,30 +1213,63 @@ impl ListDelegate for ContentListDelegate {
     fn render_section_header(
         &mut self,
         section: usize,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<impl IntoElement> {
         let section = self.sections.get(section)?;
+        let (group, mods) = (section.group, section.mods);
         let name = self
             .groups
-            .get(section.group)
+            .get(group)
             .map_or(t::mod_groups::no_group().into(), |group| SharedString::from(group.name.clone()));
-        Some(
-            h_flex()
-                .h(px(36.0))
-                .px_2()
-                .pt_2()
-                .gap_2()
-                .font_family(display_font(cx))
-                .font_weight(FontWeight::MEDIUM)
+        let open = self.is_open(group, cx);
+        let muted = cx.theme().muted_foreground;
+        let hover = cx.theme().list_hover;
+        let count = div().text_color(muted).child(mods.to_string());
+        let id = ElementId::from(("mod-group", group));
+        let header = h_flex()
+            .size_full()
+            .px_2()
+            .gap_2()
+            .font_family(display_font(cx))
+            .font_weight(FontWeight::MEDIUM);
+        // Not for the mods without a group, and not while a search only shows some of the mods.
+        let switch = (group < self.groups.len() && self.searched.is_none()).then(|| self.group_switch(group, muted));
+        let header = if self.searched.is_some() {
+            header.child(name).child(count).into_any_element()
+        } else {
+            let arrow = if open {
+                PandoraIcon::ChevronDown
+            } else {
+                PandoraIcon::ChevronRight
+            };
+            keyboard_focus(header.id(id.clone()), id, window, cx)
+                .role(Role::Button)
+                .aria_expanded(open)
+                .cursor_pointer()
+                .hover(move |this| this.bg(hover))
+                .child(Icon::new(arrow).text_color(muted))
                 .child(name)
-                .child(div().text_color(cx.theme().muted_foreground).child(section.mods.to_string())),
-        )
+                .child(count)
+                .children(switch)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.delegate_mut().set_group_open(group, !open, cx);
+                    cx.notify();
+                }))
+                .into_any_element()
+        };
+        Some(div().h(px(36.0)).pt_1().child(header))
     }
 
-    fn items_count(&self, section: usize, _cx: &App) -> usize {
+    fn show_empty_sections(&self, _cx: &App) -> bool {
+        !self.sections.is_empty()
+    }
+
+    fn items_count(&self, section: usize, cx: &App) -> usize {
         if !self.sections.is_empty() {
-            return self.section_rows(section);
+            let open = self.sections.get(section).is_some_and(|section| self.is_open(section.group, cx));
+            return if open { self.section_rows(section) } else { 0 };
         }
 
         if let Some(searched) = &self.searched {

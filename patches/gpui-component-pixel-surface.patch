@@ -147,3 +147,131 @@ index d686da2e..aec54e6b 100644
                                          .child(label),
                                  )
                              } else {
+diff --git a/vendor/gpui-component/src/list/cache.rs b/vendor/gpui-component/src/list/cache.rs
+index 457da34a..c2ac8cdb 100644
+--- a/vendor/gpui-component/src/list/cache.rs
++++ b/vendor/gpui-component/src/list/cache.rs
+@@ -71,6 +71,7 @@ pub(crate) struct RowsCache {
+     pub(crate) sections: Rc<Vec<usize>>,
+     pub(crate) entries_sizes: Rc<Vec<Size<Pixels>>>,
+     measured_size: MeasuredEntrySize,
++    show_empty_sections: bool,
+ }
+ 
+ impl RowsCache {
+@@ -174,6 +175,7 @@ impl RowsCache {
+         &mut self,
+         sections_count: usize,
+         measured_size: MeasuredEntrySize,
++        show_empty_sections: bool,
+         cx: &App,
+         rows_count_f: F,
+     ) where
+@@ -184,7 +186,9 @@ impl RowsCache {
+             new_sections.push(rows_count_f(section_ix, cx));
+         }
+ 
+-        let need_update = new_sections != *self.sections || self.measured_size != measured_size;
++        let need_update = new_sections != *self.sections
++            || self.measured_size != measured_size
++            || self.show_empty_sections != show_empty_sections;
+ 
+         if !need_update {
+             return;
+@@ -193,6 +197,7 @@ impl RowsCache {
+         let mut entries_sizes = vec![];
+         let mut total_items_count = 0;
+         self.measured_size = measured_size;
++        self.show_empty_sections = show_empty_sections;
+         self.sections = Rc::new(new_sections);
+         self.entities = Rc::new(
+             self.sections
+@@ -201,7 +206,7 @@ impl RowsCache {
+                 .flat_map(|(section, items_count)| {
+                     total_items_count += items_count;
+                     let mut children = vec![];
+-                    if *items_count == 0 {
++                    if *items_count == 0 && !show_empty_sections {
+                         return children;
+                     }
+ 
+diff --git a/vendor/gpui-component/src/list/delegate.rs b/vendor/gpui-component/src/list/delegate.rs
+index 81e3d49a..fa955d4a 100644
+--- a/vendor/gpui-component/src/list/delegate.rs
++++ b/vendor/gpui-component/src/list/delegate.rs
+@@ -34,6 +34,14 @@ pub trait ListDelegate: Sized + 'static {
+     /// the section header and footer will also be skipped.
+     fn items_count(&self, section: usize, cx: &App) -> usize;
+ 
++    /// Return true to also render the header and footer of sections with 0 items, such as
++    /// ones that are collapsed.
++    ///
++    /// Default: false
++    fn show_empty_sections(&self, cx: &App) -> bool {
++        false
++    }
++
+     /// Render the item at the given index.
+     ///
+     /// Return None will skip the item.
+diff --git a/vendor/gpui-component/src/list/list.rs b/vendor/gpui-component/src/list/list.rs
+index 732b8da9..7c194a1f 100644
+--- a/vendor/gpui-component/src/list/list.rs
++++ b/vendor/gpui-component/src/list/list.rs
+@@ -450,10 +450,14 @@ where
+             measured_size.section_footer_size = el.layout_as_root(available_space, window, cx);
+         }
+ 
+-        self.rows_cache
+-            .prepare_if_needed(sections_count, measured_size, cx, |section_ix, cx| {
+-                self.delegate.items_count(section_ix, cx)
+-            });
++        let show_empty_sections = self.delegate.show_empty_sections(cx);
++        self.rows_cache.prepare_if_needed(
++            sections_count,
++            measured_size,
++            show_empty_sections,
++            cx,
++            |section_ix, cx| self.delegate.items_count(section_ix, cx),
++        );
+     }
+ 
+     fn render_list_item(
+@@ -509,7 +513,6 @@ where
+ 
+     fn render_items(
+         &mut self,
+-        items_count: usize,
+         entities_count: usize,
+         window: &mut Window,
+         cx: &mut Context<Self>,
+@@ -528,10 +531,10 @@ where
+             .size_full()
+             .when_some(self.options.max_height, |this, h| this.max_h(h))
+             .overflow_hidden()
+-            .when(items_count == 0, |this| {
++            .when(entities_count == 0, |this| {
+                 this.child(self.delegate.render_empty(window, cx))
+             })
+-            .when(items_count > 0, {
++            .when(entities_count > 0, {
+                 |this| {
+                     this.child(
+                         v_virtual_list(
+@@ -644,7 +647,6 @@ where
+         } else {
+             None
+         };
+-        let items_count = self.rows_cache.items_count();
+         let entities_count = self.rows_cache.len();
+         let mouse_right_clicked_index = self.mouse_right_clicked_index;
+ 
+@@ -686,7 +688,7 @@ where
+                         if let Some(view) = initial_view {
+                             this.child(view)
+                         } else {
+-                            this.child(self.render_items(items_count, entities_count, window, cx))
++                            this.child(self.render_items(entities_count, window, cx))
+                         }
+                     })
+                     // Click out to cancel right clicked row

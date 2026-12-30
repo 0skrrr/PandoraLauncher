@@ -450,10 +450,14 @@ where
             measured_size.section_footer_size = el.layout_as_root(available_space, window, cx);
         }
 
-        self.rows_cache
-            .prepare_if_needed(sections_count, measured_size, cx, |section_ix, cx| {
-                self.delegate.items_count(section_ix, cx)
-            });
+        let show_empty_sections = self.delegate.show_empty_sections(cx);
+        self.rows_cache.prepare_if_needed(
+            sections_count,
+            measured_size,
+            show_empty_sections,
+            cx,
+            |section_ix, cx| self.delegate.items_count(section_ix, cx),
+        );
     }
 
     fn render_list_item(
@@ -509,7 +513,6 @@ where
 
     fn render_items(
         &mut self,
-        items_count: usize,
         entities_count: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -528,10 +531,10 @@ where
             .size_full()
             .when_some(self.options.max_height, |this, h| this.max_h(h))
             .overflow_hidden()
-            .when(items_count == 0, |this| {
+            .when(entities_count == 0, |this| {
                 this.child(self.delegate.render_empty(window, cx))
             })
-            .when(items_count > 0, {
+            .when(entities_count > 0, {
                 |this| {
                     this.child(
                         v_virtual_list(
@@ -644,7 +647,6 @@ where
         } else {
             None
         };
-        let items_count = self.rows_cache.items_count();
         let entities_count = self.rows_cache.len();
         let mouse_right_clicked_index = self.mouse_right_clicked_index;
 
@@ -686,7 +688,7 @@ where
                         if let Some(view) = initial_view {
                             this.child(view)
                         } else {
-                            this.child(self.render_items(items_count, entities_count, window, cx))
+                            this.child(self.render_items(entities_count, window, cx))
                         }
                     })
                     // Click out to cancel right clicked row

@@ -5549,12 +5549,18 @@ en = "Removed mods go to Recently deleted."
 en = "Keep"
 [unused_mods.remove]
 en = "Remove"
+[mod_groups.show]
+en = "Show: ${name: &str}"
 [mod_groups.all]
-en = "All"
+en = "All mods"
 [mod_groups.by_group]
 en = "By group"
 [mod_groups.no_group]
 en = "No group"
+[mod_groups.close_all]
+en = "Close all"
+[mod_groups.open_all]
+en = "Open all"
 [mod_groups.add_to_group]
 en = "Add ${count: usize} to group"
 [mod_groups.new_group]
