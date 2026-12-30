@@ -5555,6 +5555,10 @@ en = "All"
 en = "By group"
 [mod_groups.no_group]
 en = "No group"
+[mod_groups.close_all]
+en = "Close all"
+[mod_groups.open_all]
+en = "Open all"
 [mod_groups.add_to_group]
 en = "Add ${count: usize} to group"
 [mod_groups.new_group]

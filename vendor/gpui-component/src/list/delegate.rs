@@ -34,6 +34,14 @@ pub trait ListDelegate: Sized + 'static {
     /// the section header and footer will also be skipped.
     fn items_count(&self, section: usize, cx: &App) -> usize;
 
+    /// Return true to also render the header and footer of sections with 0 items, such as
+    /// ones that are collapsed.
+    ///
+    /// Default: false
+    fn show_empty_sections(&self, cx: &App) -> bool {
+        false
+    }
+
     /// Render the item at the given index.
     ///
     /// Return None will skip the item.

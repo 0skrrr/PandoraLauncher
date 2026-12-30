@@ -71,6 +71,7 @@ pub(crate) struct RowsCache {
     pub(crate) sections: Rc<Vec<usize>>,
     pub(crate) entries_sizes: Rc<Vec<Size<Pixels>>>,
     measured_size: MeasuredEntrySize,
+    show_empty_sections: bool,
 }
 
 impl RowsCache {
@@ -174,6 +175,7 @@ impl RowsCache {
         &mut self,
         sections_count: usize,
         measured_size: MeasuredEntrySize,
+        show_empty_sections: bool,
         cx: &App,
         rows_count_f: F,
     ) where
@@ -184,7 +186,9 @@ impl RowsCache {
             new_sections.push(rows_count_f(section_ix, cx));
         }
 
-        let need_update = new_sections != *self.sections || self.measured_size != measured_size;
+        let need_update = new_sections != *self.sections
+            || self.measured_size != measured_size
+            || self.show_empty_sections != show_empty_sections;
 
         if !need_update {
             return;
@@ -193,6 +197,7 @@ impl RowsCache {
         let mut entries_sizes = vec![];
         let mut total_items_count = 0;
         self.measured_size = measured_size;
+        self.show_empty_sections = show_empty_sections;
         self.sections = Rc::new(new_sections);
         self.entities = Rc::new(
             self.sections
@@ -201,7 +206,7 @@ impl RowsCache {
                 .flat_map(|(section, items_count)| {
                     total_items_count += items_count;
                     let mut children = vec![];
-                    if *items_count == 0 {
+                    if *items_count == 0 && !show_empty_sections {
                         return children;
                     }
 
